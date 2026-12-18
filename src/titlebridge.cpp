@@ -16,6 +16,8 @@
 
 using namespace Protocol;
 
+static const QStringList spaces{"Work", "Personal"};
+
 static QString helperPath()
 {
     return QCoreApplication::applicationDirPath() + "/omafoxx-helper";
@@ -105,6 +107,7 @@ void TitleBridge::acceptHelper()
         if (active == fd) {
             active = -1;
             rows.clear();
+            unavailable.clear();
             emit tabsChanged();
             setTitle({});
         }
@@ -127,12 +130,18 @@ bool TitleBridge::readPacket(int fd)
         return false;
 
     const auto message = QJsonDocument::fromJson(packet).array();
-    if (message.size() != 3 || message[0] != "tabs" || !message[2].isArray())
+    if (message.size() != 4 || message[0] != "tabs" || !message[2].isArray() || !message[3].isArray())
         return false;
     const int owner = message[1].toInt(-1);
     if (owner < 0 || (windowId >= 0 && owner != windowId))
         return false;
 
+    QStringList missing;
+    for (auto value : message[3].toArray()) {
+        if (!spaces.contains(value.toString()) || missing.contains(value.toString()))
+            return false;
+        missing.append(value.toString());
+    }
     QVariantList next;
     QSet<int> ids;
     QString title;
@@ -140,7 +149,10 @@ bool TitleBridge::readPacket(int fd)
     for (auto value : message[2].toArray()) {
         const auto row = value.toArray();
         const int id = row.at(0).toInt(-1);
-        if (row.size() != 4 || id < 0 || ids.contains(id) || !row[1].isString()
+        const auto space = row.at(4).toString();
+        if (space != "Unassigned" && !spaces.contains(space))
+            return false;
+        if (row.size() != 5 || id < 0 || ids.contains(id) || !row[1].isString()
             || !row[2].isString() || !row[3].isBool())
             return false;
         ids.insert(id);
@@ -155,12 +167,13 @@ bool TitleBridge::readPacket(int fd)
             title = label;
         }
         next.append(QVariantMap{{"id", id}, {"title", label}, {"url", row[2].toString()},
-                                {"active", row[3].toBool()}});
+                                {"space", space}, {"active", row[3].toBool()}});
     }
     if (selected != 1)
         return false;
     windowId = owner;
-    if (rows != next) {
+    if (rows != next || missing != unavailable) {
+        unavailable = missing;
         rows = next;
         emit tabsChanged();
     }
@@ -168,14 +181,16 @@ bool TitleBridge::readPacket(int fd)
     return true;
 }
 
-bool TitleBridge::command(const QString &action, int id, const QString &url)
+bool TitleBridge::command(const QString &action, int id, const QString &value)
 {
-    if (active < 0 || rows.isEmpty() || (action != "navigate" && !url.isEmpty()))
+    if (active < 0 || rows.isEmpty() || (action != "navigate" && action != "create" && !value.isEmpty()))
         return false;
     QJsonArray message{action, windowId, id};
     if (action == "create") {
-        if (id != -1)
+        if (id != -1 || unavailable.contains(value)
+            || (value != "Unassigned" && !spaces.contains(value)))
             return false;
+        message.append(value);
     } else {
         const auto target = std::find_if(rows.begin(), rows.end(), [id](const QVariant &row) {
             return row.toMap()["id"].toInt() == id;
@@ -186,7 +201,7 @@ bool TitleBridge::command(const QString &action, int id, const QString &url)
             if (!target->toMap()["active"].toBool())
                 return false;
             if (action == "navigate") {
-                const QUrl address(url, QUrl::StrictMode);
+                const QUrl address(value, QUrl::StrictMode);
                 if (!address.isValid() || address.host().isEmpty()
                     || (address.scheme() != "http" && address.scheme() != "https"))
                     return false;

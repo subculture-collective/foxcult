@@ -25,7 +25,7 @@ Omafoxx looks for `firefox` on PATH. If you unpack Firefox into
 `build/firefox/`, run `PATH="$PWD/build/firefox:$PATH" ./build/omafoxx`.
 A missing executable produces an error. There is no fallback to Zen.
 
-Each launch creates a temporary home, profile and Wayland socket under
+By default each launch creates a temporary home, profile and Wayland socket under
 `XDG_RUNTIME_DIR`. Firefox may show its first-run screens again. Closing
 Omafoxx ends the launched instance and removes the session, including anything
 saved under that temporary home. Use test data only. The temporary
@@ -33,6 +33,24 @@ profile provides no security sandbox of its own.
 
 To enable the QML sidebar, [load the temporary extension](docs/title-bridge.md)
 after launch. Firefox remains usable without it.
+
+## Spaces
+
+**Work** and **Personal** use separate Firefox containers. Click a Space to
+show its tabs. If it is empty, Omafoxx opens a tab in its container. **New
+tab** uses the selected Space. Firefox’s own new-tab button follows Firefox
+settings. **Unassigned** includes the default store and other containers.
+Tabs stay in their original containers. History and extensions are shared.
+
+To test restarts, run `OMAFOXX_KEEP_TEST_PROFILE=1 ./build/omafoxx` on each
+launch. Only this option keeps a test profile in
+`$XDG_RUNTIME_DIR/omafoxx-test-profile`. Cookies, history and the container
+mapping survive closing the browser in the same desktop session. Use
+synthetic accounts only. The runtime directory can disappear at logout.
+Reload the temporary extension after each launch.
+
+See [the account isolation check](docs/title-bridge.md#spaces-check) for the
+loopback fixture and missing-container behavior.
 
 ## Check the host
 

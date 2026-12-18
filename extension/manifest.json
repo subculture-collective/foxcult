@@ -5,7 +5,7 @@
   "browser_specific_settings": {
     "gecko": { "id": "title@omafoxx.local" }
   },
-  "permissions": ["tabs", "nativeMessaging"],
+  "permissions": ["tabs", "nativeMessaging", "contextualIdentities", "cookies", "storage"],
   "incognito": "not_allowed",
   "background": { "scripts": ["title.js"] }
 }

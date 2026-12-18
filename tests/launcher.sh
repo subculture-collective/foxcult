@@ -13,7 +13,11 @@ cat > "$sandbox/firefox" <<'BROWSER'
 set -eu
 test "$1" = -no-remote
 test "$2" = -profile
-test "$3" = "$HOME/profile"
+if test "$OMAFOXX_KEEP_TEST_PROFILE" = 1; then
+    test "$3" = "$XDG_RUNTIME_DIR/omafoxx-test-profile"
+else
+    test "$3" = "$HOME/profile"
+fi
 test -d "$3"
 grep -Fq 'user_pref("widget.use-xdg-desktop-portal.file-picker", 0);' "$3/user.js"
 test "$XDG_CONFIG_HOME" = "$HOME/config"
@@ -29,8 +33,25 @@ exit 42
 BROWSER
 chmod +x "$sandbox/firefox"
 
-status=0
-PATH="$sandbox:$PATH" "$1" || status=$?
-test "$status" -eq 42
+run_host() {
+    status=0
+    PATH="$sandbox:$PATH" "$1" || status=$?
+    test "$status" -eq "$2"
+}
+
+export OMAFOXX_KEEP_TEST_PROFILE=0
+run_host "$1" 42
 test -s "$sandbox/session"
 test ! -e "$(cat "$sandbox/session")"
+profile="$sandbox/omafoxx-test-profile"
+test ! -e "$profile"
+
+export OMAFOXX_KEEP_TEST_PROFILE=1
+run_host "$1" 42
+echo '// retained' >> "$profile/user.js"
+run_host "$1" 42
+grep -q retained "$profile/user.js"
+mv "$profile" "$sandbox/original"
+ln -s "$sandbox/original" "$profile"
+run_host "$1" 1
+grep -q retained "$profile/user.js"

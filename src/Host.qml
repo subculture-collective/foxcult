@@ -39,17 +39,44 @@ WaylandCompositor {
                     color: "#acbcd2"
                     wrapMode: Text.Wrap
                 }
+                property string space: navigation.selected?.space ?? "Unassigned"
+                Column {
+                    id: spaces
+                    width: parent.width
+                    Repeater {
+                        model: ["Work", "Personal", "Unassigned"]
+                        Button {
+                            required property string modelData
+                            property bool missing: titleBridge.missing.includes(modelData)
+                            width: spaces.width
+                            height: 36
+                            text: modelData + (missing ? " · container missing" : "")
+                            highlighted: sidebar.space === modelData
+                            palette.disabled.buttonText: "#a53734"
+                            enabled: !missing
+                            focusPolicy: Qt.NoFocus
+                            onClicked: {
+                                if (sidebar.space === modelData) return
+                                const tab = titleBridge.tabs.find(row => row.space === modelData)
+                                if (tab) titleBridge.command("select", tab.id)
+                                else titleBridge.command("create", -1, modelData)
+                            }
+                        }
+                    }
+                }
                 Button {
                     id: create
+                    anchors.top: spaces.bottom
+                    enabled: !titleBridge.missing.includes(sidebar.space)
                     width: parent.width
                     text: "+ New tab"
                     focusPolicy: Qt.NoFocus
-                    onClicked: titleBridge.command("create", -1)
+                    onClicked: titleBridge.command("create", -1, sidebar.space)
                 }
                 ListView {
                     anchors { top: create.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
                     clip: true
-                    model: titleBridge.tabs
+                    model: titleBridge.tabs.filter(tab => tab.space === sidebar.space)
                     delegate: Rectangle {
                         required property var modelData
                         width: ListView.view.width
@@ -81,6 +108,7 @@ WaylandCompositor {
                             id: close
                             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                             text: "×"
+                            palette.buttonText: "#f1f5fa"
                             Accessible.name: "Close tab"
                             focusPolicy: Qt.NoFocus
                             onClicked: titleBridge.command("close", modelData.id)

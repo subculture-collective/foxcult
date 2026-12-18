@@ -53,21 +53,35 @@ async function setup() {
     }
     for (const name of ["Created","Activated","Updated","Moved","Removed","Attached","Detached"])
         tabs["on" + name] = event()
+    const identities = [
+        { name: "Personal", cookieStoreId: "firefox-container-1" },
+        { name: "Work", cookieStoreId: "firefox-container-2" }
+    ]
+    const contextualIdentities = {
+        onRemoved: event(),
+        query: async () => identities,
+        get: async id => {
+            const match = identities.find(item => item.cookieStoreId === id)
+            if (!match) throw new Error("deleted")
+            return match
+        }
+    }
+    const local = { get: async () => ({}), set: async () => {} }
     const runtime = { connectNative }
     await vm.runInNewContext(script, {
-        URL, browser: { windows, tabs, runtime },
+        URL, browser: { windows, tabs, runtime, contextualIdentities, storage: { local } },
         setTimeout: fn => retries.push(fn),
         clearTimeout: () => retries.pop()
     })
-    return { tabs, calls, port: ports[0], windows, messages, ports, retries }
+    return { tabs, calls, port: ports[0], windows, messages, ports, retries, identities, contextualIdentities }
 }
 
 test("ordered snapshots supersede delayed queries and exclude foreign tabs", async () => {
     const { tabs, messages, windows } = await setup()
     assert.deepEqual(messages[0], ["tabs", 1, [
-        [1, "Same", "https://example.org/1", true],
-        [2, "Same", "https://example.org/2", false]
-    ]])
+        [1, "Same", "https://example.org/1", true, "Unassigned"],
+        [2, "Same", "https://example.org/2", false, "Unassigned"]
+    ], []])
     let finish
     tabs.list = new Promise(resolve => { finish = resolve })
     tabs.onActivated.emit({ windowId: 1 })
@@ -88,7 +102,7 @@ test("ordered snapshots supersede delayed queries and exclude foreign tabs", asy
 
 test("commands target exact tab IDs even if a tab disappears", async () => {
     const { tabs, calls, port, messages } = await setup()
-    for (const cmd of [["create",1,-1], ["select",1,2], ["close",1,1],
+    for (const cmd of [["create",1,-1,"Unassigned"], ["select",1,2], ["close",1,1],
                        ["close",1,3], ["select",2,1], ["unknown",1,2]]) {
         port.onMessage.emit(cmd)
         await tick()
@@ -104,7 +118,7 @@ test("commands target exact tab IDs even if a tab disappears", async () => {
     finish(undefined)
     await tick()
     assert.equal(calls.length, 3)
-    assert.deepEqual(messages.at(-1)[2], [[1, "Same", "https://example.org/1", true]])
+    assert.deepEqual(messages.at(-1)[2], [[1, "Same", "https://example.org/1", true, "Unassigned"]])
 })
 
 test("an animated inactive tab close cannot leave a stale row", async () => {
@@ -150,11 +164,37 @@ test("reconnect drops pending work and rebuilds one set of listeners", async () 
     }
     resolveTab(tab(1, true))
     resolveList([tab(1, true)])
-    for (const port of ports) port.onMessage.emit(["create",1,-1])
+    for (const port of ports) port.onMessage.emit(["create",1,-1,"Unassigned"])
     await tick()
     assert.equal(messages.length, 3)
     assert.deepEqual(calls, [["create", { windowId: 1 }]])
     ports.at(-1).disconnect()
     windows.onRemoved.emit(1)
     assert.equal(retries.length, 0)
+})
+
+test("Space membership follows cookie stores and removal never falls back", async () => {
+    const { calls, tabs, port, messages, identities, contextualIdentities } = await setup()
+    tabs.list = [
+        { ...tab(1, true), cookieStoreId: "firefox-container-2" },
+        { ...tab(2), cookieStoreId: "firefox-container-1" },
+        { ...tab(3), cookieStoreId: "firefox-container-4" }
+    ]
+    tabs.onCreated.emit(tabs.list[2])
+    await tick()
+    assert.deepEqual(messages.at(-1)[2].map(row => row[4]), ["Work", "Personal", "Unassigned"])
+    for (const name of ["Work", "Personal", "Unknown"]) {
+        port.onMessage.emit(["create", 1, -1, name])
+        await tick()
+    }
+    assert.deepEqual(calls, [
+        ["create", { windowId: 1, cookieStoreId: "firefox-container-2" }],
+        ["create", { windowId: 1, cookieStoreId: "firefox-container-1" }]
+    ])
+    identities[1] = { name: "Work", cookieStoreId: "firefox-container-8" }
+    contextualIdentities.onRemoved.emit({})
+    port.onMessage.emit(["create", 1, -1, "Work"])
+    await tick()
+    assert.deepEqual(messages.at(-1)[3], ["Work"])
+    assert.equal(calls.length, 2)
 })
