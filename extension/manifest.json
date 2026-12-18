@@ -1,0 +1,11 @@
+{
+  "manifest_version": 2,
+  "name": "Omafoxx tab title",
+  "version": "0.1",
+  "browser_specific_settings": {
+    "gecko": { "id": "title@omafoxx.local" }
+  },
+  "permissions": ["tabs", "nativeMessaging"],
+  "incognito": "not_allowed",
+  "background": { "scripts": ["title.js"] }
+}
