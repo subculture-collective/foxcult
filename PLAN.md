@@ -128,8 +128,32 @@ disposable profiles to suppress first-run prompts. Normal launches retain them.
   Closing the host stopped its child and removed the session. The separate
   Firefox instance remained open on the original Wayland display.
 
-Proceed with the control bridge and the remaining milestone 1 checks.
-File selection, permission prompts, clipboard and fullscreen remain untested.
+### Milestone 1 dialog and fullscreen checks, 2026-12-18
+
+Compared the same Firefox and Qt versions in a nested Hyprland session on
+Sputnik. The virtual output was 1920 × 1080 at scale 1. The checks used
+synthetic input, first-run suppression and disposable profiles. Human
+inspection on the desktop is still pending.
+
+- **Menus and permissions.** Qt placed a menu beyond the bottom-right edge
+  of the tile. Constraining its position kept it visible. Leaving keyboard
+  focus on Firefox let **Block** dismiss the location panel even after
+  the tile narrowed from 933 to 813 pixels. The test page reported **Denied**.
+- **File selection.** The desktop portal opened an unparented tile beside
+  Omafoxx. The GTK chooser now fills the host tile, follows resizing and
+  accepts both Escape and Cancel. With the title bridge included, selecting
+  the extension manifest in this chooser loaded the extension. Switching
+  tabs changed the outer title and removing the extension reset it.
+- **Clipboard.** GTK publishes the same source twice when adding
+  `SAVE_TARGETS`. Qt 6.12.1 cancelled that source on the second request.
+  The nested clipboard now keeps it alive. After dismissing the menu,
+  chooser and location prompt, repeated pastes grew `host` to
+  `hosthosthosthost` in the original field. Direct Firefox also accepted
+  all three pastes.
+- **Fullscreen.** Direct and hosted Firefox each showed `localhost:38651`
+  in Firefox’s own fullscreen notice twice. Escape restored the toolbar and
+  the 933 × 953 viewport each time. Ctrl+L selected the browser address.
+  The local file showed Firefox’s generic document notice.
 
 The prototype must resolve how much Firefox UI must remain visible and
 whether recovery is reliable. Before daily use, settle extension signing and

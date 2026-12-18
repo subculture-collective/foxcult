@@ -6,6 +6,7 @@ trap 'rm -rf "$sandbox"' EXIT
 export XDG_RUNTIME_DIR="$sandbox"
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
 export WAYLAND_DISPLAY=outer-display
+export CLIPBOARD_TEST="$2"
 
 cat > "$sandbox/firefox" <<'BROWSER'
 #!/bin/sh
@@ -14,6 +15,7 @@ test "$1" = -no-remote
 test "$2" = -profile
 test "$3" = "$HOME/profile"
 test -d "$3"
+grep -Fq 'user_pref("widget.use-xdg-desktop-portal.file-picker", 0);' "$3/user.js"
 test "$XDG_CONFIG_HOME" = "$HOME/config"
 test "$XDG_CACHE_HOME" = "$HOME/cache"
 test "$GDK_BACKEND" = wayland
@@ -21,6 +23,7 @@ test "$WAYLAND_DISPLAY" = "$HOME/wayland"
 test -S "$WAYLAND_DISPLAY"
 test "$4" = "file://$HOME/input.html"
 test -s "$HOME/input.html"
+"$CLIPBOARD_TEST"
 echo "$HOME" > "$XDG_RUNTIME_DIR/session"
 exit 42
 BROWSER

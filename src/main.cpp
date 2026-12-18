@@ -12,6 +12,8 @@
 #include <QTemporaryDir>
 #include <QWaylandCompositor>
 
+bool installClipboard(wl_display *display);
+
 // GTK and Gecko bind separate keyboards on the same seat. Qt 6.12 sends focus
 // and keys to only one binding. Mirror those events within that client only.
 static void mirrorKeyboard(void *, wl_protocol_logger_type type,
@@ -56,6 +58,17 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    // The nested display cannot export a desktop portal parent handle.
+    // Use Firefox's GTK chooser so its transient stays inside this window.
+    QFile preferences(session.filePath("profile/user.js"));
+    const QByteArray picker = "user_pref(\"widget.use-xdg-desktop-portal.file-picker\", 0);\n";
+    if (!preferences.open(QIODevice::WriteOnly) || preferences.write(picker) != picker.size()
+        || !preferences.flush()) {
+        std::fputs("Could not configure the Firefox file chooser.\n", stderr);
+        return 1;
+    }
+    preferences.close();
+
     const auto socket = session.filePath("wayland");
     QQmlApplicationEngine engine;
     engine.setInitialProperties({{"socketName", socket.toUtf8()}});
@@ -69,6 +82,11 @@ int main(int argc, char **argv)
         wl_protocol_logger_destroy);
     if (!keyboardRelay) {
         std::fputs("Could not initialize Firefox keyboard input.\n", stderr);
+        return 1;
+    }
+
+    if (!installClipboard(host->display())) {
+        std::fputs("Could not initialize Firefox clipboard.\n", stderr);
         return 1;
     }
 

@@ -2,14 +2,15 @@
 
 Omafoxx hosts a stock Firefox window inside a Qt 6 application on Wayland.
 This first prototype keeps Firefox’s own toolbar and opens a local page for
-testing keyboard input, scrolling and resizing. See the [plan](PLAN.md) and
+testing input, dialogs and fullscreen video. See the [plan](PLAN.md) and
 [roadmap](https://github.com/subculture-collective/omafoxx/issues/1).
 
 ## Build and run
 
 On Omarchy, the build uses `base-devel`, `cmake`, `qt6-base`, `qt6-declarative`,
 `qt6-wayland` and `wayland`. Use a Wayland session and stock Firefox for the
-live check. The automated tests use a stand-in for Firefox.
+live check. The automated tests use a stand-in for Firefox and a Wayland
+client that repeats GTK’s clipboard requests and checks the pasted bytes.
 
 ```sh
 cmake -S . -B build
@@ -46,9 +47,32 @@ profile provides no security sandbox of its own.
 3. Resize the split. The reported viewport should follow the available space
    while the typed text stays visible. Open `about:support` in both browsers
    and compare **Graphics → Compositing** and **WebGL 1 Driver Renderer**.
-4. Close the outer Omafoxx window. The direct Firefox window should still
+4. In each browser, select the text with Ctrl+A, copy it with Ctrl+C and
+   press End. Right-click the field, dismiss the menu with Escape and paste.
+   Check that the text appears twice. Also right-click near the lower-right
+   corner of the page and check that the entire menu stays inside the tile.
+5. Click **Choose file**, resize the split and press Escape. Repeat with
+   **Cancel**. Click **Request location**, resize again and click **Block**.
+   The page should report **Denied**. After each dismissal, click the end of
+   the original field, paste again and type a character. Check that each
+   action affects only that field.
+6. Click **Fullscreen video**. Look for Firefox’s own fullscreen notice.
+   Press Escape and confirm the toolbar, tile size and text return. Check
+   that Ctrl+L focuses the address bar. Repeat the cycle. The local file
+   shows a generic document notice. For a named origin, serve only the test
+   page on loopback, open it in both browsers and compare the hostname and
+   port in the notice against the address bar.
+7. Close the outer Omafoxx window. The direct Firefox window should still
    accept input. Close that window separately and discard its test profile.
 
-Only the first Firefox top-level window is hosted. Secondary windows, dialogs,
-fullscreen, add-ons and native tab controls need separate checks. A temporary
-profile does not prevent Firefox from making its usual startup requests.
+## Prototype limits
+
+Omafoxx shows the first browser window and one attached dialog at a time.
+The disposable profile uses Firefox’s GTK file chooser because the nested
+display cannot give the desktop portal a parent window handle. The chooser
+fills the tile. It can access files readable by the user.
+
+The clipboard stays within the hosted browser. The prototype does not share
+it with desktop applications or support drag and drop. Secondary browser
+windows and native tab controls need separate checks. A temporary profile
+does not prevent Firefox from making its usual startup requests.
