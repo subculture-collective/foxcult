@@ -142,6 +142,13 @@ private slots:
         QTRY_COMPARE(bridge.tabs().size(), 2);
         QVERIFY(!bridge.command("script", 4));
         QVERIFY(!bridge.command("select", 7));
+        QVERIFY(!bridge.command("back", 4));
+        QVERIFY(!bridge.command("navigate", 5, "javascript:alert(1)"));
+        QVERIFY(!bridge.command("navigate", 5, "data:text/plain,abc"));
+        QVERIFY(!bridge.command("navigate", 5, "not a url"));
+        QVERIFY(bridge.command("navigate", 5, "https://example.org/page"));
+        QTRY_VERIFY(process.bytesAvailable());
+        QCOMPARE(process.readAllStandardOutput(), frame("[\"navigate\",1,5,\"https://example.org/page\"]"));
         QVERIFY(bridge.command("select", 4));
         QTRY_VERIFY(process.bytesAvailable());
         QCOMPARE(process.readAllStandardOutput(), frame(R"(["select",1,4])"));

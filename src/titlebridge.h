@@ -17,7 +17,7 @@ public:
     QString title() const { return currentTitle; }
 
     QVariantList tabs() const { return rows; }
-    Q_INVOKABLE bool command(const QString &action, int id);
+    Q_INVOKABLE bool command(const QString &action, int id, const QString &url = {});
 
 signals:
     void tabsChanged();

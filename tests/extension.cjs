@@ -40,12 +40,15 @@ async function setup() {
         get: async id => tabs.list.find(t => t.id === id),
         create: async opts => calls.push(["create", { ...opts }]),
         update: async (id, opts) => calls.push(["update", id, { ...opts }]),
+        goBack: async id => calls.push(["back", id]),
+        goForward: async id => calls.push(["forward", id]),
+        reload: async id => calls.push(["reload", id]),
         remove: async id => calls.push(["remove", id])
     }
     for (const name of ["Created","Activated","Updated","Moved","Removed","Attached","Detached"])
         tabs["on" + name] = event()
     const runtime = { connectNative: () => port }
-    await vm.runInNewContext(script, { browser: { windows, tabs, runtime } })
+    await vm.runInNewContext(script, { URL, browser: { windows, tabs, runtime } })
     return { tabs, calls, port, windows, messages }
 }
 
@@ -99,4 +102,20 @@ test("an animated inactive tab close cannot leave a stale row", async () => {
     tabs.onRemoved.emit(2, { windowId: 1 })
     await tick()
     assert.deepEqual(messages.at(-1)[2].map(row => row[0]), [1])
+})
+
+test("navigation is restricted to the active hosted tab and HTTP(S)", async () => {
+    const { calls, port } = await setup()
+    for (const cmd of [
+        ["navigate",1,1,"https://example.org/a"], ["back",1,1], ["forward",1,1], ["reload",1,1],
+        ["navigate",1,1,"JavaScript:alert(1)"], ["navigate",1,1,"file:///test"],
+        ["navigate",1,2,"https://example.org/b"], ["reload",1,2], ["back",1,99],
+        ["reload",1,1,"extra"], ["navigate",2,1,"https://example.org/"]
+    ]) {
+        port.onMessage.emit(cmd)
+        await tick()
+    }
+    assert.deepEqual(calls, [
+        ["update",1,{ url: "https://example.org/a" }], ["back",1], ["forward",1], ["reload",1]
+    ])
 })
