@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtWayland.Compositor
 import QtWayland.Compositor.XdgShell
 
@@ -15,8 +16,73 @@ WaylandCompositor {
             color: "#1a1b26"
             property bool fullscreenRequested: false
 
+            Rectangle {
+                id: sidebar
+                visible: !host.fullscreenRequested && titleBridge.tabs.length > 0
+                width: visible ? Math.min(236, host.width * 0.25) : 0
+                height: host.height
+                color: "#171c26"
+                Button {
+                    id: create
+                    width: parent.width
+                    text: "+ New tab"
+                    focusPolicy: Qt.NoFocus
+                    onClicked: titleBridge.command("create", -1)
+                }
+                ListView {
+                    anchors { top: create.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
+                    clip: true
+                    model: titleBridge.tabs
+                    delegate: Rectangle {
+                        required property var modelData
+                        width: ListView.view.width
+                        height: 56
+                        color: modelData.active ? "#31435a" : "#171c26"
+                        Column {
+                            anchors { left: parent.left; leftMargin: 10; right: close.left; verticalCenter: parent.verticalCenter }
+                            Text {
+                                width: parent.width
+                                text: modelData.title || "New tab"
+                                textFormat: Text.PlainText
+                                color: "#f1f5fa"
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                width: parent.width
+                                text: modelData.url
+                                textFormat: Text.PlainText
+                                color: "#acbcd2"
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
+                            }
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: titleBridge.command("select", modelData.id)
+                        }
+                        ToolButton {
+                            id: close
+                            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                            text: "×"
+                            Accessible.name: "Close tab"
+                            focusPolicy: Qt.NoFocus
+                            onClicked: titleBridge.command("close", modelData.id)
+                        }
+                    }
+                }
+            }
+
+            Item {
+                id: viewport
+                anchors { left: sidebar.right; right: parent.right; top: parent.top; bottom: parent.bottom }
+                clip: true
+                onWidthChanged: host.fit()
+                onHeightChanged: host.fit()
+            }
+
             ShellSurfaceItem {
                 id: view
+                parent: viewport
                 enabled: !dialog.visible
                 // Firefox draws permission panels on child surfaces. Moving
                 // keyboard focus to them deactivates the browser mid-click.
@@ -52,6 +118,7 @@ WaylandCompositor {
             // Firefox's GTK file chooser is a transient of the main window.
             ShellSurfaceItem {
                 id: dialog
+                parent: viewport
                 visible: surface?.hasContent ?? false
                 anchors.centerIn: parent
                 autoCreatePopupItems: true
@@ -71,21 +138,25 @@ WaylandCompositor {
                 function onUnsetFullscreen() {
                     host.fullscreenRequested = false
                     // Switch Qt's output-resize handler back from fullscreen.
-                    Qt.callLater(host.browser.setMaximized)
+                    Qt.callLater(() => {
+                        if (!host.browser || host.fullscreenRequested) return
+                        host.browser.setMaximized()
+                        host.fit()
+                    })
                     host.showNormal()
                     view.takeFocus()
                 }
             }
 
             function fit() {
+                const width = viewport.width
+                const height = viewport.height
+                if (width <= 0 || height <= 0) return
                 if (dialog.shellSurface)
                     dialog.shellSurface.toplevel.sendMaximized(Qt.size(width, height))
-                if (browser && !fullscreenRequested && width > 0 && height > 0)
+                if (browser && !fullscreenRequested)
                     browser.sendMaximized(Qt.size(width, height))
             }
-
-            onWidthChanged: fit()
-            onHeightChanged: fit()
         }
     }
 

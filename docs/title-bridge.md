@@ -1,4 +1,4 @@
-# Show the active Firefox tab title
+# Control Firefox tabs from the sidebar
 
 [Build and launch Omafoxx](../README.md#build-and-run) on Linux. The build
 places `omafoxx-helper` beside `omafoxx`. Keep the two binaries together.
@@ -26,12 +26,12 @@ Use synthetic pages because the desktop can display and record window titles.
 The extension pins the ID of the sole normal window at installation. If it
 cannot identify one unambiguously, it stays idle. Close extra windows and
 reload the temporary extension in the hosted window. Once attached, it queries
-only that window's active tab. Losing the window or native port stops updates.
+only that window’s tabs. Losing the window or native port stops updates.
 
 ## Permissions and launch binding for review
 
 - **tabs** lets an extension read sensitive tab metadata, including URLs and
-  titles across windows. This extension sends only the selected title. It
+  titles across windows. The extension sends titles, URLs and IDs from the pinned window. It
   requests no site permissions, runs no content scripts and excludes private
   browsing.
 - **nativeMessaging** lets the extension start registered native programs that
@@ -46,11 +46,11 @@ only that window's active tab. Losing the window or native port stops updates.
   parent PID against the launched Firefox process using Linux peer credentials
   and `/proc`. The first packet must match the launch credential within two
   seconds. Only one helper can publish at a time.
-- The helper reads Firefox's length-prefixed JSON, capped at 4096 bytes per
-  frame. The host accepts only `["title", "text"]` with at most 256 Unicode
-  code points and no control characters. Invalid input ends the connection.
-  The host sends no data to peers. There are no browser commands or network
-  listeners.
+- The helper relays length-prefixed JSON in both directions, capped at
+  128 KiB per frame. Larger snapshots disconnect the prototype. The host
+  accepts ordered snapshots with one selected tab, unique IDs and titles
+  of at most 256 Unicode code points. Invalid input ends the connection.
+  Only the authenticated helper receives commands. There is no network listener.
 
 These checks assume trusted binaries and a trusted local account. The browser
 and its descendants can inherit the credential. A process able to inspect or
@@ -70,4 +70,15 @@ under headless Sway. A test driver installed the temporary add-on with
 Marionette in an isolated network namespace. Sway reported Alpha, Beta and
 Alpha on successive selections. Two navigations in a second window left
 Alpha unchanged. A concurrent disposable profile kept its own title.
-Removing the add-on restored **Omafoxx**. The manual file picker was untested.
+Removing the add-on restored **Omafoxx**. A subsequent Hyprland run also
+loaded and removed the extension using the hosted GTK file chooser.
+
+## Sidebar check
+
+Open three tabs, including two with the same title and different URLs.
+Use **New tab**, click a sidebar row and close a different row with **×**.
+Repeat in Firefox, drag a tab to a new position and open a link in a new tab.
+After each change compare order, selection and URLs. The extension queries
+the whole hosted window after each change and discards superseded replies.
+Selection and close commands reference the tab ID even when its position
+changes. If the target disappears the extension refreshes the list.

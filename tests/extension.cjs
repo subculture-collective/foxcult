@@ -20,45 +20,83 @@ test("ambiguous installation does not start a helper", async () => {
     await vm.runInNewContext(script, { browser: { windows } })
 })
 
-test("only the pinned window's latest active title reaches the port", async () => {
-    const messages = []
+const tab = (id, active = false, windowId = 1) =>
+    ({ id, active, windowId, title: "Same", url: "https://example.org/" + id, index: id })
+
+async function setup() {
+    const calls = [], messages = []
     const port = {
-        onDisconnect: event(),
+        onMessage: event(), onDisconnect: event(),
         disconnect: () => port.onDisconnect.emit(),
-        postMessage: message => messages.push([...message])
+        postMessage: message => messages.push(JSON.parse(JSON.stringify(message)))
     }
     const windows = { getAll: async () => [{ id: 1 }], onRemoved: event() }
-    let selection = [{ windowId: 1, title: "One" }]
     const tabs = {
-        onActivated: event(),
-        onUpdated: event(),
+        list: [tab(2), tab(1, true), tab(3, false, 2)],
         query: async filter => {
-            assert.deepEqual({ ...filter }, { windowId: 1, active: true })
-            return selection
-        }
+            assert.deepEqual({ ...filter }, { windowId: 1 })
+            return tabs.list
+        },
+        get: async id => tabs.list.find(t => t.id === id),
+        create: async opts => calls.push(["create", { ...opts }]),
+        update: async (id, opts) => calls.push(["update", id, { ...opts }]),
+        remove: async id => calls.push(["remove", id])
     }
+    for (const name of ["Created","Activated","Updated","Moved","Removed","Attached","Detached"])
+        tabs["on" + name] = event()
     const runtime = { connectNative: () => port }
     await vm.runInNewContext(script, { browser: { windows, tabs, runtime } })
+    return { tabs, calls, port, windows, messages }
+}
 
+test("ordered snapshots supersede delayed queries and exclude foreign tabs", async () => {
+    const { tabs, messages, windows } = await setup()
+    assert.deepEqual(messages[0], ["tabs", 1, [
+        [1, "Same", "https://example.org/1", true],
+        [2, "Same", "https://example.org/2", false]
+    ]])
     let finish
-    selection = new Promise(resolve => { finish = resolve })
+    tabs.list = new Promise(resolve => { finish = resolve })
     tabs.onActivated.emit({ windowId: 1 })
-    selection = [{ windowId: 1, title: "Two" }]
-    tabs.onActivated.emit({ windowId: 1 })
+    tabs.list = [tab(2, true), { ...tab(1), index: 3 }]
+    tabs.onMoved.emit(1, { windowId: 1 })
     await tick()
-    finish([{ windowId: 1, title: "Stale" }])
+    finish([tab(5, true)])
+    tabs.onCreated.emit(tab(3, true, 2))
+    tabs.onUpdated.emit(3, { url: "other" }, tab(3, true, 2))
     await tick()
-
-    selection = [{ windowId: 1, title: "Changed\ntitle" }]
-    tabs.onUpdated.emit(3, { title: "Changed\ntitle" }, { active: true, windowId: 1 })
-    await tick()
-    selection = [{ windowId: 1, title: "Unexpected query" }]
-    tabs.onActivated.emit({ windowId: 2 })
-    tabs.onUpdated.emit(5, { title: "Other" }, { active: true, windowId: 2 })
-    tabs.onUpdated.emit(4, { title: "Background" }, { active: false, windowId: 1 })
-    await tick()
+    assert.equal(messages.length, 2)
+    assert.deepEqual(messages[1][2].map(t => t[0]), [2, 1])
     windows.onRemoved.emit(1)
     tabs.onActivated.emit({ windowId: 1 })
     await tick()
-    assert.deepEqual(messages, [["title", "One"], ["title", "Two"], ["title", "Changed title"]])
+    assert.equal(messages.length, 2)
+})
+
+test("commands target exact tab IDs even if a tab disappears", async () => {
+    const { tabs, calls, port, messages } = await setup()
+    for (const cmd of [["create",1,-1], ["select",1,2], ["close",1,1],
+                       ["close",1,3], ["select",2,1], ["unknown",1,2]]) {
+        port.onMessage.emit(cmd)
+        await tick()
+    }
+    assert.deepEqual(calls, [
+        ["create", { windowId: 1 }], ["update", 2, { active: true }], ["remove", 1]
+    ])
+    let finish
+    tabs.get = () => new Promise(resolve => { finish = resolve })
+    port.onMessage.emit(["select",1,2])
+    tabs.list = [tab(1, true)]
+    tabs.onRemoved.emit(2, { windowId: 1 })
+    finish(undefined)
+    await tick()
+    assert.equal(calls.length, 3)
+    assert.deepEqual(messages.at(-1)[2], [[1, "Same", "https://example.org/1", true]])
+})
+
+test("an animated inactive tab close cannot leave a stale row", async () => {
+    const { tabs, messages } = await setup()
+    tabs.onRemoved.emit(2, { windowId: 1 })
+    await tick()
+    assert.deepEqual(messages.at(-1)[2].map(row => row[0]), [1])
 })
