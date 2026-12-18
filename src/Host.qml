@@ -6,6 +6,8 @@ import QtWayland.Compositor.XdgShell
 WaylandCompositor {
     WaylandOutput {
         sizeFollowsWindow: true
+        // Qt also sends maximize configurations when the output changes.
+        availableGeometry: Qt.rect(0, 0, viewport.width, viewport.height)
         window: Window {
             id: host
             property XdgToplevel browser
@@ -72,12 +74,74 @@ WaylandCompositor {
                 }
             }
 
+            Row {
+                id: navigation
+                anchors { left: sidebar.right; right: parent.right }
+                visible: sidebar.visible
+                height: visible ? 40 : 0
+                property var selected: titleBridge.tabs.find(tab => tab.active)
+                property int tabId: selected?.id ?? -1
+                property string loaded: selected?.url ?? ""
+                onTabIdChanged: {
+                    if (address.activeFocus) view.takeFocus()
+                    address.reset()
+                }
+                onLoadedChanged: if (!address.editing) address.reset()
+
+                Repeater {
+                    model: ["Back", "Forward", "Reload"]
+                    Button {
+                        required property string modelData
+                        text: modelData
+                        height: navigation.height
+                        width: 80
+                        focusPolicy: Qt.NoFocus
+                        onClicked: {
+                            view.takeFocus()
+                            titleBridge.command(modelData.toLowerCase(), navigation.tabId)
+                        }
+                    }
+                }
+                TextField {
+                    id: address
+                    width: Math.max(0, navigation.width - 240)
+                    height: navigation.height
+                    property bool editing: false
+                    property bool invalid: false
+                    function reset() {
+                        editing = invalid = false
+                        text = navigation.loaded
+                        cursorPosition = 0
+                    }
+                    onTextEdited: {
+                        editing = true
+                        invalid = false
+                    }
+                    onActiveFocusChanged: {
+                        if (activeFocus) selectAll()
+                        else reset()
+                    }
+                    Keys.onEscapePressed: view.takeFocus()
+                    onAccepted: {
+                        invalid = !titleBridge.command("navigate", navigation.tabId, text.trim())
+                        if (!invalid) view.takeFocus()
+                    }
+                    rightPadding: editing ? 144 : 8
+                    Label {
+                        anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                        visible: address.editing
+                        text: address.invalid ? "Use http:// or https://" : "Editing"
+                        color: address.invalid ? "#f88787" : "#b6a4fa"
+                    }
+                }
+            }
+
             Item {
                 id: viewport
-                anchors { left: sidebar.right; right: parent.right; top: parent.top; bottom: parent.bottom }
+                anchors { left: sidebar.right; right: parent.right; top: navigation.bottom; bottom: parent.bottom }
                 clip: true
-                onWidthChanged: host.fit()
-                onHeightChanged: host.fit()
+                onWidthChanged: Qt.callLater(host.fit)
+                onHeightChanged: Qt.callLater(host.fit)
             }
 
             ShellSurfaceItem {

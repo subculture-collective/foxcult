@@ -82,3 +82,16 @@ After each change compare order, selection and URLs. The extension queries
 the whole hosted window after each change and discards superseded replies.
 Selection and close commands reference the tab ID even when its position
 changes. If the target disappears the extension refreshes the list.
+
+## Navigation check
+
+Enter a complete HTTP or HTTPS URL above the Firefox viewport. While you
+type, **Editing** marks the draft and the highlighted sidebar row keeps
+the loaded URL. Press Escape or switch tabs to discard a draft. Enter sends
+a valid address to the selected tab. The host and extension both check the
+target. Use Firefox’s own toolbar for local files and internal pages.
+
+Open two pages on one tab, then try **Back**, **Forward** and **Reload**.
+Follow a redirect and check the final URL against Firefox. Try switching
+tabs with a draft, cancelling a draft and submitting a script URL. None
+should navigate. Check site identity and permission prompts in Firefox.

@@ -30,17 +30,28 @@ async function start() {
     }
 
     async function command(message) {
-        if (stopped || !Array.isArray(message) || message.length !== 3) return
-        const [action, owner, id] = message
+        if (stopped || !Array.isArray(message)) return
+        const [action, owner, id, url] = message
+        if (message.length !== (action === "navigate" ? 4 : 3)) return
         if (owner !== windowId || !Number.isInteger(id)) return
         try {
             if (action === "create" && id === -1)
                 return await tabs.create({ windowId })
-            if (!["select", "close"].includes(action)) return
+            if (!["select", "close", "navigate", "back", "forward", "reload"].includes(action)) return
             const tab = await tabs.get(id)
             if (stopped || tab.windowId !== windowId) return
             if (action === "select") await tabs.update(id, { active: true })
-            else await tabs.remove(id)
+            else if (action === "close") await tabs.remove(id)
+            else if (tab.active) {
+                if (action === "back") await tabs.goBack(id)
+                if (action === "forward") await tabs.goForward(id)
+                if (action === "reload") await tabs.reload(id)
+                if (action === "navigate" && typeof url === "string") {
+                    const target = new URL(url)
+                    if (["https:", "http:"].includes(target.protocol))
+                        await tabs.update(id, { url: target.href })
+                }
+            }
         } catch {
             // A tab may disappear between lookup and action. Never retarget.
             if (!stopped) await refresh()

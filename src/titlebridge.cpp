@@ -12,6 +12,7 @@
 #include <QSocketNotifier>
 #include <QTimer>
 #include <QSet>
+#include <QUrl>
 
 using namespace Protocol;
 
@@ -167,21 +168,37 @@ bool TitleBridge::readPacket(int fd)
     return true;
 }
 
-bool TitleBridge::command(const QString &action, int id)
+bool TitleBridge::command(const QString &action, int id, const QString &url)
 {
-    if (active < 0 || rows.isEmpty())
+    if (active < 0 || rows.isEmpty() || (action != "navigate" && !url.isEmpty()))
         return false;
+    QJsonArray message{action, windowId, id};
     if (action == "create") {
         if (id != -1)
             return false;
-    } else if ((action != "select" && action != "close")
-               || std::none_of(rows.begin(), rows.end(), [id](const QVariant &row) {
-                   return row.toMap()["id"].toInt() == id;
-               })) {
-        return false;
+    } else {
+        const auto target = std::find_if(rows.begin(), rows.end(), [id](const QVariant &row) {
+            return row.toMap()["id"].toInt() == id;
+        });
+        if (target == rows.end())
+            return false;
+        if (action != "select" && action != "close") {
+            if (!target->toMap()["active"].toBool())
+                return false;
+            if (action == "navigate") {
+                const QUrl address(url, QUrl::StrictMode);
+                if (!address.isValid() || address.host().isEmpty()
+                    || (address.scheme() != "http" && address.scheme() != "https"))
+                    return false;
+                message.append(address.toString(QUrl::FullyEncoded));
+            } else if (action != "back" && action != "forward" && action != "reload") {
+                return false;
+            }
+        }
     }
-    const auto data = QJsonDocument(QJsonArray{action, windowId, id}).toJson(QJsonDocument::Compact);
-    return send(active, data.constData(), data.size(), MSG_NOSIGNAL) == data.size();
+    const auto data = QJsonDocument(message).toJson(QJsonDocument::Compact);
+    return data.size() <= maxFrame
+        && send(active, data.constData(), data.size(), MSG_NOSIGNAL) == data.size();
 }
 
 void TitleBridge::setTitle(const QString &title)
