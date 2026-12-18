@@ -1,0 +1,173 @@
+#include "protocol.h"
+#include "titlebridge.h"
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcess>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+
+using namespace Protocol;
+
+static QByteArray frame(const QByteArray &message)
+{
+    const quint32 size = message.size();
+    return QByteArray(reinterpret_cast<const char *>(&size), sizeof(size)) + message;
+}
+
+class BridgeTest : public QObject
+{
+    Q_OBJECT
+    QTemporaryDir home;
+    TitleBridge bridge;
+    QProcessEnvironment env;
+    QString helper;
+    QString path;
+
+    void start(QProcess &process, const QProcessEnvironment &environment,
+               const QString &id = extensionId)
+    {
+        process.setProcessEnvironment(environment);
+        process.start(helper, {path, id});
+        QVERIFY(process.waitForStarted());
+    }
+
+private slots:
+    void initTestCase()
+    {
+        QVERIFY(home.isValid());
+        env.insert("HOME", home.path());
+        QVERIFY(bridge.prepare(env));
+        bridge.setBrowserPid(getpid());
+        path = home.filePath(QString(manifest).mid(1));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto registration = QJsonDocument::fromJson(file.readAll()).object();
+        QCOMPARE(registration["allowed_extensions"].toArray(), QJsonArray{"title@omafoxx.local"});
+        helper = registration["path"].toString();
+        QVERIFY(QFileInfo(helper).isExecutable());
+    }
+
+    void wrongExtension()
+    {
+        QProcess process;
+        start(process, env, "other@example.invalid");
+        QTRY_COMPARE(process.state(), QProcess::NotRunning);
+        QCOMPARE(process.exitCode(), 1);
+        QVERIFY(process.readAllStandardOutput().isEmpty());
+    }
+
+    void rejectedHelper_data()
+    {
+        QTest::addColumn<QString>("reason");
+        for (auto name : {"credential", "parent", "host"})
+            QTest::newRow(name) << QString(name);
+    }
+
+    void rejectedHelper()
+    {
+        QFETCH(QString, reason);
+        auto bad = env;
+        if (reason == "credential")
+            bad.insert("OMAFOXX_KEY", QString(credentialSize, '0'));
+        if (reason == "parent")
+            bridge.setBrowserPid(getppid());
+        if (reason == "host")
+            bad.insert("OMAFOXX_PID", QString::number(getppid()));
+
+        QProcess process;
+        start(process, bad);
+        QSignalSpy changes(&bridge, &TitleBridge::titleChanged);
+        // A rejected socket breaks the next write. Keep stdin open to detect it.
+        QTRY_VERIFY([&] {
+            if (process.state() == QProcess::NotRunning)
+                return true;
+            process.write(frame(R"(["title","Wrong"])"));
+            return false;
+        }());
+        bridge.setBrowserPid(getpid());
+        QCOMPARE(process.exitCode(), 1);
+        QCOMPARE(changes.size(), 0);
+        QVERIFY(process.readAllStandardOutput().isEmpty());
+    }
+
+    void unrelatedPeer_data()
+    {
+        QTest::addColumn<bool>("connected");
+        QTest::newRow("before helper") << false;
+        QTest::newRow("while displaying title") << true;
+    }
+
+    void unrelatedPeer()
+    {
+        QFETCH(bool, connected);
+        QProcess process;
+        if (connected) {
+            start(process, env);
+            process.write(frame(R"(["title","Private"])"));
+            QTRY_COMPARE(bridge.title(), "Private");
+        }
+
+        sockaddr_un addr{};
+        QVERIFY(address(addr, QFile::encodeName(home.path())));
+        const int fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+        QVERIFY(fd >= 0);
+        QCOMPARE(::connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)), 0);
+        const auto key = env.value("OMAFOXX_KEY").toLatin1();
+        QCOMPARE(send(fd, key.data(), key.size(), MSG_NOSIGNAL), key.size());
+        char byte;
+        int received = -1;
+        QTRY_VERIFY([&] {
+            if (received < 0)
+                received = recv(fd, &byte, 1, MSG_DONTWAIT);
+            return received >= 0 || errno == ECONNRESET;
+        }());
+        QVERIFY(received <= 0);
+        close(fd);
+        if (connected) {
+            QCOMPARE(bridge.title(), "Private");
+            process.closeWriteChannel();
+            QTRY_VERIFY(bridge.title().isEmpty());
+            QTRY_COMPARE(process.state(), QProcess::NotRunning);
+        }
+    }
+
+    void malformed_data()
+    {
+        QTest::addColumn<QByteArray>("packet");
+        QTest::newRow("bad json") << frame("[");
+        QTest::newRow("command") << frame(R"(["open","bad"])");
+        QTest::newRow("extra") << frame(R"(["title","bad",1])");
+        QTest::newRow("wrong type") << frame(R"(["title",2])");
+        QTest::newRow("control") << frame(R"(["title","bad\n"])");
+        QTest::newRow("long title") << frame("[\"title\",\"" + QByteArray(257, 'x') + "\"]");
+        QTest::newRow("empty") << frame({});
+        QTest::newRow("oversize") << QByteArray(4, char(0xff));
+        QTest::newRow("truncated") << frame("missing").chopped(2);
+    }
+
+    void malformed()
+    {
+        QFETCH(QByteArray, packet);
+        QProcess process;
+        start(process, env);
+        process.write(frame(R"(["title","One"])"));
+        QTRY_COMPARE(bridge.title(), "One");
+        process.write(frame(R"(["title","Two"])"));
+        QTRY_COMPARE(bridge.title(), "Two");
+        QSignalSpy changes(&bridge, &TitleBridge::titleChanged);
+        process.write(packet);
+        if (qstrcmp(QTest::currentDataTag(), "truncated") == 0)
+            process.closeWriteChannel();
+        QTRY_VERIFY(bridge.title().isEmpty());
+        QCOMPARE(changes.size(), 1);
+        process.closeWriteChannel();
+        QTRY_COMPARE(process.state(), QProcess::NotRunning);
+        QVERIFY(process.readAllStandardOutput().isEmpty());
+    }
+};
+
+QTEST_GUILESS_MAIN(BridgeTest)
+#include "bridge.moc"

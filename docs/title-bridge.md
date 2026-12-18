@@ -1,0 +1,73 @@
+# Show the active Firefox tab title
+
+[Build and launch Omafoxx](../README.md#build-and-run) on Linux. The build
+places `omafoxx-helper` beside `omafoxx`. Keep the two binaries together.
+Use synthetic pages because the desktop can display and record window titles.
+
+## Load and remove the temporary extension
+
+1. Leave only the hosted Firefox window open in its disposable profile.
+   Open `about:debugging#/runtime/this-firefox` in a new tab there.
+2. Choose **Load Temporary Add-on…** and select
+   [extension/manifest.json](../extension/manifest.json) from this checkout.
+   Firefox starts the helper. The outer window should show the active title
+   followed by **— Omafoxx**.
+3. Open `data:text/html,<title>Alpha</title>` and
+   `data:text/html,<title>Beta</title>` in separate tabs. Switch between them.
+   The outer title should follow the selection. Open a second Firefox window
+   with a different title and check that the outer title stays put. The
+   prototype displays only the first Firefox window. A second Omafoxx launch
+   provides a separate profile for another isolation check.
+4. On the same debugging page, choose **Remove** for **Omafoxx tab title**.
+   The outer title returns to **Omafoxx**. Closing Omafoxx also discards
+   the profile, extension registration, native manifest and socket. Repeat
+   the installation after each launch.
+
+The extension pins the ID of the sole normal window at installation. If it
+cannot identify one unambiguously, it stays idle. Close extra windows and
+reload the temporary extension in the hosted window. Once attached, it queries
+only that window's active tab. Losing the window or native port stops updates.
+
+## Permissions and launch binding for review
+
+- **tabs** lets an extension read sensitive tab metadata, including URLs and
+  titles across windows. This extension sends only the selected title. It
+  requests no site permissions, runs no content scripts and excludes private
+  browsing.
+- **nativeMessaging** lets the extension start registered native programs that
+  allow its ID. The host writes `.mozilla/native-messaging-hosts/omafoxx.json`
+  inside the disposable home. It permits only `title@omafoxx.local`. The
+  helper checks Firefox's manifest path and extension ID arguments. Anyone
+  installing a temporary extension can choose its ID. Load only trusted code.
+- The host creates a Unix sequenced-packet socket inside the private session
+  directory. It gives the child a fresh 256-bit credential and host PID via
+  the environment. The helper checks the socket owner's UID and PID before
+  sending anything. The host checks the peer UID, helper executable and direct
+  parent PID against the launched Firefox process using Linux peer credentials
+  and `/proc`. The first packet must match the launch credential within two
+  seconds. Only one helper can publish at a time.
+- The helper reads Firefox's length-prefixed JSON, capped at 4096 bytes per
+  frame. The host accepts only `["title", "text"]` with at most 256 Unicode
+  code points and no control characters. Invalid input ends the connection.
+  The host sends no data to peers. There are no browser commands or network
+  listeners.
+
+These checks assume trusted binaries and a trusted local account. The browser
+and its descendants can inherit the credential. A process able to inspect or
+modify this launch is outside the isolation guarantee. A wrapper that forks
+Firefox or a broker that launches the helper can break the parent PID check.
+
+## Verification
+
+Run `ctest --test-dir build --output-on-failure`. Qt Test exercises the real
+helper with valid, malformed and oversized messages, wrong launch credentials,
+wrong process identities and an unrelated socket client. With Node.js 18+
+available at configure time, CTest also exercises window selection and stale
+query results against a mock Firefox API.
+
+On 2026-12-18, stock Firefox 162.0.1 and Qt 6.12.1 ran on Omarchy 4.6.1
+under headless Sway. A test driver installed the temporary add-on with
+Marionette in an isolated network namespace. Sway reported Alpha, Beta and
+Alpha on successive selections. Two navigations in a second window left
+Alpha unchanged. A concurrent disposable profile kept its own title.
+Removing the add-on restored **Omafoxx**. The manual file picker was untested.

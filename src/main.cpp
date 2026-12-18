@@ -1,3 +1,5 @@
+#include "titlebridge.h"
+
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -8,6 +10,7 @@
 #include <QGuiApplication>
 #include <QProcess>
 #include <QQmlApplicationEngine>
+#include <QQmlContext>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QWaylandCompositor>
@@ -57,7 +60,9 @@ int main(int argc, char **argv)
     }
 
     const auto socket = session.filePath("wayland");
+    TitleBridge bridge;
     QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty("titleBridge", &bridge);
     engine.setInitialProperties({{"socketName", socket.toUtf8()}});
     engine.load(QUrl("qrc:/src/Host.qml"));
     auto *host = qobject_cast<QWaylandCompositor *>(engine.rootObjects().value(0));
@@ -83,6 +88,11 @@ int main(int argc, char **argv)
     env.insert("XDG_DATA_HOME", session.filePath("data"));
     env.insert("XDG_STATE_HOME", session.filePath("state"));
 
+    if (!bridge.prepare(env)) {
+        std::fputs("Could not prepare the Firefox title bridge.\n", stderr);
+        return 1;
+    }
+
     QProcess browser;
     browser.setProcessEnvironment(env);
     browser.setProcessChannelMode(QProcess::ForwardedChannels);
@@ -97,6 +107,7 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    bridge.setBrowserPid(browser.processId());
     const int result = app.exec();
     if (browser.state() != QProcess::NotRunning) {
         browser.terminate();
