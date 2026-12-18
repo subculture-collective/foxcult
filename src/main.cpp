@@ -1,0 +1,109 @@
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <wayland-server.h>
+
+#include <QDir>
+#include <QFile>
+#include <QGuiApplication>
+#include <QProcess>
+#include <QQmlApplicationEngine>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QWaylandCompositor>
+
+// GTK and Gecko bind separate keyboards on the same seat. Qt 6.12 sends focus
+// and keys to only one binding. Mirror those events within that client only.
+static void mirrorKeyboard(void *, wl_protocol_logger_type type,
+                           const wl_protocol_logger_message *event)
+{
+    static bool forwarding = false;
+    if (forwarding || type != WL_PROTOCOL_LOGGER_EVENT
+        || std::strcmp(wl_resource_get_class(event->resource), "wl_keyboard") != 0
+        || event->message_opcode < WL_KEYBOARD_ENTER
+        || event->message_opcode > WL_KEYBOARD_MODIFIERS)
+        return;
+
+    forwarding = true;
+    auto message = *event;
+    auto copy = [](wl_resource *resource, void *data) {
+        auto *event = static_cast<const wl_protocol_logger_message *>(data);
+        if (resource != event->resource && std::strcmp(wl_resource_get_class(resource), "wl_keyboard") == 0)
+            wl_resource_post_event_array(resource, event->message_opcode,
+                                         const_cast<wl_argument *>(event->arguments));
+        return WL_ITERATOR_CONTINUE;
+    };
+    wl_client_for_each_resource(wl_resource_get_client(event->resource), copy, &message);
+    forwarding = false;
+}
+
+int main(int argc, char **argv)
+{
+    const auto firefox = QStandardPaths::findExecutable("firefox");
+    if (firefox.isEmpty()) {
+        std::fputs("Firefox not found on PATH. Install stock Firefox or add its directory to PATH.\n", stderr);
+        return 1;
+    }
+
+    if (!qEnvironmentVariableIsSet("QT_WAYLAND_HARDWARE_INTEGRATION"))
+        qputenv("QT_WAYLAND_HARDWARE_INTEGRATION", "linux-dmabuf-v1");
+    QGuiApplication app(argc, argv);
+    QTemporaryDir session(QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation)
+                          + "/omafoxx-XXXXXX");
+    if (!session.isValid() || !QDir(session.path()).mkdir("profile")
+        || !QFile::copy(":/tests/input.html", session.filePath("input.html"))) {
+        std::fputs("Could not create a temporary Firefox session.\n", stderr);
+        return 1;
+    }
+
+    const auto socket = session.filePath("wayland");
+    QQmlApplicationEngine engine;
+    engine.setInitialProperties({{"socketName", socket.toUtf8()}});
+    engine.load(QUrl("qrc:/src/Host.qml"));
+    auto *host = qobject_cast<QWaylandCompositor *>(engine.rootObjects().value(0));
+    if (!host || !host->isCreated())
+        return 1;
+
+    std::unique_ptr<wl_protocol_logger, decltype(&wl_protocol_logger_destroy)> keyboardRelay(
+        wl_display_add_protocol_logger(host->display(), mirrorKeyboard, nullptr),
+        wl_protocol_logger_destroy);
+    if (!keyboardRelay) {
+        std::fputs("Could not initialize Firefox keyboard input.\n", stderr);
+        return 1;
+    }
+
+    // Only the child connects to the nested display. Keep its profile and caches disposable.
+    auto env = QProcessEnvironment::systemEnvironment();
+    env.remove("WAYLAND_SOCKET");
+    env.insert("WAYLAND_DISPLAY", socket);
+    env.insert("GDK_BACKEND", "wayland");
+    env.insert("HOME", session.path());
+    env.insert("XDG_CACHE_HOME", session.filePath("cache"));
+    env.insert("XDG_CONFIG_HOME", session.filePath("config"));
+    env.insert("XDG_DATA_HOME", session.filePath("data"));
+    env.insert("XDG_STATE_HOME", session.filePath("state"));
+
+    QProcess browser;
+    browser.setProcessEnvironment(env);
+    browser.setProcessChannelMode(QProcess::ForwardedChannels);
+    QObject::connect(&browser, &QProcess::finished, &app,
+                     [](int code, QProcess::ExitStatus status) {
+                         QCoreApplication::exit(status == QProcess::NormalExit ? code : 1);
+                     }, Qt::QueuedConnection);
+    browser.start(firefox, {"-no-remote", "-profile", session.filePath("profile"),
+                            QUrl::fromLocalFile(session.filePath("input.html")).toString()});
+    if (!browser.waitForStarted()) {
+        std::fprintf(stderr, "Could not start Firefox: %s\n", qPrintable(browser.errorString()));
+        return 1;
+    }
+
+    const int result = app.exec();
+    if (browser.state() != QProcess::NotRunning) {
+        browser.terminate();
+        if (!browser.waitForFinished(3000)) {
+            browser.kill();
+            browser.waitForFinished();
+        }
+    }
+    return result;
+}

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Input &amp; Viewport Check</title>
+<style>
+:root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; background: #101820; color: #f4f7fa; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+header { position: sticky; top: 0; z-index: 2; padding: 1rem clamp(1rem, 4vw, 3rem); background: #07111c; border-bottom: 3px solid #42e8c5; box-shadow: 0 4px 18px #0008; }
+h1 { margin: 0 0 .65rem; font-size: 1.2rem; }
+.readouts { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; color: #a8bbcc; font-size: .9rem; }
+.readouts strong { color: #42e8c5; font-variant-numeric: tabular-nums; }
+label { display: block; margin-top: .7rem; font-weight: 650; }
+input { width: min(100%, 34rem); padding: .65rem .8rem; border: 2px solid #42e8c5; border-radius: .4rem; background: #f4f7fa; color: #101820; font: inherit; }
+main { padding: 1.5rem clamp(1rem, 4vw, 3rem) 4rem; }
+.intro { color: #c0cfdb; }
+section { min-height: 58vh; margin: 1rem 0; padding: clamp(1.25rem, 4vw, 2.5rem); border: 2px solid #476078; border-radius: .8rem; background: #172737; }
+section:nth-child(even) { background: #24364a; border-color: #42e8c5; }
+section h2 { margin: 0; color: #42e8c5; font-size: clamp(1.7rem, 5vw, 3rem); }
+section p { max-width: 42rem; color: #d5e0e8; }
+.marker { display: inline-block; margin-top: 1rem; padding: .35rem .7rem; border-radius: 999px; background: #f4f7fa; color: #101820; font-weight: 750; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Input &amp; Viewport Check</h1>
+  <div class="readouts" aria-live="polite">
+    <span>Viewport <strong id="viewport">—</strong></span>
+    <span>Scroll Y <strong id="scroll">—</strong> px</span>
+  </div>
+  <label for="typing">Type here</label>
+  <input id="typing" type="text" placeholder="Typing appears here…" autocomplete="off">
+</header>
+<main>
+  <p class="intro">Resize the window, type in the field, or scroll. The readouts stay in view.</p>
+  <div id="sections"></div>
+</main>
+<script>
+const viewport = document.querySelector('#viewport');
+const scroll = document.querySelector('#scroll');
+function update() {
+  viewport.textContent = `${window.innerWidth} × ${window.innerHeight}`;
+  scroll.textContent = Math.round(window.scrollY).toLocaleString();
+}
+window.addEventListener('resize', update);
+window.addEventListener('scroll', update, { passive: true });
+for (let n = 1; n <= 12; n++) {
+  const section = document.createElement('section');
+  section.innerHTML = `<h2>Section ${String(n).padStart(2, '0')}</h2><p>Scroll target ${n}. Each numbered panel is tall and clearly separated for checking wheel input and page movement.</p><span class="marker">TARGET ${String(n).padStart(2, '0')}</span>`;
+  document.querySelector('#sections').append(section);
+}
+update();
+</script>
+</body>
+</html>

@@ -1,0 +1,33 @@
+#!/bin/sh
+# Exercise the real host without a desktop or an installed browser.
+set -eu
+sandbox=$(mktemp -d)
+trap 'rm -rf "$sandbox"' EXIT
+export XDG_RUNTIME_DIR="$sandbox"
+export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
+export WAYLAND_DISPLAY=outer-display
+
+cat > "$sandbox/firefox" <<'BROWSER'
+#!/bin/sh
+set -eu
+test "$1" = -no-remote
+test "$2" = -profile
+test "$3" = "$HOME/profile"
+test -d "$3"
+test "$XDG_CONFIG_HOME" = "$HOME/config"
+test "$XDG_CACHE_HOME" = "$HOME/cache"
+test "$GDK_BACKEND" = wayland
+test "$WAYLAND_DISPLAY" = "$HOME/wayland"
+test -S "$WAYLAND_DISPLAY"
+test "$4" = "file://$HOME/input.html"
+test -s "$HOME/input.html"
+echo "$HOME" > "$XDG_RUNTIME_DIR/session"
+exit 42
+BROWSER
+chmod +x "$sandbox/firefox"
+
+status=0
+PATH="$sandbox:$PATH" "$1" || status=$?
+test "$status" -eq 42
+test -s "$sandbox/session"
+test ! -e "$(cat "$sandbox/session")"
