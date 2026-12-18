@@ -108,11 +108,30 @@ and failures for each milestone. Use synthetic URLs and accounts in evidence.
 Compare direct and hosted runs on the same hardware. Record pass, fail or
 untested for each check and explain the decision before advancing.
 
-On 2026-12-18, Sputnik had Qt 6.12.1 with the Wayland Compositor and XdgShell
-modules, Hyprland 0.57.2 and Zen 1.27b. Firefox was absent from PATH and the
-installed package list. No runtime trials have been performed.
+### Window hosting trial, 2026-12-18
 
-The prototype must resolve whether nested rendering stays accelerated, how
-much Firefox UI must remain visible, and whether recovery is reliable. Before
-daily use, settle extension signing and installation, external-link routing
-between Spaces, and handling of secondary and private windows.
+Tested Firefox 162.0.1 from the Omarchy package with Qt 6.12.1, Hyprland
+0.57.2 and Omarchy 4.6.1. The [manual check](README.md#check-the-host)
+describes the steps. The automated trial used Firefox test preferences in
+disposable profiles to suppress first-run prompts. Normal launches retain them.
+
+- **Rendering passed.** Direct and hosted Firefox both reported WebRender and
+  Mesa Intel Iris Xe Graphics (ADL GT2) in `about:support`. Qt's default EGL
+  path warned about missing `EGL_WL_bind_wayland_display`. Selecting the Linux
+  DMA-BUF integration removed that warning on this hardware.
+- **Input passed after a fix.** Firefox bound two keyboards on one seat. Qt
+  delivered focus and keys to only one. Forwarding to the other binding in the
+  same client restored typing without duplicate characters. Seven wheel steps
+  scrolled both copies of the test page by 798 CSS pixels.
+- **Resizing and shutdown passed.** The hosted viewport changed from
+  1261 × 1305 to 1101 × 1305 while retaining the text and scroll position.
+  Closing the host stopped its child and removed the session. The separate
+  Firefox instance remained open on the original Wayland display.
+
+Proceed with the control bridge and the remaining milestone 1 checks.
+File selection, permission prompts, clipboard and fullscreen remain untested.
+
+The prototype must resolve how much Firefox UI must remain visible and
+whether recovery is reliable. Before daily use, settle extension signing and
+installation, external-link routing between Spaces, and handling of secondary
+and private windows.

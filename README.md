@@ -1,0 +1,54 @@
+# Omafoxx
+
+Omafoxx hosts a stock Firefox window inside a Qt 6 application on Wayland.
+This first prototype keeps Firefox’s own toolbar and opens a local page for
+testing keyboard input, scrolling and resizing. See the [plan](PLAN.md) and
+[roadmap](https://github.com/subculture-collective/omafoxx/issues/1).
+
+## Build and run
+
+On Omarchy, the build uses `base-devel`, `cmake`, `qt6-base`, `qt6-declarative`,
+`qt6-wayland` and `wayland`. Use a Wayland session and stock Firefox for the
+live check. The automated tests use a stand-in for Firefox.
+
+```sh
+cmake -S . -B build
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+command -v firefox
+firefox --version
+./build/omafoxx
+```
+
+Omafoxx looks for `firefox` on PATH. If you unpack Firefox into
+`build/firefox/`, run `PATH="$PWD/build/firefox:$PATH" ./build/omafoxx`.
+A missing executable produces an error. There is no fallback to Zen.
+
+Each launch creates a temporary home, profile and Wayland socket under
+`XDG_RUNTIME_DIR`. Firefox may show its first-run screens again. Closing
+Omafoxx ends the launched instance and removes the session, including anything
+saved under that temporary home. Use test data only. The temporary
+profile provides no security sandbox of its own.
+
+## Check the host
+
+1. Open the same [test page](tests/input.html) directly in a separate Firefox
+   profile. From the repository root, run the following in another terminal.
+
+   ```sh
+   profile=$(mktemp -d)
+   firefox -no-remote -profile "$profile" "file://$PWD/tests/input.html"
+   ```
+
+2. Tile both windows side by side. Type a short string into each field and
+   scroll both pages by the same number of wheel steps. Check for missing or
+   duplicate characters and compare the scroll readouts.
+3. Resize the split. The reported viewport should follow the available space
+   while the typed text stays visible. Open `about:support` in both browsers
+   and compare **Graphics → Compositing** and **WebGL 1 Driver Renderer**.
+4. Close the outer Omafoxx window. The direct Firefox window should still
+   accept input. Close that window separately and discard its test profile.
+
+Only the first Firefox top-level window is hosted. Secondary windows, dialogs,
+fullscreen, add-ons and native tab controls need separate checks. A temporary
+profile does not prevent Firefox from making its usual startup requests.
