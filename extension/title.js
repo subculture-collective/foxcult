@@ -6,6 +6,8 @@ async function start() {
     const windowId = windows[0].id
     const port = browser.runtime.connectNative("omafoxx")
     const tabs = browser.tabs
+    // Firefox may still return a closing tab during its removal animation.
+    const closing = new Set()
     let revision = 0
     let stopped = false
 
@@ -13,7 +15,9 @@ async function start() {
         const request = ++revision
         const list = await tabs.query({ windowId })
         if (stopped || request !== revision) return
-        const rows = list.filter(tab => tab.windowId === windowId)
+        for (const id of closing)
+            if (!list.some(tab => tab.id === id)) closing.delete(id)
+        const rows = list.filter(tab => tab.windowId === windowId && !closing.has(tab.id))
             .sort((a, b) => a.index - b.index)
             .map(tab => [
                 tab.id,
@@ -53,7 +57,9 @@ async function start() {
         [tabs.onAttached, (_, info) => info.newWindowId],
         [tabs.onDetached, (_, info) => info.oldWindowId]
     ].map(([event, owner]) => [event, (...args) => {
-        if (owner(...args) === windowId) refresh()
+        if (owner(...args) !== windowId) return
+        if (event === tabs.onRemoved) closing.add(args[0])
+        refresh()
     }])
 
     function closed(id) {

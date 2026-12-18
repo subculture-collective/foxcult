@@ -93,3 +93,10 @@ test("commands target exact tab IDs even if a tab disappears", async () => {
     assert.equal(calls.length, 3)
     assert.deepEqual(messages.at(-1)[2], [[1, "Same", "https://example.org/1", true]])
 })
+
+test("an animated inactive tab close cannot leave a stale row", async () => {
+    const { tabs, messages } = await setup()
+    tabs.onRemoved.emit(2, { windowId: 1 })
+    await tick()
+    assert.deepEqual(messages.at(-1)[2].map(row => row[0]), [1])
+})
