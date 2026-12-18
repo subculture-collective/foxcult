@@ -9,6 +9,7 @@ const script = fs.readFileSync(__dirname + "/../extension/title.js", "utf8")
 function event() {
     const listeners = new Set()
     return {
+        count: () => listeners.size,
         addListener: fn => listeners.add(fn),
         removeListener: fn => listeners.delete(fn),
         emit: (...args) => listeners.forEach(fn => fn(...args))
@@ -25,10 +26,15 @@ const tab = (id, active = false, windowId = 1) =>
 
 async function setup() {
     const calls = [], messages = []
-    const port = {
-        onMessage: event(), onDisconnect: event(),
-        disconnect: () => port.onDisconnect.emit(),
-        postMessage: message => messages.push(JSON.parse(JSON.stringify(message)))
+    const ports = [], retries = []
+    function connectNative() {
+        const port = {
+            onMessage: event(), onDisconnect: event(),
+            disconnect: () => port.onDisconnect.emit(),
+            postMessage: message => messages.push(JSON.parse(JSON.stringify(message)))
+        }
+        ports.push(port)
+        return port
     }
     const windows = { getAll: async () => [{ id: 1 }], onRemoved: event() }
     const tabs = {
@@ -47,9 +53,13 @@ async function setup() {
     }
     for (const name of ["Created","Activated","Updated","Moved","Removed","Attached","Detached"])
         tabs["on" + name] = event()
-    const runtime = { connectNative: () => port }
-    await vm.runInNewContext(script, { URL, browser: { windows, tabs, runtime } })
-    return { tabs, calls, port, windows, messages }
+    const runtime = { connectNative }
+    await vm.runInNewContext(script, {
+        URL, browser: { windows, tabs, runtime },
+        setTimeout: fn => retries.push(fn),
+        clearTimeout: () => retries.pop()
+    })
+    return { tabs, calls, port: ports[0], windows, messages, ports, retries }
 }
 
 test("ordered snapshots supersede delayed queries and exclude foreign tabs", async () => {
@@ -118,4 +128,33 @@ test("navigation is restricted to the active hosted tab and HTTP(S)", async () =
     assert.deepEqual(calls, [
         ["update",1,{ url: "https://example.org/a" }], ["back",1], ["forward",1], ["reload",1]
     ])
+})
+
+test("reconnect drops pending work and rebuilds one set of listeners", async () => {
+    const { tabs, calls, messages, ports, retries, windows } = await setup()
+    let resolveTab, resolveList
+    tabs.get = () => new Promise(resolve => { resolveTab = resolve })
+    ports[0].onMessage.emit(["close",1,1])
+    tabs.list = new Promise(resolve => { resolveList = resolve })
+    tabs.onMoved.emit(2, { windowId: 1 })
+
+    for (let i = 0; i < 2; i++) {
+        ports[i].disconnect()
+        assert.equal(tabs.onMoved.count(), 0)
+        assert.equal(retries.length, 1)
+        tabs.list = [tab(7 + i, true), tab(5, false, 2)]
+        await retries.shift()()
+        assert.equal(tabs.onMoved.count(), 1)
+        assert.equal(messages.length, 2 + i)
+        assert.deepEqual(messages.at(-1)[2].map(row => row[0]), [7 + i])
+    }
+    resolveTab(tab(1, true))
+    resolveList([tab(1, true)])
+    for (const port of ports) port.onMessage.emit(["create",1,-1])
+    await tick()
+    assert.equal(messages.length, 3)
+    assert.deepEqual(calls, [["create", { windowId: 1 }]])
+    ports.at(-1).disconnect()
+    windows.onRemoved.emit(1)
+    assert.equal(retries.length, 0)
 })

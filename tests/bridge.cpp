@@ -157,6 +157,21 @@ private slots:
         QTRY_COMPARE(process.state(), QProcess::NotRunning);
     }
 
+    void reconnect()
+    {
+        for (int i = 0; i < 3; ++i) {
+            QProcess process;
+            start(process, env);
+            process.write(frame(R"(["tabs",1,[[7,"New","about:blank",true]]])"));
+            QTRY_COMPARE(bridge.tabs().size(), 1);
+            process.kill();
+            QTRY_VERIFY(bridge.tabs().isEmpty());
+            QVERIFY(!bridge.command("create", -1));
+            QVERIFY(!bridge.command("reload", 7));
+            QTRY_COMPARE(process.state(), QProcess::NotRunning);
+        }
+    }
+
     void malformed_data()
     {
         QTest::addColumn<QByteArray>("packet");

@@ -18,12 +18,27 @@ WaylandCompositor {
             color: "#1a1b26"
             property bool fullscreenRequested: false
 
+            property bool online: titleBridge.tabs.length > 0
+            property bool connectedOnce: false
+            onOnlineChanged: {
+                if (online) connectedOnce = true
+                else if (view.surface && !dialog.visible) view.takeFocus()
+            }
+
             Rectangle {
                 id: sidebar
-                visible: !host.fullscreenRequested && titleBridge.tabs.length > 0
+                visible: !host.fullscreenRequested && host.connectedOnce
                 width: visible ? Math.min(236, host.width * 0.25) : 0
                 height: host.height
+                enabled: host.online
                 color: "#171c26"
+                Text {
+                    anchors { left: parent.left; right: parent.right; top: create.bottom; margins: 12 }
+                    visible: !host.online
+                    text: "Sidebar offline. Use Firefox while the helper reconnects."
+                    color: "#acbcd2"
+                    wrapMode: Text.Wrap
+                }
                 Button {
                     id: create
                     width: parent.width
@@ -78,6 +93,7 @@ WaylandCompositor {
                 id: navigation
                 anchors { left: sidebar.right; right: parent.right }
                 visible: sidebar.visible
+                enabled: host.online
                 height: visible ? 40 : 0
                 property var selected: titleBridge.tabs.find(tab => tab.active)
                 property int tabId: selected?.id ?? -1

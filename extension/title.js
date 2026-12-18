@@ -4,6 +4,27 @@ async function start() {
         return
 
     const windowId = windows[0].id
+    let retry
+    let session
+    function connect() {
+        session = attach(windowId, () => {
+            retry = setTimeout(connect, 3000)
+        })
+        return session.ready
+    }
+
+    function closed(id) {
+        if (id !== windowId) return
+        browser.windows.onRemoved.removeListener(closed)
+        if (retry) clearTimeout(retry)
+        session.close()
+    }
+    browser.windows.onRemoved.addListener(closed)
+    await connect()
+}
+
+// Each port owns its listeners, pending commands and snapshot revision.
+function attach(windowId, reconnect) {
     const port = browser.runtime.connectNative("omafoxx")
     const tabs = browser.tabs
     // Firefox may still return a closing tab during its removal animation.
@@ -73,24 +94,27 @@ async function start() {
         refresh()
     }])
 
-    function closed(id) {
-        if (id === windowId) {
+    function stop() {
+        if (stopped) return
+        stopped = true
+        for (const [event, fn] of changes) event.removeListener(fn)
+        port.onMessage.removeListener(command)
+        port.onDisconnect.removeListener(disconnected)
+    }
+    function disconnected() {
+        stop()
+        reconnect()
+    }
+    port.onDisconnect.addListener(disconnected)
+    port.onMessage.addListener(command)
+    for (const [event, fn] of changes) event.addListener(fn)
+    return {
+        ready: refresh(),
+        close() {
             stop()
             port.disconnect()
         }
     }
-    function stop() {
-        stopped = true
-        for (const [event, fn] of changes) event.removeListener(fn)
-        browser.windows.onRemoved.removeListener(closed)
-        port.onMessage.removeListener(command)
-    }
-
-    port.onDisconnect.addListener(stop)
-    port.onMessage.addListener(command)
-    for (const [event, fn] of changes) event.addListener(fn)
-    browser.windows.onRemoved.addListener(closed)
-    await refresh()
 }
 
 start()

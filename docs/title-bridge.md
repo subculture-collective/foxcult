@@ -26,7 +26,7 @@ Use synthetic pages because the desktop can display and record window titles.
 The extension pins the ID of the sole normal window at installation. If it
 cannot identify one unambiguously, it stays idle. Close extra windows and
 reload the temporary extension in the hosted window. Once attached, it queries
-only that window’s tabs. Losing the window or native port stops updates.
+only that window’s tabs. Closing that window stops updates.
 
 ## Permissions and launch binding for review
 
@@ -95,3 +95,17 @@ Open two pages on one tab, then try **Back**, **Forward** and **Reload**.
 Follow a redirect and check the final URL against Firefox. Try switching
 tabs with a draft, cancelling a draft and submitting a script URL. None
 should navigate. Check site identity and permission prompts in Firefox.
+
+## Recovery check
+
+Disconnect only the helper belonging to the disposable test browser. To
+leave time for manual changes, rename the test build’s helper temporarily
+before stopping it. **Sidebar offline** should appear and all QML commands
+should be unavailable. Create, reorder and close tabs with Firefox’s controls.
+Restore the helper at its original path. Every three seconds the extension
+tries to start it again, keeping the original window ID. Only a fresh
+snapshot enables the controls. Check titles, URLs, selection and order,
+then repeat. One click on **New tab** should add exactly one tab.
+
+If the extension itself was removed, load it again manually. Restarting
+Firefox also requires loading the temporary extension again.
