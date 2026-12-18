@@ -11,6 +11,7 @@
 #include <QRandomGenerator>
 #include <QSocketNotifier>
 #include <QTimer>
+#include <QSet>
 
 using namespace Protocol;
 
@@ -102,6 +103,8 @@ void TitleBridge::acceptHelper()
         peer->deleteLater();
         if (active == fd) {
             active = -1;
+            rows.clear();
+            emit tabsChanged();
             setTitle({});
         }
     });
@@ -123,17 +126,62 @@ bool TitleBridge::readPacket(int fd)
         return false;
 
     const auto message = QJsonDocument::fromJson(packet).array();
-    if (message.size() != 2 || message[0].toString() != "title" || !message[1].isString())
+    if (message.size() != 3 || message[0] != "tabs" || !message[2].isArray())
         return false;
-    const auto title = message[1].toString();
-    if (!title.isValidUtf16() || title.toUcs4().size() > 256
-        || std::any_of(title.begin(), title.end(), [](QChar ch) {
-            return ch.category() == QChar::Other_Control;
-        }))
+    const int owner = message[1].toInt(-1);
+    if (owner < 0 || (windowId >= 0 && owner != windowId))
         return false;
 
+    QVariantList next;
+    QSet<int> ids;
+    QString title;
+    int selected = 0;
+    for (auto value : message[2].toArray()) {
+        const auto row = value.toArray();
+        const int id = row.at(0).toInt(-1);
+        if (row.size() != 4 || id < 0 || ids.contains(id) || !row[1].isString()
+            || !row[2].isString() || !row[3].isBool())
+            return false;
+        ids.insert(id);
+        const auto label = row[1].toString();
+        if (!label.isValidUtf16() || label.toUcs4().size() > 256
+            || std::any_of(label.begin(), label.end(), [](QChar ch) {
+                return ch.category() == QChar::Other_Control;
+            }))
+            return false;
+        if (row[3].toBool()) {
+            ++selected;
+            title = label;
+        }
+        next.append(QVariantMap{{"id", id}, {"title", label}, {"url", row[2].toString()},
+                                {"active", row[3].toBool()}});
+    }
+    if (selected != 1)
+        return false;
+    windowId = owner;
+    if (rows != next) {
+        rows = next;
+        emit tabsChanged();
+    }
     setTitle(title);
     return true;
+}
+
+bool TitleBridge::command(const QString &action, int id)
+{
+    if (active < 0 || rows.isEmpty())
+        return false;
+    if (action == "create") {
+        if (id != -1)
+            return false;
+    } else if ((action != "select" && action != "close")
+               || std::none_of(rows.begin(), rows.end(), [id](const QVariant &row) {
+                   return row.toMap()["id"].toInt() == id;
+               })) {
+        return false;
+    }
+    const auto data = QJsonDocument(QJsonArray{action, windowId, id}).toJson(QJsonDocument::Compact);
+    return send(active, data.constData(), data.size(), MSG_NOSIGNAL) == data.size();
 }
 
 void TitleBridge::setTitle(const QString &title)

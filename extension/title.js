@@ -1,29 +1,61 @@
 async function start() {
-    // Install before opening secondary windows. Never follow the focused window.
     const windows = await browser.windows.getAll({ windowTypes: ["normal"] })
     if (windows.length !== 1 || windows[0].incognito)
         return
 
     const windowId = windows[0].id
     const port = browser.runtime.connectNative("omafoxx")
+    const tabs = browser.tabs
     let revision = 0
+    let stopped = false
+
     async function refresh() {
         const request = ++revision
-        const [tab] = await browser.tabs.query({ windowId, active: true })
-        if (request === revision && tab && tab.windowId === windowId) {
-            const title = (tab.title || "").slice(0, 512).replace(/[\x00-\x1f\x7f-\x9f]/g, " ")
-            port.postMessage(["title", Array.from(title).slice(0, 256).join("")])
+        const list = await tabs.query({ windowId })
+        if (stopped || request !== revision) return
+        const rows = list.filter(tab => tab.windowId === windowId)
+            .sort((a, b) => a.index - b.index)
+            .map(tab => [
+                tab.id,
+                Array.from(tab.title || "").slice(0, 256).join("").replace(/[\x00-\x1f\x7f-\x9f]/g, " "),
+                tab.url || "",
+                tab.active
+            ])
+        if (rows.filter(row => row[3]).length === 1)
+            port.postMessage(["tabs", windowId, rows])
+    }
+
+    async function command(message) {
+        if (stopped || !Array.isArray(message) || message.length !== 3) return
+        const [action, owner, id] = message
+        if (owner !== windowId || !Number.isInteger(id)) return
+        try {
+            if (action === "create" && id === -1)
+                return await tabs.create({ windowId })
+            if (!["select", "close"].includes(action)) return
+            const tab = await tabs.get(id)
+            if (stopped || tab.windowId !== windowId) return
+            if (action === "select") await tabs.update(id, { active: true })
+            else await tabs.remove(id)
+        } catch {
+            // A tab may disappear between lookup and action. Never retarget.
+            if (!stopped) await refresh()
         }
     }
 
-    function activated(event) {
-        if (event.windowId === windowId)
-            refresh()
-    }
-    function updated(id, change, tab) {
-        if (tab.windowId === windowId && tab.active && "title" in change)
-            refresh()
-    }
+    const changes = [
+        [tabs.onCreated, tab => tab.windowId],
+        [tabs.onActivated, info => info.windowId],
+        [tabs.onUpdated, (_, change, tab) =>
+            ("url" in change || "title" in change) && tab.windowId],
+        [tabs.onMoved, (_, info) => info.windowId],
+        [tabs.onRemoved, (_, info) => info.windowId],
+        [tabs.onAttached, (_, info) => info.newWindowId],
+        [tabs.onDetached, (_, info) => info.oldWindowId]
+    ].map(([event, owner]) => [event, (...args) => {
+        if (owner(...args) === windowId) refresh()
+    }])
+
     function closed(id) {
         if (id === windowId) {
             stop()
@@ -31,15 +63,15 @@ async function start() {
         }
     }
     function stop() {
-        ++revision
-        browser.tabs.onActivated.removeListener(activated)
-        browser.tabs.onUpdated.removeListener(updated)
+        stopped = true
+        for (const [event, fn] of changes) event.removeListener(fn)
         browser.windows.onRemoved.removeListener(closed)
+        port.onMessage.removeListener(command)
     }
 
     port.onDisconnect.addListener(stop)
-    browser.tabs.onActivated.addListener(activated)
-    browser.tabs.onUpdated.addListener(updated, { windowId, properties: ["title"] })
+    port.onMessage.addListener(command)
+    for (const [event, fn] of changes) event.addListener(fn)
     browser.windows.onRemoved.addListener(closed)
     await refresh()
 }

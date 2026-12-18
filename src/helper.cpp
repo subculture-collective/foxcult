@@ -1,5 +1,6 @@
 #include "protocol.h"
 #include <cstdio>
+#include <poll.h>
 
 int main(int argc, char **argv)
 {
@@ -17,17 +18,31 @@ int main(int argc, char **argv)
         || peerPid(fd) != host || send(fd, key.data(), key.size(), MSG_NOSIGNAL) != key.size())
         return 1;
 
-    // Firefox prefixes each JSON message with a native-endian uint32.
-    // Preserve the boundary as one local packet. Never write to Firefox.
-    for (;;) {
-        quint32 size;
-        char frame[maxFrame];
-        const auto n = std::fread(&size, 1, sizeof(size), stdin);
-        if (!n && std::feof(stdin))
-            return 0;
-        if (n != sizeof(size) || !size || size > sizeof(frame)
-            || std::fread(frame, 1, size, stdin) != size
-            || send(fd, frame, size, MSG_NOSIGNAL) != size)
-            return 1;
+    // Relay complete native-endian frames in both directions. Avoid stdio
+    // read-ahead so poll also sees the next frame in a burst.
+    setbuf(stdin, nullptr);
+    pollfd inputs[] = {{STDIN_FILENO, POLLIN, 0}, {fd, POLLIN, 0}};
+    char frame[maxFrame];
+    while (poll(inputs, 2, -1) > 0) {
+        if (inputs[1].revents) {
+            const auto n = recv(fd, frame, sizeof(frame), MSG_TRUNC);
+            if (n <= 0 || n > maxFrame)
+                return 1;
+            const quint32 size = n;
+            if (std::fwrite(&size, sizeof(size), 1, stdout) != 1
+                || std::fwrite(frame, 1, size, stdout) != size || std::fflush(stdout))
+                return 1;
+        }
+        if (inputs[0].revents) {
+            quint32 size;
+            const auto n = std::fread(&size, 1, sizeof(size), stdin);
+            if (!n && std::feof(stdin))
+                return 0;
+            if (n != sizeof(size) || !size || size > sizeof(frame)
+                || std::fread(frame, 1, size, stdin) != size
+                || send(fd, frame, size, MSG_NOSIGNAL) != size)
+                return 1;
+        }
     }
+    return 1;
 }

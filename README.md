@@ -31,6 +31,9 @@ Omafoxx ends the launched instance and removes the session, including anything
 saved under that temporary home. Use test data only. The temporary
 profile provides no security sandbox of its own.
 
+To enable the QML sidebar, [load the temporary extension](docs/title-bridge.md)
+after launch. Firefox remains usable without it.
+
 ## Check the host
 
 1. Open the same [test page](tests/input.html) directly in a separate Firefox
@@ -74,5 +77,5 @@ fills the tile. It can access files readable by the user.
 
 The clipboard stays within the hosted browser. The prototype does not share
 it with desktop applications or support drag and drop. Secondary browser
-windows and native tab controls need separate checks. A temporary profile
+windows remain outside the prototype. A temporary profile
 does not prevent Firefox from making its usual startup requests.

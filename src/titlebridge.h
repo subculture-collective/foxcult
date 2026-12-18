@@ -1,12 +1,14 @@
 #pragma once
 
 #include <QObject>
+#include <QVariantList>
 #include <QProcessEnvironment>
 
 class TitleBridge : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QString title READ title NOTIFY titleChanged)
+    Q_PROPERTY(QVariantList tabs READ tabs NOTIFY tabsChanged)
 
 public:
     ~TitleBridge() override;
@@ -14,7 +16,11 @@ public:
     void setBrowserPid(qint64 pid) { browserPid = pid; }
     QString title() const { return currentTitle; }
 
+    QVariantList tabs() const { return rows; }
+    Q_INVOKABLE bool command(const QString &action, int id);
+
 signals:
+    void tabsChanged();
     void titleChanged();
 
 private:
@@ -22,6 +28,8 @@ private:
     bool readPacket(int fd);
     void setTitle(const QString &title);
 
+    int windowId = -1;
+    QVariantList rows;
     int listener = -1;
     int active = -1;
     qint64 browserPid = 0;

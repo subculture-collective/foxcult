@@ -84,7 +84,7 @@ private slots:
         QTRY_VERIFY([&] {
             if (process.state() == QProcess::NotRunning)
                 return true;
-            process.write(frame(R"(["title","Wrong"])"));
+            process.write(frame(R"(["tabs",1,[[2,"Wrong","about:blank",true]]])"));
             return false;
         }());
         bridge.setBrowserPid(getpid());
@@ -106,7 +106,7 @@ private slots:
         QProcess process;
         if (connected) {
             start(process, env);
-            process.write(frame(R"(["title","Private"])"));
+            process.write(frame(R"(["tabs",1,[[2,"Private","about:blank",true]]])"));
             QTRY_COMPARE(bridge.title(), "Private");
         }
 
@@ -134,15 +134,34 @@ private slots:
         }
     }
 
+    void scopedCommands()
+    {
+        QProcess process;
+        start(process, env);
+        process.write(frame(R"(["tabs",1,[[4,"One","about:blank",false],[5,"One","about:newtab",true]]])"));
+        QTRY_COMPARE(bridge.tabs().size(), 2);
+        QVERIFY(!bridge.command("script", 4));
+        QVERIFY(!bridge.command("select", 7));
+        QVERIFY(bridge.command("select", 4));
+        QTRY_VERIFY(process.bytesAvailable());
+        QCOMPARE(process.readAllStandardOutput(), frame(R"(["select",1,4])"));
+        process.closeWriteChannel();
+        QTRY_VERIFY(bridge.tabs().isEmpty());
+        QTRY_COMPARE(process.state(), QProcess::NotRunning);
+    }
+
     void malformed_data()
     {
         QTest::addColumn<QByteArray>("packet");
         QTest::newRow("bad json") << frame("[");
         QTest::newRow("command") << frame(R"(["open","bad"])");
+        QTest::newRow("wrong window") << frame(R"(["tabs",2,[[2,"Other","",true]]])");
+        QTest::newRow("duplicate") << frame(R"(["tabs",1,[[2,"A","",true],[2,"B","",false]]])");
+        QTest::newRow("no selection") << frame(R"(["tabs",1,[[2,"A","",false]]])");
         QTest::newRow("extra") << frame(R"(["title","bad",1])");
         QTest::newRow("wrong type") << frame(R"(["title",2])");
-        QTest::newRow("control") << frame(R"(["title","bad\n"])");
-        QTest::newRow("long title") << frame("[\"title\",\"" + QByteArray(257, 'x') + "\"]");
+        QTest::newRow("control") << frame(R"(["tabs",1,[[2,"bad\n","",true]]])");
+        QTest::newRow("long title") << frame("[\"tabs\",1,[[2,\"" + QByteArray(257, 'x') + "\",\"\",true]]]");
         QTest::newRow("empty") << frame({});
         QTest::newRow("oversize") << QByteArray(4, char(0xff));
         QTest::newRow("truncated") << frame("missing").chopped(2);
@@ -153,9 +172,9 @@ private slots:
         QFETCH(QByteArray, packet);
         QProcess process;
         start(process, env);
-        process.write(frame(R"(["title","One"])"));
+        process.write(frame(R"(["tabs",1,[[2,"One","about:blank",true]]])"));
         QTRY_COMPARE(bridge.title(), "One");
-        process.write(frame(R"(["title","Two"])"));
+        process.write(frame(R"(["tabs",1,[[2,"Two","about:blank",true]]])"));
         QTRY_COMPARE(bridge.title(), "Two");
         QSignalSpy changes(&bridge, &TitleBridge::titleChanged);
         process.write(packet);

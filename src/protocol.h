@@ -11,7 +11,7 @@ namespace Protocol {
 constexpr auto extensionId = "title@omafoxx.local";
 constexpr auto manifest = "/.mozilla/native-messaging-hosts/omafoxx.json";
 constexpr int credentialSize = 64; // 256 bits encoded in hex
-constexpr int maxFrame = 4096;
+constexpr int maxFrame = 128 * 1024;
 
 inline bool address(sockaddr_un &addr, const QByteArray &home)
 {
