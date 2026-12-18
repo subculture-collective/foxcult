@@ -20,7 +20,7 @@ Use synthetic pages because the desktop can display and record window titles.
    provides a separate profile for another isolation check.
 4. On the same debugging page, choose **Remove** for **Omafoxx tab title**.
    The outer title returns to **Omafoxx**. Closing Omafoxx also discards
-   the profile, extension registration, native manifest and socket. Repeat
+   the default profile, extension registration, native manifest and socket. Repeat
    the installation after each launch.
 
 The extension pins the ID of the sole normal window at installation. If it
@@ -34,6 +34,11 @@ only that window’s tabs. Closing that window stops updates.
   titles across windows. The extension sends titles, URLs and IDs from the pinned window. It
   requests no site permissions, runs no content scripts and excludes private
   browsing.
+- **contextualIdentities** and **cookies** let the extension identify each
+  tab's cookie store and create tabs in a specific container. It reads no
+  cookie values. **storage** keeps the two container IDs in extension-local
+  storage. On first use it finds Work and Personal by name and creates any
+  missing names. It subsequently checks the saved IDs, even after a rename.
 - **nativeMessaging** lets the extension start registered native programs that
   allow its ID. The host writes `.mozilla/native-messaging-hosts/omafoxx.json`
   inside the disposable home. It permits only `title@omafoxx.local`. The
@@ -109,3 +114,35 @@ then repeat. One click on **New tab** should add exactly one tab.
 
 If the extension itself was removed, load it again manually. Restarting
 Firefox also requires loading the temporary extension again.
+
+
+## Spaces check
+
+1. Run `python tests/spaces.py` in a separate terminal. It serves two
+   synthetic accounts on loopback and sets a one-day cookie on login.
+2. Start `OMAFOXX_KEEP_TEST_PROFILE=1 ./build/omafoxx` and load the extension.
+   In **Work**, visit `http://localhost:8811/login/work`. In **Personal**,
+   visit `http://localhost:8811/login/personal`. Both redirect to
+   `http://localhost:8811/who`. Switch back and forth. Follow **New tab**
+   on each page and verify that the new tab displays its originating account.
+3. Open the same `/who` URL in a fresh **Unassigned** tab. It should report
+   **unassigned**. Inspect Firefox history for both login paths and compare
+   the extension list from both Spaces.
+4. Quit Firefox cleanly. Repeat the same launch and reload the extension.
+   Visit `/who` in each Space without logging in again. The accounts should
+   still differ.
+5. In this disposable profile only, remove the Work container in Firefox.
+   **Work · container missing** should appear. Clicking it must leave the
+   current tab and tab count unchanged. Even a new container with the same
+   name has a different ID. Launch without the profile option to start fresh.
+6. Stop the fixture with Ctrl+C. The retained test profile stays in the
+   runtime directory until discarded or the desktop session ends.
+
+On 2026-12-18, Firefox 162.0.1 on headless Sway showed Work in container 2
+and Personal in container 1. New-tab links kept those IDs. Both synthetic
+sessions survived a clean restart and the default tab stayed signed out.
+A single Firefox history database contained both login paths. One profile
+extension controlled both Spaces. Removing container 2 disabled Work across
+a subsequent restart and left Personal signed in. The live trial used an
+isolated loopback fixture. The standalone reproduction above also passed
+a separate three-client HTTP check.

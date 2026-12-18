@@ -63,10 +63,27 @@ int main(int argc, char **argv)
 
     // The nested display cannot export a desktop portal parent handle.
     // Use Firefox's GTK chooser so its transient stays inside this window.
-    QFile preferences(session.filePath("profile/user.js"));
+    QString profile = session.filePath("profile");
+    bool reuse = false;
+    if (qgetenv("OMAFOXX_KEEP_TEST_PROFILE") == "1") {
+        profile = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation)
+            + "/omafoxx-test-profile";
+        reuse = QFileInfo::exists(profile);
+        if (QFileInfo(profile).isSymLink() || (!reuse && !QDir().mkdir(profile))) {
+            std::fputs("Could not open the Omafoxx test profile.\n", stderr);
+            return 1;
+        }
+    }
+    QFile preferences(profile + "/user.js");
     const QByteArray picker = "user_pref(\"widget.use-xdg-desktop-portal.file-picker\", 0);\n";
-    if (!preferences.open(QIODevice::WriteOnly) || preferences.write(picker) != picker.size()
-        || !preferences.flush()) {
+    if (reuse) {
+        if (QFileInfo(preferences).isSymLink() || !preferences.open(QIODevice::ReadOnly)
+            || preferences.readLine(picker.size() + 1) != picker) {
+            std::fputs("Unrecognized Omafoxx test profile.\n", stderr);
+            return 1;
+        }
+    } else if (!preferences.open(QIODevice::NewOnly | QIODevice::WriteOnly)
+               || preferences.write(picker) != picker.size() || !preferences.flush()) {
         std::fputs("Could not configure the Firefox file chooser.\n", stderr);
         return 1;
     }
@@ -118,7 +135,7 @@ int main(int argc, char **argv)
                      [](int code, QProcess::ExitStatus status) {
                          QCoreApplication::exit(status == QProcess::NormalExit ? code : 1);
                      }, Qt::QueuedConnection);
-    browser.start(firefox, {"-no-remote", "-profile", session.filePath("profile"),
+    browser.start(firefox, {"-no-remote", "-profile", profile,
                             QUrl::fromLocalFile(session.filePath("input.html")).toString()});
     if (!browser.waitForStarted()) {
         std::fprintf(stderr, "Could not start Firefox: %s\n", qPrintable(browser.errorString()));
