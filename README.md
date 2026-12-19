@@ -41,6 +41,11 @@ test profiles. The sidebar and Spaces appear as soon as the
 helper connects. If they don’t appear, see the [manual fallback](docs/title-bridge.md#startup-and-manual-fallback).
 Rebuild Foxcult after changing the extension.
 
+Use **Hide tabs** at the top right to give Firefox the full window width.
+The button shows the active Space even when the sidebar is hidden.
+**Show tabs** brings back the sidebar on the right. **Ctrl+T** works in
+either layout. Each launch starts with the sidebar open.
+
 Once the sidebar connects, Firefox’s tabs and navigation bar
 hide while you browse. Hover just below the QML address field or press
 **Ctrl+L** in Firefox to reveal them. Click the page to hide them again.
