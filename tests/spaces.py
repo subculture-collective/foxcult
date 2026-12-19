@@ -8,7 +8,7 @@ class Account(BaseHTTPRequestHandler):
         if self.path in ("/login/work", "/login/personal"):
             name = self.path.split("/")[-1]
             self.send_response(302)
-            self.send_header("Set-Cookie", f"omafoxx={name}; Max-Age=86400; SameSite=Lax; Path=/")
+            self.send_header("Set-Cookie", f"foxcult={name}; Max-Age=86400; SameSite=Lax; Path=/")
             self.send_header("Location", "/who")
             self.end_headers()
             return
@@ -16,7 +16,7 @@ class Account(BaseHTTPRequestHandler):
             self.send_error(404)
             return
 
-        cookie = SimpleCookie(self.headers.get("Cookie", "")).get("omafoxx")
+        cookie = SimpleCookie(self.headers.get("Cookie", "")).get("foxcult")
         name = cookie.value if cookie and cookie.value in ("work", "personal") else "unassigned"
         self.send_response(200)
         self.send_header("Content-Type", "text/html")

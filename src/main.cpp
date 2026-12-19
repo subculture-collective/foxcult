@@ -37,7 +37,7 @@ static bool openPersistentProfile(const QString &runtime, QString &profile, bool
     if (!configured.isEmpty() && !QDir::isAbsolutePath(configured))
         return false;
     const QString data = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
-    const QString root = data + "/omafoxx";
+    const QString root = data + "/foxcult";
     if (!QDir::isAbsolutePath(data) || root == runtime || root.startsWith(runtime + '/')
         || root + "/profile" == runtime)
         return false;
@@ -103,13 +103,13 @@ int main(int argc, char **argv)
     QGuiApplication app(argc, argv);
     const auto options = app.arguments().mid(1);
     const bool persistent = options == QStringList{"--persistent"};
-    const bool keepTest = qgetenv("OMAFOXX_KEEP_TEST_PROFILE") == "1";
+    const bool keepTest = qgetenv("FOXCULT_KEEP_TEST_PROFILE") == "1";
     if (!options.isEmpty() && (keepTest || (!persistent && options != QStringList{"--disposable"}))) {
-        std::fputs("Usage: omafoxx [--persistent | --disposable] (unset OMAFOXX_KEEP_TEST_PROFILE)\n", stderr);
+        std::fputs("Usage: foxcult [--persistent | --disposable] (unset FOXCULT_KEEP_TEST_PROFILE)\n", stderr);
         return 1;
     }
     const auto runtime = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
-    QTemporaryDir session(runtime + "/omafoxx-XXXXXX");
+    QTemporaryDir session(runtime + "/foxcult-XXXXXX");
     if (!session.isValid()
         || (!persistent && !QFile::copy(":/tests/input.html", session.filePath("input.html")))) {
         std::fputs("Could not create a temporary Firefox session.\n", stderr);
@@ -123,27 +123,27 @@ int main(int argc, char **argv)
     std::unique_ptr<QLockFile> profileLock;
     if (persistent) {
         if (!openPersistentProfile(runtime, profile, reuse, profileLock)) {
-            std::fputs("Persistent Omafoxx profile is unavailable, unsafe or already in use.\n", stderr);
+            std::fputs("Persistent Foxcult profile is unavailable, unsafe or already in use.\n", stderr);
             return 1;
         }
     } else {
         if (keepTest)
-            profile = runtime + "/omafoxx-test-profile";
+            profile = runtime + "/foxcult-test-profile";
         reuse = keepTest && QFileInfo::exists(profile);
         if (QFileInfo(profile).isSymLink() || (!reuse && !QDir().mkdir(profile))) {
-            std::fputs("Could not open the Omafoxx test profile.\n", stderr);
+            std::fputs("Could not open the Foxcult test profile.\n", stderr);
             return 1;
         }
     }
     QFile preferences(profile + "/user.js");
     QByteArray picker = "user_pref(\"widget.use-xdg-desktop-portal.file-picker\", 0);\n";
     if (persistent)
-        picker.prepend("// Omafoxx persistent profile v1\n");
+        picker.prepend("// Foxcult persistent profile v1\n");
     if (reuse) {
         const QFileInfo info(preferences);
         if (!info.isFile() || info.isSymLink() || info.ownerId() != geteuid()
             || !preferences.open(QIODevice::ReadOnly) || preferences.read(picker.size()) != picker) {
-            std::fputs("Unrecognized Omafoxx profile.\n", stderr);
+            std::fputs("Unrecognized Foxcult profile.\n", stderr);
             return 1;
         }
     } else if (!preferences.open(QIODevice::NewOnly | QIODevice::WriteOnly)

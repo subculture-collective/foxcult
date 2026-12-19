@@ -13,8 +13,8 @@ cat > "$sandbox/firefox" <<'BROWSER'
 set -eu
 test "$1" = -no-remote
 test "$2" = -profile
-if test "$OMAFOXX_KEEP_TEST_PROFILE" = 1; then
-    test "$3" = "$XDG_RUNTIME_DIR/omafoxx-test-profile"
+if test "$FOXCULT_KEEP_TEST_PROFILE" = 1; then
+    test "$3" = "$XDG_RUNTIME_DIR/foxcult-test-profile"
 else
     test "$3" = "$HOME/profile"
 fi
@@ -48,15 +48,15 @@ run_host() {
     test "$status" -eq "$expected"
 }
 
-export OMAFOXX_KEEP_TEST_PROFILE=0
+export FOXCULT_KEEP_TEST_PROFILE=0
 run_host "$1" 42
 run_host "$1" 42 --disposable
 test -s "$sandbox/session"
 test ! -e "$(cat "$sandbox/session")"
-profile="$sandbox/omafoxx-test-profile"
+profile="$sandbox/foxcult-test-profile"
 test ! -e "$profile"
 
-export OMAFOXX_KEEP_TEST_PROFILE=1
+export FOXCULT_KEEP_TEST_PROFILE=1
 run_host "$1" 42
 echo '/* keep this profile style */' > "$profile/chrome/userChrome.css"
 echo '// retained' >> "$profile/user.js"
@@ -69,10 +69,10 @@ run_host "$1" 1
 grep -q retained "$profile/user.js"
 
 # Durable runs keep only Firefox data across simulated desktop logouts.
-export OMAFOXX_KEEP_TEST_PROFILE=0
+export FOXCULT_KEEP_TEST_PROFILE=0
 export XDG_DATA_HOME="$sandbox/data"
 export XDG_RUNTIME_DIR="$sandbox/login-one"
-export EXPECTED_PROFILE="$XDG_DATA_HOME/omafoxx/profile"
+export EXPECTED_PROFILE="$XDG_DATA_HOME/foxcult/profile"
 mkdir -m700 "$XDG_RUNTIME_DIR"
 cat > "$sandbox/firefox" <<'BROWSER'
 #!/bin/sh
@@ -90,7 +90,7 @@ test ! -e "$HOME/startup"
 test ! -e "$HOME/extension"
 test -S "$HOME/title"
 test -S "$HOME/wayland"
-test -n "$OMAFOXX_KEY"
+test -n "$FOXCULT_KEY"
 echo "$HOME" > "$XDG_RUNTIME_DIR/session"
 echo launch >> "$3/history-test"
 if test -n "${HOLD:-}"; then
@@ -116,7 +116,7 @@ test "$(wc -l < "$profile/history-test")" = 2
 grep -q retained "$profile/user.js"
 
 # Never adopt another Firefox profile, follow symlinks or mix test and durable modes.
-OMAFOXX_KEEP_TEST_PROFILE=1 run_host "$1" 1 --persistent
+FOXCULT_KEEP_TEST_PROFILE=1 run_host "$1" 1 --persistent
 run_host "$1" 1 --persistent --disposable
 run_host "$1" 1 --persistent --profile "$sandbox/original"
 XDG_DATA_HOME="$XDG_RUNTIME_DIR" run_host "$1" 1 --persistent
@@ -141,8 +141,8 @@ ln -s "$sandbox/real-profile" "$profile"
 run_host "$1" 1 --persistent
 rm "$profile"
 mv "$sandbox/real-profile" "$profile"
-mv "$XDG_DATA_HOME/omafoxx" "$sandbox/moved"
-ln -s "$sandbox/moved" "$XDG_DATA_HOME/omafoxx"
+mv "$XDG_DATA_HOME/foxcult" "$sandbox/moved"
+ln -s "$sandbox/moved" "$XDG_DATA_HOME/foxcult"
 run_host "$1" 1 --persistent
 test "$(wc -l < "$profile/history-test")" = 2
 test "$(wc -l < "$XDG_RUNTIME_DIR/launches")" = 1

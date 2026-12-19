@@ -45,7 +45,8 @@ private slots:
         QFile file(path);
         QVERIFY(file.open(QIODevice::ReadOnly));
         const auto registration = QJsonDocument::fromJson(file.readAll()).object();
-        QCOMPARE(registration["allowed_extensions"].toArray(), QJsonArray{"title@omafoxx.local"});
+        QCOMPARE(registration["name"].toString(), QStringLiteral("foxcult"));
+        QCOMPARE(registration["allowed_extensions"].toArray(), QJsonArray{"title@foxcult.local"});
         helper = registration["path"].toString();
         QVERIFY(QFileInfo(helper).isExecutable());
     }
@@ -71,11 +72,11 @@ private slots:
         QFETCH(QString, reason);
         auto bad = env;
         if (reason == "credential")
-            bad.insert("OMAFOXX_KEY", QString(credentialSize, '0'));
+            bad.insert("FOXCULT_KEY", QString(credentialSize, '0'));
         if (reason == "parent")
             bridge.setBrowserPid(getppid());
         if (reason == "host")
-            bad.insert("OMAFOXX_PID", QString::number(getppid()));
+            bad.insert("FOXCULT_PID", QString::number(getppid()));
 
         QProcess process;
         start(process, bad);
@@ -115,7 +116,7 @@ private slots:
         const int fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
         QVERIFY(fd >= 0);
         QCOMPARE(::connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)), 0);
-        const auto key = env.value("OMAFOXX_KEY").toLatin1();
+        const auto key = env.value("FOXCULT_KEY").toLatin1();
         QCOMPARE(send(fd, key.data(), key.size(), MSG_NOSIGNAL), key.size());
         char byte;
         int received = -1;

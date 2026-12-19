@@ -1,7 +1,7 @@
 # Control Firefox tabs from the sidebar
 
-[Build and launch Omafoxx](../README.md#build-and-run) on Linux. The build
-places `omafoxx-helper` beside `omafoxx`. Keep the two binaries together.
+[Build and launch Foxcult](../README.md#build-and-run) on Linux. The build
+places `foxcult-helper` beside `foxcult`. Keep the two binaries together.
 Use synthetic pages because the desktop can display and record window titles.
 
 ## Startup and manual fallback
@@ -10,15 +10,15 @@ These checks use disposable or retained test profiles. The
 [`--persistent` option](../README.md#test-a-persistent-profile) skips the
 startup debugger and temporary installation.
 
-On each test launch, Omafoxx copies the bundled extension into the
+On each test launch, Foxcult copies the bundled extension into the
 private session directory and asks Firefox to install it temporarily.
 Look for **Work** and **Personal** in the sidebar and the active tab title
-followed by **— Omafoxx** in the outer window. Firefox may still show its
+followed by **— Foxcult** in the outer window. Firefox may still show its
 first-run screens.
 
 If the sidebar doesn’t appear, leave only the hosted Firefox window open
 in that profile. Open `about:debugging#/runtime/this-firefox` in a new tab.
-Choose **Reload** if **Omafoxx tab title** is listed. Otherwise choose
+Choose **Reload** if **Foxcult tab title** is listed. Otherwise choose
 **Load Temporary Add-on…** and select
 [extension/manifest.json](../extension/manifest.json) from this checkout.
 
@@ -28,10 +28,10 @@ To check window selection and removal, follow these steps.
    `data:text/html,<title>Beta</title>` in separate tabs. Switch between them.
    The outer title should follow the selection. Open a second Firefox window
    with a different title and check that the outer title stays put. The
-   prototype displays only the first Firefox window. A second Omafoxx launch
+   prototype displays only the first Firefox window. A second Foxcult launch
    provides a separate profile for another isolation check.
-2. On the debugging page, choose **Remove** for **Omafoxx tab title**.
-   The outer title returns to **Omafoxx**. Closing Omafoxx also discards
+2. On the debugging page, choose **Remove** for **Foxcult tab title**.
+   The outer title returns to **Foxcult**. Closing Foxcult also discards
    the default profile, extension registration, native manifest and socket.
 
 The extension pins the ID of the sole normal window at installation. If it
@@ -41,16 +41,16 @@ only that window’s tabs. Closing that window stops updates.
 
 ## Permissions and launch binding for review
 
-- For test launches, Omafoxx enables Firefox’s browser debugger and remote
+- For test launches, Foxcult enables Firefox’s browser debugger and remote
   debugging and disables the connection prompt in the test profile. These
   settings persist in a retained test profile. Firefox’s debugger grants
   broad access to the browser. Never use this profile with a public debugger
-  endpoint. Omafoxx supplies an absolute Unix socket path inside its private
+  endpoint. Foxcult supplies an absolute Unix socket path inside its private
   session directory. It checks the peer UID and Firefox PID, unlinks the
   socket path upon connection, then requests the temporary install and
   disconnects. Firefox keeps the listener open internally until shutdown.
   The pathname is gone and no TCP port is used. If startup times out after
-  15 seconds, Omafoxx removes the socket and its directory.
+  15 seconds, Foxcult removes the socket and its directory.
 - **tabs** lets an extension read sensitive tab metadata, including URLs and
   titles across windows. The extension sends titles, URLs and IDs from the pinned window. It
   requests no site permissions, runs no content scripts and excludes private
@@ -61,8 +61,8 @@ only that window’s tabs. Closing that window stops updates.
   storage. On first use it finds Work and Personal by name and creates any
   missing names. It subsequently checks the saved IDs, even after a rename.
 - **nativeMessaging** lets the extension start registered native programs that
-  allow its ID. The host writes `.mozilla/native-messaging-hosts/omafoxx.json`
-  inside the disposable home. It permits only `title@omafoxx.local`. The
+  allow its ID. The host writes `.mozilla/native-messaging-hosts/foxcult.json`
+  inside the disposable home. It permits only `title@foxcult.local`. The
   helper checks Firefox's manifest path and extension ID arguments. Anyone
   installing a temporary extension can choose its ID. Load only trusted code.
 - The host creates a Unix sequenced-packet socket inside the private session
@@ -98,7 +98,7 @@ under headless Sway. A test driver installed the temporary add-on with
 Marionette in an isolated network namespace. Sway reported Alpha, Beta and
 Alpha on successive selections. Two navigations in a second window left
 Alpha unchanged. A concurrent disposable profile kept its own title.
-Removing the add-on restored **Omafoxx**. A subsequent Hyprland run also
+Removing the add-on restored **Foxcult**. A subsequent Hyprland run also
 loaded and removed the extension using the hosted GTK file chooser.
 
 ## Sidebar check
@@ -115,7 +115,7 @@ changes. If the target disappears the extension refreshes the list.
 
 Open a new tab with **+ New tab**, then another with **Ctrl+T**. Both should
 stay in the selected Space. Type a URL without clicking the address field.
-Only Omafoxx’s address field should show the text. Press Enter and check
+Only Foxcult’s address field should show the text. Press Enter and check
 that the loaded URL stays visible while Firefox’s toolbar stays hidden.
 Switch to an empty Space and repeat. On the input test page, click
 **Request location** and check that Firefox’s permission panel still appears.
@@ -142,14 +142,14 @@ tries to start it again, keeping the original window ID. Only a fresh
 snapshot enables the controls. Check titles, URLs, selection and order,
 then repeat. One click on **New tab** should add exactly one tab.
 
-If you removed the extension, restart Omafoxx or load it again manually.
+If you removed the extension, restart Foxcult or load it again manually.
 
 
 ## Spaces check
 
 1. Run `python tests/spaces.py` in a separate terminal. It serves two
    synthetic accounts on loopback and sets a one-day cookie on login.
-2. Start `OMAFOXX_KEEP_TEST_PROFILE=1 ./build/omafoxx`.
+2. Start `FOXCULT_KEEP_TEST_PROFILE=1 ./build/foxcult`.
    In **Work**, visit `http://localhost:8811/login/work`. In **Personal**,
    visit `http://localhost:8811/login/personal`. Both redirect to
    `http://localhost:8811/who`. Switch back and forth. Follow **New tab**

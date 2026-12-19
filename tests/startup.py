@@ -33,7 +33,7 @@ def firefox():
     extension = home / "extension"
     manifest = json.loads((extension / "manifest.json").read_text())
     addon_id = manifest["browser_specific_settings"]["gecko"]["id"]
-    assert addon_id == "title@omafoxx.local"
+    assert addon_id == "title@foxcult.local"
     assert (extension / "title.js").stat().st_size
 
     with socket.socket(socket.AF_UNIX) as server:
@@ -76,8 +76,8 @@ else:
         env = dict(os.environ, PATH=runtime + os.pathsep + os.environ["PATH"],
                    XDG_RUNTIME_DIR=runtime, QT_QPA_PLATFORM="offscreen",
                    QT_QUICK_BACKEND="software", WAYLAND_DISPLAY="outer-display",
-                   OMAFOXX_KEEP_TEST_PROFILE="0", PYTHONOPTIMIZE="0")
+                   FOXCULT_KEEP_TEST_PROFILE="0", PYTHONOPTIMIZE="0")
         for case in ("success", "error"):
             result = subprocess.run([sys.argv[1]], env=dict(env, STARTUP_CASE=case),
                                     check=True, timeout=10, stderr=subprocess.PIPE)
-            assert (b"Could not load the Omafoxx extension" in result.stderr) == (case == "error")
+            assert (b"Could not load the Foxcult extension" in result.stderr) == (case == "error")

@@ -1,20 +1,20 @@
-# Omafoxx
+# Foxcult
 
-Omafoxx is a planned Qt/QML application that gives stock Firefox an
+Foxcult is a planned Qt/QML application that gives stock Firefox an
 Omarchy-style interface. These terms distinguish what the user sees from the
 browser state Firefox owns.
 
 ## Language
 
-**Host window** means the single Qt window Hyprland manages for Omafoxx.
+**Host window** means the single Qt window Hyprland manages for Foxcult.
 It contains QML controls and displays the hosted Firefox window.
 
 **Hosted window** means the Firefox window running inside the host’s Wayland
 compositor. It owns many Firefox tabs and displays the active one.
 
-**Space** means a named group of tabs in Omafoxx. Each Space maps to one
+**Space** means a named group of tabs in Foxcult. Each Space maps to one
 Firefox container in the same profile. Switching Spaces changes which tabs
-Omafoxx presents.
+Foxcult presents.
 
 **Container** means the Firefox identity that separates a Space’s site logins.
 A container is not an independent browser profile. History and installed
