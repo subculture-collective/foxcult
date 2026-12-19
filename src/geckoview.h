@@ -1,0 +1,96 @@
+#pragma once
+
+#include <atomic>
+
+#include <QQuickItem>
+#include <QVariantList>
+
+#include "mozilla/embedlite/EmbedLiteApp.h"
+#include "mozilla/embedlite/EmbedLiteChromeContentSession.h"
+#include "mozilla/embedlite/EmbedLiteChromeTabSession.h"
+#include "mozilla/embedlite/EmbedLiteWindow.h"
+
+class QMozRuntime;
+
+// Runs the embedded engine and shows its selected tab. Gecko owns the tabs: every
+// command is a request, and the tab list changes only when Gecko reports it.
+class GeckoView : public QQuickItem,
+                  public mozilla::embedlite::EmbedLiteAppListener,
+                  public mozilla::embedlite::EmbedLiteWindowListener,
+                  public mozilla::embedlite::EmbedLitePlatformFrameListener,
+                  public mozilla::embedlite::EmbedLiteChromeTabSessionListener
+{
+    Q_OBJECT
+    Q_PROPERTY(QVariantList tabs MEMBER m_tabs NOTIFY tabsChanged)
+    Q_PROPERTY(QVariantMap leavePrompt MEMBER m_leavePrompt NOTIFY leavePromptChanged)
+
+public:
+    GeckoView();
+
+    void start(const QByteArray &engine, const QByteArray &profile);
+    // Returns true once Gecko has stopped. Until then it stops step by step and
+    // quits the application at the end.
+    bool stop();
+
+    Q_INVOKABLE void newTab(int container);
+    Q_INVOKABLE void selectTab(quint64 tab);
+    Q_INVOKABLE void closeTab(quint64 tab);
+    // These refuse a tab that is no longer selected, so they never act on another one.
+    Q_INVOKABLE bool load(quint64 tab, const QString &address);
+    Q_INVOKABLE void back(quint64 tab);
+    Q_INVOKABLE void forward(quint64 tab);
+    Q_INVOKABLE void reload(quint64 tab);
+    Q_INVOKABLE void answerLeavePrompt(bool leave);
+
+Q_SIGNALS:
+    void tabsChanged();
+    void leavePromptChanged();
+
+protected:
+    QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override;
+    void geometryChange(const QRectF &now, const QRectF &before) override;
+    void itemChange(ItemChange change, const ItemChangeData &data) override;
+    void keyPressEvent(QKeyEvent *event) override { key(event, true); }
+    void keyReleaseEvent(QKeyEvent *event) override { key(event, false); }
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void hoverMoveEvent(QHoverEvent *event) override;
+    void wheelEvent(QWheelEvent *event) override;
+
+private:
+    void Initialized() override;
+    void LastWindowDestroyed() override;
+    void Destroyed() override;
+    void WindowInitialized() override;
+    void WindowDestroyed() override { m_window = nullptr; }
+    void PlatformFrameReady(const mozilla::embedlite::PlatformFrameToken &token) override;
+    void PlatformFrameDeliveryStopped() override;
+    void OnTabsChanged(uint64_t revision, uint64_t selected,
+                       const mozilla::embedlite::EmbedLiteChromeTabSnapshot *tabs,
+                       uint32_t count) override;
+    void OnBeforeUnloadPrompt(
+        const mozilla::embedlite::EmbedLiteChromeBeforeUnloadPrompt &prompt) override;
+    void ChromeTabSessionDestroyed() override { m_selected = 0; }
+
+    void stopDelivery();
+    void updateScreen();
+    void resize();
+    QSize pixels() const;
+    QPoint scaled(const QPointF &point) const;
+    void key(QKeyEvent *event, bool press);
+    void mouse(QMouseEvent *event, mozilla::embedlite::EmbedLiteChromeMouseType type, int clicks);
+
+    QMozRuntime *m_runtime = nullptr;
+    mozilla::embedlite::EmbedLiteWindow *m_window = nullptr;
+    std::atomic<quint64> m_epoch = 0;
+    QVariantList m_tabs;
+    QVariantMap m_leavePrompt;
+    quint64 m_selected = 0;
+    quint64 m_persistent = 0;
+    int m_container = 0;
+    bool m_ready = false;
+    bool m_delivering = false;
+    bool m_stopping = false;
+    bool m_stopped = false;
+};

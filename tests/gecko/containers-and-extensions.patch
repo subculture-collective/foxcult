@@ -1,8 +1,16 @@
 diff --git a/embedding/embedlite/EmbedLiteChromeTabSession.h b/embedding/embedlite/EmbedLiteChromeTabSession.h
-index 9c28717..aeae765 100644
+index 9c28717..0b696df 100644
 --- a/embedding/embedlite/EmbedLiteChromeTabSession.h
 +++ b/embedding/embedlite/EmbedLiteChromeTabSession.h
-@@ -94,8 +94,10 @@ public:
+@@ -45,6 +45,7 @@ struct EmbedLiteChromeTabSnapshot
+   int64_t current;
+   int64_t total;
+   bool mediaPlaying = false;
++  uint32_t userContextId = 0;
+ };
+ 
+ struct EmbedLiteChromeBeforeUnloadPrompt
+@@ -94,8 +95,10 @@ public:
    virtual bool RestoreTabs(const EmbedLiteChromeRestoredTab* aTabs,
                             uint32_t aTabCount,
                             int32_t aSelectedTabIndex) = 0;
@@ -14,6 +22,18 @@ index 9c28717..aeae765 100644
    virtual bool AssociateTab(uint64_t aTabId,
                              uint64_t aPersistentId) = 0;
    virtual bool SelectTab(uint64_t aTabId) = 0;
+diff --git a/embedding/embedlite/EmbedLiteChromeTypes.ipdlh b/embedding/embedlite/EmbedLiteChromeTypes.ipdlh
+index a0fc83d..0c87c5c 100644
+--- a/embedding/embedlite/EmbedLiteChromeTypes.ipdlh
++++ b/embedding/embedlite/EmbedLiteChromeTypes.ipdlh
+@@ -20,6 +20,7 @@ struct EmbedLiteChromeTabData {
+   uint64_t id;
+   uint64_t openerId;
+   uint64_t persistentId;
++  uint32_t userContextId;
+   uint64_t locationRevision;
+   nsCString location;
+   nsString title;
 diff --git a/embedding/embedlite/content/browser.js b/embedding/embedlite/content/browser.js
 index de035f5..d3a28d8 100644
 --- a/embedding/embedlite/content/browser.js
@@ -30,7 +50,7 @@ index de035f5..d3a28d8 100644
      "chrome://embedlitechrome/content/find-parent.sys.mjs");
    const { getPdfjsActor } = ChromeUtils.importESModule(
 diff --git a/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.cpp b/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.cpp
-index f81de6c..50f95f2 100644
+index f81de6c..76301a4 100644
 --- a/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.cpp
 +++ b/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.cpp
 @@ -1228,6 +1228,8 @@ nsresult EmbedLiteChromeSessionChild::CreateBrowserForTab(
@@ -114,6 +134,14 @@ index f81de6c..50f95f2 100644
    if (NS_FAILED(rv) || !tab) {
      return false;
    }
+@@ -3168,6 +3180,7 @@ void EmbedLiteChromeSessionChild::SendTabSnapshot()
+     data.id() = tab->id;
+     data.openerId() = tab->openerId;
+     data.persistentId() = tab->persistentId;
++    data.userContextId() = tab->userContextId;
+     data.locationRevision() = tab->locationRevision;
+     data.location() = tab->location;
+     data.title() = tab->title;
 diff --git a/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.h b/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.h
 index 789f845..440ed61 100644
 --- a/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.h
@@ -178,7 +206,7 @@ index 1fc9c64..45506c0 100644
    void SelectTab(uint64_t aTabId);
    void CloseTab(uint64_t aTabId);
 diff --git a/embedding/embedlite/embedshared/EmbedLiteWindowParent.cpp b/embedding/embedlite/embedshared/EmbedLiteWindowParent.cpp
-index 5ce5162..d09d6b1 100644
+index 5ce5162..8ae0fa0 100644
 --- a/embedding/embedlite/embedshared/EmbedLiteWindowParent.cpp
 +++ b/embedding/embedlite/embedshared/EmbedLiteWindowParent.cpp
 @@ -807,13 +807,15 @@ bool EmbedLiteWindowParent::RestoreTabs(
@@ -199,6 +227,15 @@ index 5ce5162..d09d6b1 100644
    return true;
  }
  
+@@ -919,7 +921,7 @@ void EmbedLiteWindowParent::ReplayTabSnapshot()
+       tab.id(), tab.openerId(), tab.persistentId(), tab.locationRevision(),
+       tab.location().get(), tab.title().get(), tab.loading(), tab.closing(),
+       tab.discarded(), tab.canGoBack(), tab.canGoForward(), tab.progress(),
+-      tab.current(), tab.total(), tab.mediaPlaying()});
++      tab.current(), tab.total(), tab.mediaPlaying(), tab.userContextId()});
+   }
+   mChromeTabSessionListener->OnTabsChanged(
+     mTabSnapshot.revision(), mTabSnapshot.selectedTabId(), tabs.Elements(),
 diff --git a/embedding/embedlite/embedshared/EmbedLiteWindowParent.h b/embedding/embedlite/embedshared/EmbedLiteWindowParent.h
 index 40159ab..5055ce2 100644
 --- a/embedding/embedlite/embedshared/EmbedLiteWindowParent.h

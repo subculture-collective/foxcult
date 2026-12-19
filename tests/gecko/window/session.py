@@ -120,8 +120,9 @@ def tab(pattern):
 
 
 @contextmanager
-def session(*arguments, shots=None, preferences=""):
-    """Run the test window with these arguments and yield its process."""
+def session(*arguments, shots=None, preferences="", command=None, app_id=APP_ID, scale=1,
+            environment=None):
+    """Run the test window, or another command, with these arguments and yield its process."""
     global home, runtime, log, env, SHOTS, pointer
     SHOTS = shots
     with tempfile.TemporaryDirectory(prefix="foxcult-gecko-") as scratch:
@@ -134,9 +135,9 @@ def session(*arguments, shots=None, preferences=""):
         (home / "profile/.mozilla/user.js").write_text(preferences)
         config = home / "sway"
         config.write_text(
-            "output HEADLESS-1 resolution 1200x800 position 0 0\n"
+            f"output HEADLESS-1 resolution {scale * 1200}x{scale * 800} position 0 0 scale {scale}\n"
             "default_border none\ndefault_floating_border none\nfocus_follows_mouse no\n"
-            f'for_window [app_id="{APP_ID}"] floating enable, resize set 800 520, '
+            f'for_window [app_id="{app_id}"] floating enable, resize set 800 520, '
             "move absolute position 0 0\n")
         env = {key: value for key, value in os.environ.items()
                if key not in ("DISPLAY", "WAYLAND_DISPLAY", "SWAYSOCK", "HYPRLAND_INSTANCE_SIGNATURE")
@@ -144,11 +145,14 @@ def session(*arguments, shots=None, preferences=""):
         env.update(HOME=str(home), XDG_RUNTIME_DIR=str(runtime), XDG_CONFIG_HOME=str(home / "config"),
                    XDG_CACHE_HOME=str(home / "cache"), SWAYSOCK=str(runtime / "sway.sock"),
                    WLR_BACKENDS="headless", WLR_LIBINPUT_NO_DEVICES="1",
-                   DBUS_SESSION_BUS_ADDRESS="disabled:", QT_QPA_PLATFORM="wayland",
-                   LD_LIBRARY_PATH=str(PROBE / "engine"))
+                   DBUS_SESSION_BUS_ADDRESS="disabled:", QT_QPA_PLATFORM="wayland")
+        env.update(environment or {})
         compositor = subprocess.Popen(["sway", "-c", config], env=env,
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         browser = None
+        if not command:
+            env["LD_LIBRARY_PATH"] = str(PROBE / "engine")
+            command = [PROBE / "window/gecko-window", PROBE / "engine", home / "profile"]
         try:
             end = time.monotonic() + 10
             while not (runtime / "sway.sock").exists() or not list(runtime.glob("wayland-?")):
@@ -158,7 +162,7 @@ def session(*arguments, shots=None, preferences=""):
             pointer = Pointer()
             with log.open("w") as output:
                 browser = subprocess.Popen(
-                    [PROBE / "window/gecko-window", PROBE / "engine", home / "profile", *arguments],
+                    [*command, *arguments],
                     env=env, stdout=output, stderr=output)
             yield browser
         finally:
