@@ -1,9 +1,13 @@
-# Omafoxx
+# Foxcult
 
-Omafoxx hosts a stock Firefox window inside a Qt 6 application on Wayland.
-The prototype opens a local page for
-testing input, dialogs and fullscreen video. See the [plan](PLAN.md) and
-[roadmap](https://github.com/subculture-collective/omafoxx/issues/1).
+Foxcult is a Qt 6 and QML browser project for Wayland. The
+[current roadmap](https://github.com/subculture-collective/foxcult/issues/20)
+calls for embedding Gecko directly. The [first engine test](https://github.com/subculture-collective/foxcult/issues/85)
+tracks rendering and input without a Firefox desktop executable.
+
+The build below still hosts stock Firefox. It opens a local page for testing
+input, dialogs and fullscreen video. See the [prototype plan](PLAN.md) and
+[original roadmap](https://github.com/subculture-collective/foxcult/issues/1).
 
 ## Build and run
 
@@ -18,23 +22,23 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 command -v firefox
 firefox --version
-./build/omafoxx
+./build/foxcult
 ```
 
-Omafoxx looks for `firefox` on PATH. If you unpack Firefox into
-`build/firefox/`, run `PATH="$PWD/build/firefox:$PATH" ./build/omafoxx`.
+Foxcult looks for `firefox` on PATH. If you unpack Firefox into
+`build/firefox/`, run `PATH="$PWD/build/firefox:$PATH" ./build/foxcult`.
 A missing executable produces an error. There is no fallback to Zen.
 
 By default each launch creates a temporary home, profile and Wayland socket under
 `XDG_RUNTIME_DIR`. Firefox may show its first-run screens again. Closing
-Omafoxx ends the launched instance and removes the session, including anything
+Foxcult ends the launched instance and removes the session, including anything
 saved under that temporary home. Use test data only. The temporary
 profile provides no security sandbox of its own.
 
-Omafoxx loads its bundled extension automatically on every launch, including
+Foxcult loads its bundled extension automatically on every launch, including
 when you reuse a test profile. The sidebar and Spaces appear as soon as the
 helper connects. If they don’t appear, see the [manual fallback](docs/title-bridge.md#startup-and-manual-fallback).
-Rebuild Omafoxx after changing the extension.
+Rebuild Foxcult after changing the extension.
 
 Once the sidebar connects, Firefox’s tabs and navigation bar
 hide while you browse. Hover just below the QML address field or press
@@ -43,29 +47,29 @@ Firefox also shows its own controls for prompts and while its address
 field has focus.
 
 **+ New tab** and **Ctrl+T** open a blank tab in the selected Space and
-focus Omafoxx’s address field. Enter a complete HTTP or HTTPS URL.
+focus Foxcult’s address field. Enter a complete HTTP or HTTPS URL.
 Press **Escape** to return keyboard focus to Firefox.
 
 If the helper disconnects, Firefox’s controls return until it reconnects.
 Removing the extension itself can leave auto-hide active in that window.
-Use hover or **Ctrl+L** until restart. Omafoxx leaves an existing
+Use hover or **Ctrl+L** until restart. Foxcult leaves an existing
 `chrome/userChrome.css` in a retained profile untouched.
 
 ## Spaces
 
 **Work** and **Personal** use separate Firefox containers. Click a Space to
-show its tabs. If it is empty, Omafoxx opens a tab in its container. **New
+show its tabs. If it is empty, Foxcult opens a tab in its container. **New
 tab** uses the selected Space. Firefox’s own new-tab button follows Firefox
 settings. **Unassigned** includes the default store and other containers.
 Tabs stay in their original containers. History and extensions are shared.
 
-To test restarts, run `OMAFOXX_KEEP_TEST_PROFILE=1 ./build/omafoxx` on each
+To test restarts, run `FOXCULT_KEEP_TEST_PROFILE=1 ./build/foxcult` on each
 launch. Only this option keeps a test profile in
-`$XDG_RUNTIME_DIR/omafoxx-test-profile`. Cookies, history and the container
+`$XDG_RUNTIME_DIR/foxcult-test-profile`. Cookies, history and the container
 mapping survive closing the browser in the same desktop session. Use
 synthetic accounts only. The runtime directory can disappear at logout.
 The retained test profile keeps the startup debugging preferences. Use it only
-with Omafoxx.
+with Foxcult.
 
 See [the account isolation check](docs/title-bridge.md#spaces-check) for the
 loopback fixture and missing-container behavior.
@@ -101,12 +105,12 @@ loopback fixture and missing-container behavior.
    shows a generic document notice. For a named origin, serve only the test
    page on loopback, open it in both browsers and compare the hostname and
    port in the notice against the address bar.
-7. Close the outer Omafoxx window. The direct Firefox window should still
+7. Close the outer Foxcult window. The direct Firefox window should still
    accept input. Close that window separately and discard its test profile.
 
 ## Prototype limits
 
-Omafoxx shows the first browser window and one attached dialog at a time.
+Foxcult shows the first browser window and one attached dialog at a time.
 The disposable profile uses Firefox’s GTK file chooser because the nested
 display cannot give the desktop portal a parent window handle. The chooser
 fills the tile. It can access files readable by the user.

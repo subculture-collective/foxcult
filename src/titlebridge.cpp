@@ -20,7 +20,7 @@ static const QStringList spaces{"Work", "Personal"};
 
 static QString helperPath()
 {
-    return QCoreApplication::applicationDirPath() + "/omafoxx-helper";
+    return QCoreApplication::applicationDirPath() + "/foxcult-helper";
 }
 
 TitleBridge::~TitleBridge()
@@ -35,7 +35,7 @@ bool TitleBridge::prepare(QProcessEnvironment &env)
     const auto path = home + manifest;
     QFile file(path);
     const QJsonObject registration{
-        {"name", "omafoxx"}, {"description", "Omafoxx tab title"},
+        {"name", "foxcult"}, {"description", "Foxcult tab title"},
         {"path", helperPath()}, {"type", "stdio"},
         {"allowed_extensions", QJsonArray{extensionId}}
     };
@@ -54,8 +54,8 @@ bool TitleBridge::prepare(QProcessEnvironment &env)
     quint32 random[credentialSize / (2 * sizeof(quint32))];
     QRandomGenerator::system()->fillRange(random);
     key = QByteArray(reinterpret_cast<const char *>(random), sizeof(random)).toHex();
-    env.insert("OMAFOXX_KEY", QString::fromLatin1(key));
-    env.insert("OMAFOXX_PID", QString::number(QCoreApplication::applicationPid()));
+    env.insert("FOXCULT_KEY", QString::fromLatin1(key));
+    env.insert("FOXCULT_PID", QString::number(QCoreApplication::applicationPid()));
 
     auto *ready = new QSocketNotifier(listener, QSocketNotifier::Read, this);
     connect(ready, &QSocketNotifier::activated, this, &TitleBridge::acceptHelper);

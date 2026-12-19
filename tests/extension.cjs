@@ -27,7 +27,8 @@ const tab = (id, active = false, windowId = 1) =>
 async function setup() {
     const calls = [], messages = []
     const ports = [], retries = []
-    function connectNative() {
+    function connectNative(name) {
+        assert.equal(name, "foxcult")
         const port = {
             onMessage: event(), onDisconnect: event(),
             disconnect: () => port.onDisconnect.emit(),
@@ -206,9 +207,9 @@ test("only the connected window opts into Firefox toolbar auto-hide", async () =
     const { tabs, windows, port, retries } = await setup()
     tabs.onActivated.emit({ windowId: 1 })
     await tick()
-    assert.deepEqual(windows.prefixes, [[1, "Omafoxx — "]])
+    assert.deepEqual(windows.prefixes, [[1, "Foxcult — "]])
     port.disconnect()
     assert.deepEqual(windows.prefixes.at(-1), [1, ""])
     await retries.shift()()
-    assert.deepEqual(windows.prefixes.at(-1), [1, "Omafoxx — "])
+    assert.deepEqual(windows.prefixes.at(-1), [1, "Foxcult — "])
 })

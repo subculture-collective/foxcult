@@ -1,9 +1,9 @@
 {
   "manifest_version": 2,
-  "name": "Omafoxx tab title",
+  "name": "Foxcult tab title",
   "version": "0.1",
   "browser_specific_settings": {
-    "gecko": { "id": "title@omafoxx.local" }
+    "gecko": { "id": "title@foxcult.local" }
   },
   "permissions": ["tabs", "nativeMessaging", "contextualIdentities", "cookies", "storage"],
   "incognito": "not_allowed",

@@ -1,6 +1,6 @@
-# Omafoxx plan
+# Foxcult plan
 
-Omafoxx should feel like an Omarchy application while running stock Firefox and
+Foxcult should feel like an Omarchy application while running stock Firefox and
 its add-ons. The first three tests answer one question. Can someone
 browse in one Qt 6 window, control real Firefox tabs from QML, and still reach
 Firefox’s security prompts and extension controls?
@@ -30,7 +30,7 @@ inside that window. The compositor receives no separate surface for each tab.
 **Control.** A small Firefox extension uses the [tabs API](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs)
 to observe and control the hosted window. Firefox [starts a native helper](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/connectNative)
 that connects to the running Qt application over a private local socket.
-Restrict the helper to the Omafoxx extension ID and pair each connection with
+Restrict the helper to the Foxcult extension ID and pair each connection with
 its launch. Accept only defined browser commands. No network listener, arbitrary
 script execution or page-content access is needed.
 
@@ -140,7 +140,7 @@ inspection on the desktop is still pending.
   focus on Firefox let **Block** dismiss the location panel even after
   the tile narrowed from 933 to 813 pixels. The test page reported **Denied**.
 - **File selection.** The desktop portal opened an unparented tile beside
-  Omafoxx. The GTK chooser now fills the host tile, follows resizing and
+  Foxcult. The GTK chooser now fills the host tile, follows resizing and
   accepts both Escape and Cancel. With the title bridge included, selecting
   the extension manifest in this chooser loaded the extension. Switching
   tabs changed the outer title and removing the extension reset it.
