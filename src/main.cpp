@@ -3,11 +3,14 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <unistd.h>
 #include <wayland-server.h>
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
+#include <QLockFile>
 #include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -18,6 +21,49 @@
 bool installClipboard(wl_display *display);
 QString prepareStartup(const QString &home, QFile &preferences);
 void loadExtension(QProcess &browser, const QString &path, const QString &home);
+
+static bool privateDirectory(const QString &path)
+{
+    const QFileInfo info(path);
+    return info.isDir() && info.canonicalFilePath() == path && info.ownerId() == geteuid()
+        && !(info.permissions() & (QFile::ReadGroup | QFile::WriteGroup | QFile::ExeGroup
+                                   | QFile::ReadOther | QFile::WriteOther | QFile::ExeOther));
+}
+
+static bool openPersistentProfile(const QString &runtime, QString &profile, bool &reuse,
+                                  std::unique_ptr<QLockFile> &lock)
+{
+    const QString configured = qEnvironmentVariable("XDG_DATA_HOME");
+    if (!configured.isEmpty() && !QDir::isAbsolutePath(configured))
+        return false;
+    const QString data = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+    const QString root = data + "/omafoxx";
+    if (!QDir::isAbsolutePath(data) || root == runtime || root.startsWith(runtime + '/')
+        || root + "/profile" == runtime)
+        return false;
+
+    // Check existing parents before mkpath can create anything through a link.
+    QFileInfo parent(data);
+    while (!parent.exists() && !parent.isSymLink())
+        parent.setFile(parent.absolutePath());
+    if (parent.canonicalFilePath() != parent.filePath() || !QDir().mkpath(data)
+        || QFileInfo(data).canonicalFilePath() != data)
+        return false;
+
+    const auto mode = QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner;
+    QDir().mkdir(root, mode);
+    if (!privateDirectory(root))
+        return false;
+
+    // Serialize setup before touching Firefox's files, even on first launch.
+    lock = std::make_unique<QLockFile>(root + "/profile.lock");
+    lock->setStaleLockTime(0);
+    if (!lock->tryLock())
+        return false;
+    profile = root + "/profile";
+    reuse = QFileInfo::exists(profile);
+    return (reuse || QDir().mkdir(profile, mode)) && privateDirectory(profile);
+}
 
 // GTK and Gecko bind separate keyboards on the same seat. Qt 6.12 sends focus
 // and keys to only one binding. Mirror those events within that client only.
@@ -55,10 +101,17 @@ int main(int argc, char **argv)
     if (!qEnvironmentVariableIsSet("QT_WAYLAND_HARDWARE_INTEGRATION"))
         qputenv("QT_WAYLAND_HARDWARE_INTEGRATION", "linux-dmabuf-v1");
     QGuiApplication app(argc, argv);
-    QTemporaryDir session(QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation)
-                          + "/omafoxx-XXXXXX");
-    if (!session.isValid() || !QDir(session.path()).mkdir("profile")
-        || !QFile::copy(":/tests/input.html", session.filePath("input.html"))) {
+    const auto options = app.arguments().mid(1);
+    const bool persistent = options == QStringList{"--persistent"};
+    const bool keepTest = qgetenv("OMAFOXX_KEEP_TEST_PROFILE") == "1";
+    if (!options.isEmpty() && (keepTest || (!persistent && options != QStringList{"--disposable"}))) {
+        std::fputs("Usage: omafoxx [--persistent | --disposable] (unset OMAFOXX_KEEP_TEST_PROFILE)\n", stderr);
+        return 1;
+    }
+    const auto runtime = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+    QTemporaryDir session(runtime + "/omafoxx-XXXXXX");
+    if (!session.isValid()
+        || (!persistent && !QFile::copy(":/tests/input.html", session.filePath("input.html")))) {
         std::fputs("Could not create a temporary Firefox session.\n", stderr);
         return 1;
     }
@@ -67,21 +120,30 @@ int main(int argc, char **argv)
     // Use Firefox's GTK chooser so its transient stays inside this window.
     QString profile = session.filePath("profile");
     bool reuse = false;
-    if (qgetenv("OMAFOXX_KEEP_TEST_PROFILE") == "1") {
-        profile = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation)
-            + "/omafoxx-test-profile";
-        reuse = QFileInfo::exists(profile);
+    std::unique_ptr<QLockFile> profileLock;
+    if (persistent) {
+        if (!openPersistentProfile(runtime, profile, reuse, profileLock)) {
+            std::fputs("Persistent Omafoxx profile is unavailable, unsafe or already in use.\n", stderr);
+            return 1;
+        }
+    } else {
+        if (keepTest)
+            profile = runtime + "/omafoxx-test-profile";
+        reuse = keepTest && QFileInfo::exists(profile);
         if (QFileInfo(profile).isSymLink() || (!reuse && !QDir().mkdir(profile))) {
             std::fputs("Could not open the Omafoxx test profile.\n", stderr);
             return 1;
         }
     }
     QFile preferences(profile + "/user.js");
-    const QByteArray picker = "user_pref(\"widget.use-xdg-desktop-portal.file-picker\", 0);\n";
+    QByteArray picker = "user_pref(\"widget.use-xdg-desktop-portal.file-picker\", 0);\n";
+    if (persistent)
+        picker.prepend("// Omafoxx persistent profile v1\n");
     if (reuse) {
-        if (QFileInfo(preferences).isSymLink() || !preferences.open(QIODevice::ReadOnly)
-            || preferences.readLine(picker.size() + 1) != picker) {
-            std::fputs("Unrecognized Omafoxx test profile.\n", stderr);
+        const QFileInfo info(preferences);
+        if (!info.isFile() || info.isSymLink() || info.ownerId() != geteuid()
+            || !preferences.open(QIODevice::ReadOnly) || preferences.read(picker.size()) != picker) {
+            std::fputs("Unrecognized Omafoxx profile.\n", stderr);
             return 1;
         }
     } else if (!preferences.open(QIODevice::NewOnly | QIODevice::WriteOnly)
@@ -94,7 +156,7 @@ int main(int argc, char **argv)
     // Leave existing custom styles alone, including in retained test profiles.
     const QString chrome = profile + "/chrome";
     const QString style = chrome + "/userChrome.css";
-    if (!QFileInfo(chrome).isSymLink() && !QFileInfo::exists(style)
+    if (!(persistent && reuse) && !QFileInfo(chrome).isSymLink() && !QFileInfo::exists(style)
         && QDir().mkpath(chrome) && QFile::copy(":/src/userChrome.css", style)) {
         QFile::setPermissions(style, QFile::ReadOwner | QFile::WriteOwner);
         const QByteArray enableStyle =
@@ -128,7 +190,7 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    // Only the child connects to the nested display. Keep its profile and caches disposable.
+    // Even a persistent profile gets a fresh home, native manifest and sockets.
     auto env = QProcessEnvironment::systemEnvironment();
     env.remove("WAYLAND_SOCKET");
     env.insert("WAYLAND_DISPLAY", socket);
@@ -152,13 +214,14 @@ int main(int argc, char **argv)
                          QCoreApplication::exit(status == QProcess::NormalExit ? code : 1);
                      }, Qt::QueuedConnection);
     QStringList args{"-no-remote", "-profile", profile};
-    const auto startup = prepareStartup(session.path(), preferences);
+    const auto startup = persistent ? QString() : prepareStartup(session.path(), preferences);
     if (!startup.isEmpty())
         args << "--start-debugger-server" << startup;
-    else
+    else if (!persistent)
         std::fputs("Could not prepare automatic extension loading. Use about:debugging instead.\n",
                    stderr);
-    args << QUrl::fromLocalFile(session.filePath("input.html")).toString();
+    args << (persistent ? QStringLiteral("about:blank")
+                        : QUrl::fromLocalFile(session.filePath("input.html")).toString());
     browser.start(firefox, args);
     if (!browser.waitForStarted()) {
         std::fprintf(stderr, "Could not start Firefox: %s\n", qPrintable(browser.errorString()));

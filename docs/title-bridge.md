@@ -6,7 +6,11 @@ Use synthetic pages because the desktop can display and record window titles.
 
 ## Startup and manual fallback
 
-Each time you launch Omafoxx, it copies the bundled extension into the
+These checks use disposable or retained test profiles. The
+[`--persistent` option](../README.md#test-a-persistent-profile) skips the
+startup debugger and temporary installation.
+
+On each test launch, Omafoxx copies the bundled extension into the
 private session directory and asks Firefox to install it temporarily.
 Look for **Work** and **Personal** in the sidebar and the active tab title
 followed by **— Omafoxx** in the outer window. Firefox may still show its
@@ -37,8 +41,8 @@ only that window’s tabs. Closing that window stops updates.
 
 ## Permissions and launch binding for review
 
-- For startup, Omafoxx enables Firefox’s browser debugger and remote debugging
-  and disables the connection prompt in the Omafoxx profile only. These
+- For test launches, Omafoxx enables Firefox’s browser debugger and remote
+  debugging and disables the connection prompt in the test profile. These
   settings persist in a retained test profile. Firefox’s debugger grants
   broad access to the browser. Never use this profile with a public debugger
   endpoint. Omafoxx supplies an absolute Unix socket path inside its private

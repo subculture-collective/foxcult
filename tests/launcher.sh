@@ -42,12 +42,15 @@ chmod +x "$sandbox/firefox"
 
 run_host() {
     status=0
-    PATH="$sandbox:$PATH" "$1" || status=$?
-    test "$status" -eq "$2"
+    binary=$1 expected=$2
+    shift 2
+    PATH="$sandbox:$PATH" "$binary" "$@" || status=$?
+    test "$status" -eq "$expected"
 }
 
 export OMAFOXX_KEEP_TEST_PROFILE=0
 run_host "$1" 42
+run_host "$1" 42 --disposable
 test -s "$sandbox/session"
 test ! -e "$(cat "$sandbox/session")"
 profile="$sandbox/omafoxx-test-profile"
@@ -64,3 +67,82 @@ mv "$profile" "$sandbox/original"
 ln -s "$sandbox/original" "$profile"
 run_host "$1" 1
 grep -q retained "$profile/user.js"
+
+# Durable runs keep only Firefox data across simulated desktop logouts.
+export OMAFOXX_KEEP_TEST_PROFILE=0
+export XDG_DATA_HOME="$sandbox/data"
+export XDG_RUNTIME_DIR="$sandbox/login-one"
+export EXPECTED_PROFILE="$XDG_DATA_HOME/omafoxx/profile"
+mkdir -m700 "$XDG_RUNTIME_DIR"
+cat > "$sandbox/firefox" <<'BROWSER'
+#!/bin/sh
+set -eu
+echo invoked >> "$XDG_RUNTIME_DIR/launches"
+test "$1" = -no-remote
+test "$2" = -profile
+test "$3" = "$EXPECTED_PROFILE"
+test "$#" = 4
+test "$4" = about:blank
+test "$(stat -c %a "$3")" = 700
+test "$(stat -c %u "$3")" = "$(id -u)"
+if grep -q 'devtools\.' "$3/user.js"; then exit 2; fi
+test ! -e "$HOME/startup"
+test ! -e "$HOME/extension"
+test -S "$HOME/title"
+test -S "$HOME/wayland"
+test -n "$OMAFOXX_KEY"
+echo "$HOME" > "$XDG_RUNTIME_DIR/session"
+echo launch >> "$3/history-test"
+if test -n "${HOLD:-}"; then
+    touch "$HOLD"
+    while test -e "$HOLD"; do sleep 0.02; done
+fi
+exit 42
+BROWSER
+profile="$EXPECTED_PROFILE"
+run_host "$1" 42 --persistent
+test ! -e "$(cat "$XDG_RUNTIME_DIR/session")"
+rm -r "$XDG_RUNTIME_DIR"
+export XDG_RUNTIME_DIR="$sandbox/login-two"
+mkdir -m700 "$XDG_RUNTIME_DIR"
+echo '// retained' >> "$profile/user.js"
+HOLD="$sandbox/ready" run_host "$1" 42 --persistent &
+first=$!
+while ! test -e "$sandbox/ready"; do kill -0 "$first"; sleep 0.02; done
+run_host "$1" 1 --persistent
+rm "$sandbox/ready"
+wait "$first"
+test "$(wc -l < "$profile/history-test")" = 2
+grep -q retained "$profile/user.js"
+
+# Never adopt another Firefox profile, follow symlinks or mix test and durable modes.
+OMAFOXX_KEEP_TEST_PROFILE=1 run_host "$1" 1 --persistent
+run_host "$1" 1 --persistent --disposable
+run_host "$1" 1 --persistent --profile "$sandbox/original"
+XDG_DATA_HOME="$XDG_RUNTIME_DIR" run_host "$1" 1 --persistent
+XDG_DATA_HOME=relative run_host "$1" 1 --persistent
+mkdir "$sandbox/elsewhere"
+ln -s "$sandbox/elsewhere" "$sandbox/alias"
+XDG_DATA_HOME="$sandbox/alias/new" run_host "$1" 1 --persistent
+test ! -e "$sandbox/elsewhere/new"
+chmod 755 "$profile"
+run_host "$1" 1 --persistent
+chmod 700 "$profile"
+mv "$profile/user.js" "$sandbox/real-prefs"
+ln -s "$sandbox/real-prefs" "$profile/user.js"
+run_host "$1" 1 --persistent
+rm "$profile/user.js"
+echo '// unrelated' > "$profile/user.js"
+run_host "$1" 1 --persistent
+grep -qx '// unrelated' "$profile/user.js"
+mv "$sandbox/real-prefs" "$profile/user.js"
+mv "$profile" "$sandbox/real-profile"
+ln -s "$sandbox/real-profile" "$profile"
+run_host "$1" 1 --persistent
+rm "$profile"
+mv "$sandbox/real-profile" "$profile"
+mv "$XDG_DATA_HOME/omafoxx" "$sandbox/moved"
+ln -s "$sandbox/moved" "$XDG_DATA_HOME/omafoxx"
+run_host "$1" 1 --persistent
+test "$(wc -l < "$profile/history-test")" = 2
+test "$(wc -l < "$XDG_RUNTIME_DIR/launches")" = 1
