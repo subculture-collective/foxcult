@@ -8,8 +8,8 @@
 #include <QByteArray>
 
 namespace Protocol {
-constexpr auto extensionId = "title@omafoxx.local";
-constexpr auto manifest = "/.mozilla/native-messaging-hosts/omafoxx.json";
+constexpr auto extensionId = "title@foxcult.local";
+constexpr auto manifest = "/.mozilla/native-messaging-hosts/foxcult.json";
 constexpr int credentialSize = 64; // 256 bits encoded in hex
 constexpr int maxFrame = 128 * 1024;
 

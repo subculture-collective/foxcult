@@ -47,7 +47,7 @@ async function start() {
 
 // Each port owns its listeners, pending commands and snapshot revision.
 function attach(windowId, spaces, reconnect) {
-    const port = browser.runtime.connectNative("omafoxx")
+    const port = browser.runtime.connectNative("foxcult")
     const tabs = browser.tabs
     // Firefox may still return a closing tab during its removal animation.
     const closing = new Set()
@@ -78,7 +78,7 @@ function attach(windowId, spaces, reconnect) {
             port.postMessage(["tabs", windowId, rows, missing])
             if (!marked) {
                 marked = true
-                await browser.windows.update(windowId, { titlePreface: "Omafoxx — " })
+                await browser.windows.update(windowId, { titlePreface: "Foxcult — " })
             }
         }
     }

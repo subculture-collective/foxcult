@@ -6,8 +6,8 @@ int main(int argc, char **argv)
 {
     using namespace Protocol;
     const auto home = qgetenv("HOME");
-    const auto key = qgetenv("OMAFOXX_KEY");
-    const auto host = qgetenv("OMAFOXX_PID").toInt();
+    const auto key = qgetenv("FOXCULT_KEY");
+    const auto host = qgetenv("FOXCULT_PID").toInt();
     sockaddr_un addr{};
     if (argc != 3 || argv[1] != home + manifest || std::strcmp(argv[2], extensionId)
         || key.size() != credentialSize || host <= 0 || !address(addr, home))

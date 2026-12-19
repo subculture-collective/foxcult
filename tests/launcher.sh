@@ -13,8 +13,8 @@ cat > "$sandbox/firefox" <<'BROWSER'
 set -eu
 test "$1" = -no-remote
 test "$2" = -profile
-if test "$OMAFOXX_KEEP_TEST_PROFILE" = 1; then
-    test "$3" = "$XDG_RUNTIME_DIR/omafoxx-test-profile"
+if test "$FOXCULT_KEEP_TEST_PROFILE" = 1; then
+    test "$3" = "$XDG_RUNTIME_DIR/foxcult-test-profile"
 else
     test "$3" = "$HOME/profile"
 fi
@@ -46,14 +46,14 @@ run_host() {
     test "$status" -eq "$2"
 }
 
-export OMAFOXX_KEEP_TEST_PROFILE=0
+export FOXCULT_KEEP_TEST_PROFILE=0
 run_host "$1" 42
 test -s "$sandbox/session"
 test ! -e "$(cat "$sandbox/session")"
-profile="$sandbox/omafoxx-test-profile"
+profile="$sandbox/foxcult-test-profile"
 test ! -e "$profile"
 
-export OMAFOXX_KEEP_TEST_PROFILE=1
+export FOXCULT_KEEP_TEST_PROFILE=1
 run_host "$1" 42
 echo '/* keep this profile style */' > "$profile/chrome/userChrome.css"
 echo '// retained' >> "$profile/user.js"

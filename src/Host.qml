@@ -11,7 +11,7 @@ WaylandCompositor {
         window: Window {
             id: host
             property XdgToplevel browser
-            title: titleBridge.title ? titleBridge.title + " — Omafoxx" : "Omafoxx"
+            title: titleBridge.title ? titleBridge.title + " — Foxcult" : "Foxcult"
             width: 1100
             height: 760
             visible: true

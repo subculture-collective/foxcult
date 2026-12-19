@@ -77,7 +77,7 @@ private:
         if (!QDir().rmdir(dir) && (!QFile::remove(path) || !QDir().rmdir(dir)))
             std::fputs("Could not remove the Firefox startup endpoint.\n", stderr);
         if (!installed)
-            std::fputs("Could not load the Omafoxx extension. Use about:debugging to load it manually.\n",
+            std::fputs("Could not load the Foxcult extension. Use about:debugging to load it manually.\n",
                        stderr);
         deleteLater();
     }

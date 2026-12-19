@@ -56,7 +56,7 @@ int main(int argc, char **argv)
         qputenv("QT_WAYLAND_HARDWARE_INTEGRATION", "linux-dmabuf-v1");
     QGuiApplication app(argc, argv);
     QTemporaryDir session(QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation)
-                          + "/omafoxx-XXXXXX");
+                          + "/foxcult-XXXXXX");
     if (!session.isValid() || !QDir(session.path()).mkdir("profile")
         || !QFile::copy(":/tests/input.html", session.filePath("input.html"))) {
         std::fputs("Could not create a temporary Firefox session.\n", stderr);
@@ -67,12 +67,12 @@ int main(int argc, char **argv)
     // Use Firefox's GTK chooser so its transient stays inside this window.
     QString profile = session.filePath("profile");
     bool reuse = false;
-    if (qgetenv("OMAFOXX_KEEP_TEST_PROFILE") == "1") {
+    if (qgetenv("FOXCULT_KEEP_TEST_PROFILE") == "1") {
         profile = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation)
-            + "/omafoxx-test-profile";
+            + "/foxcult-test-profile";
         reuse = QFileInfo::exists(profile);
         if (QFileInfo(profile).isSymLink() || (!reuse && !QDir().mkdir(profile))) {
-            std::fputs("Could not open the Omafoxx test profile.\n", stderr);
+            std::fputs("Could not open the Foxcult test profile.\n", stderr);
             return 1;
         }
     }
@@ -81,7 +81,7 @@ int main(int argc, char **argv)
     if (reuse) {
         if (QFileInfo(preferences).isSymLink() || !preferences.open(QIODevice::ReadOnly)
             || preferences.readLine(picker.size() + 1) != picker) {
-            std::fputs("Unrecognized Omafoxx test profile.\n", stderr);
+            std::fputs("Unrecognized Foxcult test profile.\n", stderr);
             return 1;
         }
     } else if (!preferences.open(QIODevice::NewOnly | QIODevice::WriteOnly)
