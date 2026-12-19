@@ -22,6 +22,8 @@ class GeckoView : public QQuickItem,
 {
     Q_OBJECT
     Q_PROPERTY(QVariantList tabs MEMBER m_tabs NOTIFY tabsChanged)
+    // Installed add-ons and the questions about them, from extensions/Extensions.sys.mjs.
+    Q_PROPERTY(QVariantMap addOns MEMBER m_addOns NOTIFY addOnsChanged)
     Q_PROPERTY(QVariantMap leavePrompt MEMBER m_leavePrompt NOTIFY leavePromptChanged)
 
 public:
@@ -32,7 +34,7 @@ public:
     // quits the application at the end.
     bool stop();
 
-    Q_INVOKABLE void newTab(int container);
+    Q_INVOKABLE void newTab(int container, const QString &address = "about:blank");
     Q_INVOKABLE void selectTab(quint64 tab);
     Q_INVOKABLE void closeTab(quint64 tab);
     // These refuse a tab that is no longer selected, so they never act on another one.
@@ -41,10 +43,12 @@ public:
     Q_INVOKABLE void forward(quint64 tab);
     Q_INVOKABLE void reload(quint64 tab);
     Q_INVOKABLE void answerLeavePrompt(bool leave);
+    Q_INVOKABLE void commandAddOns(const QVariantMap &command);
 
 Q_SIGNALS:
     void tabsChanged();
     void leavePromptChanged();
+    void addOnsChanged();
 
 protected:
     QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override;
@@ -60,6 +64,7 @@ protected:
 
 private:
     void Initialized() override;
+    void OnObserve(const char *topic, const char16_t *data) override;
     void LastWindowDestroyed() override;
     void Destroyed() override;
     void WindowInitialized() override;
@@ -73,6 +78,7 @@ private:
         const mozilla::embedlite::EmbedLiteChromeBeforeUnloadPrompt &prompt) override;
     void ChromeTabSessionDestroyed() override { m_selected = 0; }
 
+    void addOnEvent(const QVariantMap &event);
     void stopDelivery();
     void updateScreen();
     void resize();
@@ -86,6 +92,7 @@ private:
     std::atomic<quint64> m_epoch = 0;
     QVariantList m_tabs;
     QVariantMap m_leavePrompt;
+    QVariantMap m_addOns;
     quint64 m_selected = 0;
     quint64 m_persistent = 0;
     int m_container = 0;

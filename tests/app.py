@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Drive Foxcult in a private headless Sway: app.py BUILD_DIRECTORY [SCREENSHOT_DIRECTORY]"""
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
+import json
 import os
 from pathlib import Path
 import re
@@ -12,6 +15,7 @@ import tempfile
 import threading
 import time
 from urllib.parse import parse_qs, urlparse
+import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "gecko/window"))
 import session  # noqa: E402
@@ -34,6 +38,8 @@ PAGES = {
               "document.write(`<iframe src='http://localhost:${location.port}/framed'></iframe>`)"
               "</script>",
     "/framed": "<script>parent.postMessage(document.cookie || 'no login', '*')</script>",
+    "/plain": "<title>plain</title><body style='background:#574177'>",
+    "/addon": "<title>get</title><a href=/addon-1.xpi style='position:fixed;inset:0'>add</a>",
     "/agent": "<script>document.title = navigator.userAgent</script>",
     "/program": "<title>program</title><body style='background:#574177'>"
                 "<a href=foxcult-test:link style='position:fixed;inset:0'>open</a><script>"
@@ -47,11 +53,57 @@ PAGES = {
             "${place}`, 3000)}</script>",
 }
 AGENTS = set()
+DOWNLOADS = []
+offered = 1  # The newest version of the test add-on that the update server has.
+
+
+def addon(version):
+    """The test add-on. It names itself in a page's title. Version 3 wants more permissions and
+    makes later updates wait for a restart, as uBlock Origin does."""
+    files = {
+        "manifest.json": json.dumps({
+            "manifest_version": 2, "name": "Test <b>add-on</b>", "version": str(version),
+            "browser_specific_settings": {"gecko": {"id": "test@foxcult"}},
+            "permissions": ["nativeMessaging", *(["downloads"] if version > 2 else [])],
+            "optional_permissions": ["webNavigation"],
+            "background": {"scripts": ["background.js"]},
+            "content_scripts": [{"matches": ["http://127.0.0.1/plain"], "js": ["content.js"]}]}),
+        "background.js": "browser.runtime.onMessage.addListener(() => "
+                         "browser.tabs.create({url: 'ask.html'}));"
+                         + ("browser.runtime.onUpdateAvailable.addListener(() => {})"
+                            if version > 2 else ""),
+        "content.js": f"document.title = 'add-on {version}';"
+                      "addEventListener('click', () => browser.runtime.sendMessage('ask'))",
+        "ask.html": "<title>more</title><body style='background:#574177'><script src=ask.js></script>",
+        "ask.js": "onclick = async () => { document.title = 'asked'; document.title = 'granted ' +"
+                  "await browser.permissions.request({permissions: ['webNavigation']}) }",
+    }
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        for name, text in files.items():
+            archive.writestr(zipfile.ZipInfo(name), text)
+    return data.getvalue()
 
 
 class Server(BaseHTTPRequestHandler):
+    def send(self, kind, data):
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_GET(self):
         url = urlparse(self.path)
+        if found := re.fullmatch(r"/addon-(\d)\.xpi", url.path):
+            DOWNLOADS.append(url.path)
+            self.send("application/x-xpinstall", addon(int(found[1])))
+            return
+        if url.path == "/updates":
+            update = {"version": str(offered), "update_link": f"{site}/addon-{offered}.xpi",
+                      "update_hash": "sha256:" + hashlib.sha256(addon(offered)).hexdigest()}
+            self.send("application/json", json.dumps(
+                {"addons": {"test@foxcult": {"updates": [update]}}}).encode())
+            return
         AGENTS.add(self.headers["User-Agent"])
         self.send_response(200 if url.path in PAGES else 404)
         self.send_header("Content-Type", "text/html")
@@ -88,6 +140,18 @@ def space(name):
 def visit(path):
     keys("-M", "ctrl", "l", "-m", "ctrl")
     keys(site + path, "-k", "Return")
+
+
+def plain(expected):
+    """Open a page whose title tells which version of the test add-on runs."""
+    visit("/plain")
+    time.sleep(1.5)
+    title(expected)
+
+
+def manage():
+    keys("-M", "ctrl", "-M", "shift", "a", "-m", "shift", "-m", "ctrl")
+    time.sleep(0.5)
 
 
 def close_window(browser):
@@ -274,6 +338,111 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         history = {url for url, in database.execute("SELECT url FROM moz_places")}
     assert {f"{site}/login?user=Work", f"{site}/login?user=Personal"} <= history, history
     print("PASS a relaunch opens once and keeps both logins and the history")
+
+    with foxcult() as browser:
+        title("", 60)
+        time.sleep(2)
+        visit("/addon")
+        title("get")
+        click(300, 300)
+        time.sleep(3)
+        pixels("unsigned")
+        click(498, 274)
+        plain("plain")
+        close_window(browser)
+    print("PASS an unsigned add-on is refused")
+
+    # The rest needs an unsigned add-on, and updates from this server twice a minute.
+    settings = profile / ".mozilla/user.js"
+    settings.write_text(
+        'user_pref("xpinstall.signatures.required", false);\n'
+        f'user_pref("extensions.update.background.url", "{site}/updates");\n'
+        'user_pref("extensions.update.interval", 1);\n'
+        'user_pref("app.update.timerMinimumDelay", 1);\n')
+    with foxcult() as browser:
+        title("", 60)
+        time.sleep(2)
+        visit("/addon")
+        title("get")
+        click(300, 300)
+        for _ in range(3):  # Typed at the page before, as and after the question appears.
+            keys("-k", "space", "-k", "Return")
+            time.sleep(0.5)
+        pixels("install")
+        click(584, 328)
+        plain("plain")
+        visit("/addon")
+        title("get")
+        click(300, 300)
+        time.sleep(2)
+        click(498, 328)
+        time.sleep(2)
+        plain("add-on 1")
+        print("PASS an add-on shows what it can do, and is added only after a click on Add")
+
+        for choice, answer in ((584, "false"), (498, "true")):
+            click(300, 300)
+            title("more")
+            time.sleep(0.5)
+            click(300, 300)
+            title("asked")
+            time.sleep(1.5)
+            pixels(f"optional-{answer}")
+            click(choice, 300)
+            title(f"granted {answer}")
+            keys("-M", "ctrl", "w", "-m", "ctrl")
+            title("add-on 1")
+        print("PASS an add-on that wants more permissions later gets the user's answer")
+
+        offered = 2
+        wait("update without questions", lambda: "/addon-2.xpi" in DOWNLOADS, 90)
+        time.sleep(3)
+        plain("add-on 2")
+        offered = 3
+        wait("update with questions", lambda: "/addon-3.xpi" in DOWNLOADS, 90)
+        time.sleep(3)
+        plain("add-on 2")
+        manage()
+        pixels("updates")
+        click(446, 67)
+        time.sleep(1.5)
+        pixels("update")
+        click(498, 318)
+        time.sleep(3)
+        keys("-k", "Escape")
+        plain("add-on 3")
+        print("PASS updates install themselves, but wait for an answer if they want more")
+        offered = 4
+        wait("update for later", lambda: "/addon-4.xpi" in DOWNLOADS, 90)
+        time.sleep(3)
+        plain("add-on 3")
+        close_window(browser)
+    with foxcult() as browser:
+        title("", 60)
+        time.sleep(2)
+        plain("add-on 4")
+        print("PASS an update that an add-on puts off is installed at the next launch")
+
+        for expected in ("plain", "add-on 4"):
+            manage()
+            click(537, 69)
+            time.sleep(1)
+            pixels(f"toggled-{expected}")
+            keys("-k", "Escape")
+            plain(expected)
+        manage()
+        click(614, 67)
+        time.sleep(0.5)
+        pixels("remove")
+        click(478, 297)
+        time.sleep(2)
+        pixels("removed")
+        keys("-k", "Escape")
+        plain("plain")
+        assert not list((profile / ".mozilla/extensions").glob("*")), "add-on left in the profile"
+        print("PASS an add-on can be turned off, on again and removed")
+        close_window(browser)
+    settings.unlink()
 
     before = tree(data / "share")
     with foxcult("--disposable", scale=2) as browser:

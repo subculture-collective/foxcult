@@ -1,6 +1,8 @@
 #include "geckoview.h"
 
 #include <QGuiApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLoggingCategory>
 #include <QUrl>
 
@@ -31,7 +33,8 @@ void GeckoView::start(const QByteArray &engine, const QByteArray &profile)
     app->SetProfilePath(profile.constData());
     for (const char *manifest : {"/components/EmbedLiteJSComponents.manifest",
                                  "/chrome/EmbedLiteJSScripts.manifest",
-                                 "/chrome/EmbedLiteOverrides.manifest"})
+                                 "/chrome/EmbedLiteOverrides.manifest",
+                                 "/chrome/foxcult/foxcult.manifest"})
         app->AddManifestLocation((engine + manifest).constData());
     m_runtime->start();
 }
@@ -63,11 +66,11 @@ void GeckoView::stopDelivery()
         qWarning("Gecko did not stop drawing");
 }
 
-void GeckoView::newTab(int container)
+void GeckoView::newTab(int container, const QString &address)
 {
     if (m_ready && m_window)
-        m_window->GetChromeTabSession()->NewTab("about:blank", ++m_persistent, false, false,
-                                                container);
+        m_window->GetChromeTabSession()->NewTab(address.toUtf8().constData(), ++m_persistent,
+                                                false, false, container);
 }
 
 void GeckoView::selectTab(quint64 tab)
@@ -120,13 +123,52 @@ void GeckoView::answerLeavePrompt(bool leave)
     Q_EMIT leavePromptChanged();
 }
 
+void GeckoView::commandAddOns(const QVariantMap &command)
+{
+    if (m_window)
+        m_runtime->embedLiteApp()->SendObserve("foxcult:extensions-command",
+            QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(command))
+                                  .toJson(QJsonDocument::Compact)).toStdU16String().c_str());
+}
+
 // App, window and tab listeners run on the main thread.
+void GeckoView::OnObserve(const char *, const char16_t *data)
+{
+    const auto event = QJsonDocument::fromJson(QString::fromUtf16(data).toUtf8())
+                           .object().toVariantMap();
+    // Leave Gecko's observer call before asking it for anything.
+    QMetaObject::invokeMethod(this, [this, event] { addOnEvent(event); }, Qt::QueuedConnection);
+}
+
+void GeckoView::addOnEvent(const QVariantMap &event)
+{
+    if (!m_window || m_stopping)
+        return;
+    const QString type = event["type"].toString();
+    auto *tabs = m_window->GetChromeTabSession();
+    if (type == "addons") {
+        m_addOns = event;
+        Q_EMIT addOnsChanged();
+    } else if (type == "open") {
+        tabs->NewTab(event.value("url", "about:blank").toString().toUtf8().constData(),
+                     ++m_persistent, false, !event["active"].toBool(), event["container"].toInt());
+    } else if (type == "select") {
+        tabs->SelectTab(event["tab"].toULongLong());
+    } else if (type == "close") {
+        tabs->CloseTab(event["tab"].toULongLong());
+    } else if (type == "error") {
+        qWarning("Add-on %s failed: %s", qUtf8Printable(event["command"].toString()),
+                 qUtf8Printable(event["message"].toString()));
+    }
+}
+
 void GeckoView::Initialized()
 {
     if (m_stopping) {
         m_runtime->stop();
         return;
     }
+    m_runtime->embedLiteApp()->AddObserver("foxcult:extensions-event");
     m_window = m_runtime->embedLiteApp()->CreateChromeTabWindow(
         pixels().width(), pixels().height(), this);
     m_window->SetPlatformFrameListener(this);

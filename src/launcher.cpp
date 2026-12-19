@@ -14,7 +14,8 @@ static QString engineProblem(const QString &engine)
     for (const char *name : {"libxul.so", "plugin-container", "platform.ini", "greprefs.js",
                              "components/EmbedLiteJSComponents.manifest",
                              "chrome/EmbedLiteJSScripts.manifest",
-                             "chrome/EmbedLiteOverrides.manifest"}) {
+                             "chrome/EmbedLiteOverrides.manifest",
+                             "chrome/foxcult/foxcult.manifest"}) {
         if (!QFileInfo(engine + '/' + name).isFile())
             return "Foxcult’s browser engine is missing or incomplete: " + engine + '/' + name;
     }
