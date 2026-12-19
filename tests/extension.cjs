@@ -111,7 +111,7 @@ test("commands target exact tab IDs even if a tab disappears", async () => {
         await tick()
     }
     assert.deepEqual(calls, [
-        ["create", { windowId: 1 }], ["update", 2, { active: true }], ["remove", 1]
+        ["create", { windowId: 1, url: "about:blank" }], ["update", 2, { active: true }], ["remove", 1]
     ])
     let finish
     tabs.get = () => new Promise(resolve => { finish = resolve })
@@ -170,7 +170,7 @@ test("reconnect drops pending work and rebuilds one set of listeners", async () 
     for (const port of ports) port.onMessage.emit(["create",1,-1,"Unassigned"])
     await tick()
     assert.equal(messages.length, 3)
-    assert.deepEqual(calls, [["create", { windowId: 1 }]])
+    assert.deepEqual(calls, [["create", { windowId: 1, url: "about:blank" }]])
     ports.at(-1).disconnect()
     windows.onRemoved.emit(1)
     assert.equal(retries.length, 0)
@@ -191,8 +191,8 @@ test("Space membership follows cookie stores and removal never falls back", asyn
         await tick()
     }
     assert.deepEqual(calls, [
-        ["create", { windowId: 1, cookieStoreId: "firefox-container-2" }],
-        ["create", { windowId: 1, cookieStoreId: "firefox-container-1" }]
+        ["create", { windowId: 1, url: "about:blank", cookieStoreId: "firefox-container-2" }],
+        ["create", { windowId: 1, url: "about:blank", cookieStoreId: "firefox-container-1" }]
     ])
     identities[1] = { name: "Work", cookieStoreId: "firefox-container-8" }
     contextualIdentities.onRemoved.emit({})

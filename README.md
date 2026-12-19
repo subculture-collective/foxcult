@@ -40,7 +40,11 @@ Once the sidebar connects, Firefox’s tabs and navigation bar
 hide while you browse. Hover just below the QML address field or press
 **Ctrl+L** in Firefox to reveal them. Click the page to hide them again.
 Firefox also shows its own controls for prompts and while its address
-field has focus, including on new tabs.
+field has focus.
+
+**+ New tab** and **Ctrl+T** open a blank tab in the selected Space and
+focus Omafoxx’s address field. Enter a complete HTTP or HTTPS URL.
+Press **Escape** to return keyboard focus to Firefox.
 
 If the helper disconnects, Firefox’s controls return until it reconnects.
 Removing the extension itself can leave auto-hide active in that window.

@@ -109,6 +109,13 @@ changes. If the target disappears the extension refreshes the list.
 
 ## Navigation check
 
+Open a new tab with **+ New tab**, then another with **Ctrl+T**. Both should
+stay in the selected Space. Type a URL without clicking the address field.
+Only Omafoxx’s address field should show the text. Press Enter and check
+that the loaded URL stays visible while Firefox’s toolbar stays hidden.
+Switch to an empty Space and repeat. On the input test page, click
+**Request location** and check that Firefox’s permission panel still appears.
+
 Enter a complete HTTP or HTTPS URL above the Firefox viewport. While you
 type, **Editing** marks the draft and the highlighted sidebar row keeps
 the loaded URL. Press Escape or switch tabs to discard a draft. Enter sends
