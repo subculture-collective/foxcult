@@ -17,6 +17,10 @@ rm -rf engine
 cp -RL --reflink=auto obj/dist/bin engine
 cp -R runtime/embedding/embedlite/components/modules/. engine/components/
 cp -R runtime/embedding/embedlite/chrome/. engine/chrome/
+# The extension adapter reuses Gecko's tabs schema and messaging from its Android port.
+cp -R "$here/extensions" engine/chrome/foxcult
+cp runtime/gecko-dev/mobile/shared/components/extensions/{ext-c-tabs.js,schemas/tabs.json} \
+    engine/chrome/foxcult/
 soname=$(readelf -d engine/libxul.so | sed -n 's/.*(SONAME).*\[\(.*\)\].*/\1/p')
 ln -sf libxul.so "engine/${soname:?libxul has no SONAME}"
 

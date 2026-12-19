@@ -1,6 +1,9 @@
 // A disposable Qt 6 window around one EmbedLite tab session. It reports state on
 // stdout for check.py. It is a feasibility probe for #85, not Foxcult's browser view.
+#include <QFile>
 #include <QGuiApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLoggingCategory>
 #include <QOpenGLContext>
 #include <QOpenGLFunctions>
@@ -126,6 +129,8 @@ private:
     PlatformFrameFenceHandleType m_fence = PlatformFrameFenceHandleType::NoHandle;
 };
 
+struct Page { quint32 container; QByteArray url; };
+
 class GeckoView : public QQuickItem,
                   public EmbedLiteAppListener,
                   public EmbedLiteWindowListener,
@@ -135,6 +140,7 @@ class GeckoView : public QQuickItem,
     Q_OBJECT
     Q_PROPERTY(QString title MEMBER m_title NOTIFY changed)
     Q_PROPERTY(bool canGoBack MEMBER m_canGoBack NOTIFY changed)
+    Q_PROPERTY(QVariantMap actions MEMBER m_actions NOTIFY changed)
 
 public:
     GeckoView()
@@ -146,14 +152,17 @@ public:
         setFocus(true);
     }
 
-    void start(const QByteArray &engine, const QByteArray &profile, const QByteArray &url)
+    void start(const QByteArray &engine, const QByteArray &profile, const QList<Page> &pages,
+               const QStringList &addons)
     {
-        m_url = url;
+        m_pages = pages;
+        m_addons = addons;
         m_runtime = new QMozRuntime(this, qApp);
         m_runtime->embedLiteApp()->SetProfilePath(profile.constData());
         for (const char *manifest : {"/components/EmbedLiteJSComponents.manifest",
                                      "/chrome/EmbedLiteJSScripts.manifest",
-                                     "/chrome/EmbedLiteOverrides.manifest"})
+                                     "/chrome/EmbedLiteOverrides.manifest",
+                                     "/chrome/foxcult/foxcult.manifest"})
             m_runtime->embedLiteApp()->AddManifestLocation(
                 (engine + manifest).constData());
         m_runtime->start();
@@ -163,6 +172,16 @@ public:
     {
         if (m_window && m_canGoBack)
             m_window->GetChromeSession()->GoBack(false, true);
+    }
+
+    Q_INVOKABLE void reload()
+    {
+        if (m_window)
+            m_window->GetChromeSession()->Reload(false);
+    }
+    Q_INVOKABLE void pressAction(const QString &id)
+    {
+        extensions({{"command", "action"}, {"id", id}});
     }
 
     // Returns true once Gecko has stopped. Shutdown is asynchronous and ordered:
@@ -185,10 +204,37 @@ public:
     void Initialized() override
     {
         report("engine ready");
+        m_runtime->embedLiteApp()->AddObserver("foxcult:extensions-event");
         m_window = m_runtime->embedLiteApp()->CreateChromeTabWindow(
             pixels().width(), pixels().height(), this);
         m_window->SetPlatformFrameListener(this);
         m_window->GetChromeTabSession()->SetTabListener(this);
+    }
+    void OnObserve(const char *, const char16_t *data) override
+    {
+        const QByteArray json = QString::fromUtf16(data).toUtf8();
+        const QJsonObject event = QJsonDocument::fromJson(json).object();
+        const QString type = event["type"].toString();
+        report("extensions " + QString::fromUtf8(json));
+        // Leave Gecko's observer call before asking it for anything.
+        QMetaObject::invokeMethod(this, [this, type, event] {
+            if (!m_window || m_stopping)
+                return;
+            auto *tabs = m_window->GetChromeTabSession();
+            if (type == "action")
+                m_actions[event["id"].toString()] = event.toVariantMap();
+            else if (type == "open")
+                tabs->NewTab(event["url"].toString("about:blank").toUtf8().constData(),
+                             ++m_persistent, false, !event["active"].toBool(),
+                             event["container"].toInt());
+            else if (type == "select")
+                tabs->SelectTab(event["tab"].toInteger());
+            else if (type == "close")
+                tabs->CloseTab(event["tab"].toInteger());
+            else if (type == "installed" || type == "ready")
+                prepare();
+            Q_EMIT changed();
+        }, Qt::QueuedConnection);
     }
     void LastWindowDestroyed() override { m_runtime->stop(); }
     void Destroyed() override
@@ -212,7 +258,7 @@ public:
         m_delivering = m_window->SetPlatformFrameDeliveryEnabled(true);
         if (!m_delivering)
             report("error frame delivery");
-        m_window->GetChromeTabSession()->NewTab(m_url.constData(), 1, false, false);
+        prepare();
     }
     void WindowDestroyed() override { m_window = nullptr; }
 
@@ -245,6 +291,11 @@ public:
             if (line != m_last)
                 report(m_last = line);
             Q_EMIT changed();
+            if (!tabs[i].loading && tabs[i].persistentId == m_awaited && !m_title.isEmpty())
+                QMetaObject::invokeMethod(this, [this, done = m_awaited] {
+                    if (m_awaited == done)
+                        openNext();
+                }, Qt::QueuedConnection);
         }
     }
     void OnBeforeUnloadPrompt(const EmbedLiteChromeBeforeUnloadPrompt &prompt) override
@@ -343,6 +394,31 @@ private:
     {
         return (point * window()->effectiveDevicePixelRatio()).toPoint();
     }
+    // Runs after the window, the add-on manager and each install are ready.
+    void prepare()
+    {
+        if (m_pending && --m_pending)
+            return;
+        if (m_addons.isEmpty())
+            openNext();
+        else
+            extensions({{"command", "install"}, {"path", m_addons.takeFirst()}});
+    }
+    void openNext()
+    {
+        if (m_opened == quint64(m_pages.size()))
+            return;
+        const Page page = m_pages[m_opened++];
+        m_awaited = ++m_persistent;
+        m_window->GetChromeTabSession()->NewTab(page.url.constData(), m_awaited, false, false,
+                                                page.container);
+    }
+    void extensions(const QJsonObject &command)
+    {
+        m_runtime->embedLiteApp()->SendObserve("foxcult:extensions-command",
+            QString::fromUtf8(QJsonDocument(command).toJson(QJsonDocument::Compact))
+                .toStdU16String().c_str());
+    }
     void stopDelivery()
     {
         // Gecko refuses this while a frame is still acquired.
@@ -387,7 +463,11 @@ private:
     EmbedLiteWindow *m_window = nullptr;
     std::atomic<quint64> m_epoch = 0;
     quint64 m_tab = 0;
-    QByteArray m_url;
+    QList<Page> m_pages;
+    quint64 m_opened = 0, m_persistent = 0, m_awaited = 0;
+    QStringList m_addons;
+    int m_pending = 2; // The window and the add-on manager.
+    QVariantMap m_actions;
     QString m_title, m_last;
     QSize m_frame;
     bool m_canGoBack = false;
@@ -415,8 +495,8 @@ private:
 
 int main(int argc, char **argv)
 {
-    if (argc != 4) {
-        std::fputs("Usage: gecko-window ENGINE_DIRECTORY PROFILE URL\n", stderr);
+    if (argc < 4) {
+        std::fputs("Usage: gecko-window ENGINE_DIRECTORY PROFILE [+ADDON...] [CONTAINER=]URL...\n", stderr);
         return 2;
     }
     qputenv("GRE_HOME", argv[1]);
@@ -435,7 +515,21 @@ int main(int argc, char **argv)
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     auto *view = window->findChild<GeckoView *>();
     window->installEventFilter(new CloseFilter(view));
-    QTimer::singleShot(0, view, [=] { view->start(argv[1], argv[2], argv[3]); });
+    // Open each page in its own tab once the page before it has loaded.
+    QList<Page> pages;
+    QStringList addons;
+    for (int i = 3; i < argc; ++i) {
+        const QByteArray page(argv[i]);
+        if (page.startsWith('+')) {
+            addons.append(QFile::decodeName(page.sliced(1)));
+            continue;
+        }
+        const qsizetype split = page.indexOf('=');
+        bool numbered = false;
+        const quint32 container = page.first(qMax(split, 0)).toUInt(&numbered);
+        pages.append({container, numbered ? page.sliced(split + 1) : page});
+    }
+    QTimer::singleShot(0, view, [=] { view->start(argv[1], argv[2], pages, addons); });
     return app.exec();
 }
 

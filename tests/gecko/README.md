@@ -84,8 +84,47 @@ On Sputnik it verified the following on 2026-12-19.
   and Back all work. Back restores the text typed in the first page.
 - Closing the window stops the engine and its children with exit status 0.
 
-The window is a probe. It has one tab and no input method, clipboard, touch,
-cursor shape, popup or prompt support, and only a 1x output was tested.
+The window is a probe. It has no input method, clipboard, touch, cursor shape,
+menu or permission prompt support, and only a 1x output was tested.
+
+## Containers and extensions
+
+```sh
+tests/gecko/window/features.py build/gecko [UBLOCK_ORIGIN.xpi]
+```
+
+The check uses a local web server and a small extension from `window/addon`.
+On Sputnik it verified the following on 2026-12-19.
+
+- Tabs in two containers and the default one have separate cookies and
+  localStorage. Tabs in the same container share them. All of them appear in
+  one history database.
+- An extension starts without a debugger, blocks a request, runs a content
+  script, exchanges messages with it, stores data and sees the tab's container.
+  Its process has a seccomp filter.
+- Its toolbar button is drawn by QML. The popup is drawn by Gecko above the
+  page, takes clicks and finds the page's tab.
+- The signed uBlock Origin 1.77.4 package installs unchanged. It blocks three ad
+  hosts that load without it and lets an ordinary host through.
+
+Bitwarden 2026.11.2 also installed, and its popup opened on the welcome screen. That
+was a manual look: nobody signed in, and filling a password is untested.
+
+`containers-and-extensions.patch` changes EmbedLite in these ways.
+
+- `NewTab` takes a container ID, and a replaced browser is meant to keep it.
+  Restoring a session does not save container IDs yet.
+- Tabs join the `browsers` message group. Without it Gecko skips content scripts.
+- Child processes report their own process ID. EmbedLite reported 0 for all of
+  them, so messages from different processes had the same sender ID.
+- Each browser element carries the host's tab ID, and the chrome window loads
+  modules that the host registers.
+
+`extensions/` is the adapter that Firefox desktop and Android each write for
+themselves. It tells Gecko which browsers are tabs and passes toolbar state to
+Qt as JSON. It covers `tabs` and `browserAction`. Extension menus, keyboard
+commands, the sidebar, the `windows` API and container management are missing,
+and so are install prompts and updates. Anything the host passes is installed.
 
 ### What the live run taught us
 
@@ -109,15 +148,9 @@ bypass a proxy. A release engine has to enable optimization and pass that check.
 
 ## Still untested
 
-Two container logins with shared history, extension UI and APIs for Bitwarden
-and uBlock Origin, permission prompts and certificate warnings remain untested.
+Permission prompts, certificate warnings, two windows, restoring containers after
+a restart and signing in to Bitwarden remain untested.
 
-- For extensions, `GeckoLoader.cpp` creates only EmbedLite's startup services.
-  The live log reports `AddonManager is not initialized`. Start it and install
-  an unpacked extension before planning any extension work.
-- For Spaces, `NewTab` takes a persistent ID but no container ID. The function
-  behind it already sets `usercontextid` on tabs opened by a page, so a small
-  patch may be enough. Verify cookie isolation and shared history separately.
 - For [#28](https://github.com/subculture-collective/foxcult/issues/28),
   `LoadFrameScript` registers across a window, including future tabs.
   `SendAsyncMessage` targets a tab. Test that navigation and revocation
