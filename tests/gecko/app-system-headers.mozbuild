@@ -1,0 +1,10 @@
+system_headers += [
+    "QAbstractEventDispatcher", "QByteArray", "QColor", "QCoreApplication",
+    "QDebug", "QDesktopServices", "QEvent", "QFont", "QGeoPositionInfoSource",
+    "QGuiApplication", "QIcon", "QObject", "QPageLayout", "QPalette", "QPixmap",
+    "QRect", "QRectF", "QScreen", "QSharedPointer", "QString", "QStringList",
+    "QTemporaryFile", "QThread", "QTimer", "QTransform", "QUrl", "QWindow", "Qt",
+    "QtCore/qmetatype.h", "QtCore/qtmochelpers.h", "QtCore/qxptype_traits.h",
+    "qabstracteventdispatcher.h", "qevent.h", "qfontinfo.h", "qobject.h",
+    "qpa/qplatformnativeinterface.h", "qsocketnotifier.h", "qthread.h",
+]

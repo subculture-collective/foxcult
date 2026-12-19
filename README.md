@@ -4,6 +4,7 @@ Foxcult is a Qt 6 and QML browser project for Wayland. The
 [current roadmap](https://github.com/subculture-collective/foxcult/issues/20)
 calls for embedding Gecko directly. The [first engine test](https://github.com/subculture-collective/foxcult/issues/85)
 tracks rendering and input without a Firefox desktop executable.
+See the [Qt 6 and Gecko build check](tests/gecko/README.md) to try the engine components separately.
 
 The build below still hosts stock Firefox. It opens a local page for testing
 input, dialogs and fullscreen video. See the [prototype plan](PLAN.md) and
