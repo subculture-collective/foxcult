@@ -111,10 +111,34 @@ differences stay.
 | `media.gmp.decoder.enabled` false, camera and WebRTC values | This build has no WebRTC, and DRM is out of scope. |
 | `pdfjs.*` editing off | EmbedLite has no controls for it. |
 
-The lists behind tracking protection, malware warnings and blocked add-ons are not
-downloaded yet ([#95](https://github.com/subculture-collective/foxcult/issues/95)), so those
-settings have little effect today. `tests/app.py` checks the user agent, separate cookies for
-embedded sites, location, notifications and links to other programs.
+`tests/app.py` checks the user agent, separate cookies for embedded sites, location,
+notifications and links to other programs.
+
+## Mozilla's protection lists
+
+```sh
+tests/gecko/window/lists.py build/gecko ADDON.xpi
+```
+
+The check needs the internet and a signed add-on, such as uBlock Origin. It takes about a
+minute. Run it after each engine update too. Gecko first downloads these lists from Mozilla's
+servers about a minute after the first launch, then checks for new ones at least daily while
+it runs.
+
+| List | State |
+| --- | --- |
+| Trackers | Gecko's window starts the download, because EmbedLite does not. Known cryptominers and fingerprinters from other sites are blocked. Other trackers still load, with separate cookies for each site, as in Firefox's Standard mode. |
+| Blocked add-ons | `extensions/Extensions.sys.mjs` adds this list to the daily download. An installed add-on that is on it is turned off. Foxcult does not load that file until it can install add-ons (#96). |
+| Revoked certificates | Gecko downloads these without help. |
+| Phishing and malware sites, dangerous downloads | **Missing.** These come from Google and need an API key, which Foxcult does not have. Nothing warns about such a site or file. |
+
+On 2026-12-19 the check passed on Sputnik: two real trackers loaded until their list arrived
+and were then blocked, while an ordinary host was not. A real entry on the downloaded add-on list
+counted as blocked. uBlock Origin was turned off after the check added it to the local copy of
+that list. The same trackers were blocked in Foxcult itself, which was tested by hand.
+
+Firefox desktop also hears about new lists through Mozilla's push service. EmbedLite does not
+start that service, so a newly blocked add-on can keep running for up to a day.
 
 ## Containers and extensions
 
@@ -148,7 +172,7 @@ was a manual look: nobody signed in, and filling a password is untested.
 - Child processes report their own process ID. EmbedLite reported 0 for all of
   them, so messages from different processes had the same sender ID.
 - Each browser element carries the host's tab ID, and the chrome window loads
-  modules that the host registers.
+  modules that the host registers. It also starts the [tracker lists](#mozillas-protection-lists).
 
 `extensions/` is the adapter that Firefox desktop and Android each write for
 themselves. It tells Gecko which browsers are tabs and passes toolbar state to
