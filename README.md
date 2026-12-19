@@ -1,7 +1,7 @@
 # Omafoxx
 
 Omafoxx hosts a stock Firefox window inside a Qt 6 application on Wayland.
-This first prototype keeps Firefox’s own toolbar and opens a local page for
+The prototype opens a local page for
 testing input, dialogs and fullscreen video. See the [plan](PLAN.md) and
 [roadmap](https://github.com/subculture-collective/omafoxx/issues/1).
 
@@ -32,7 +32,16 @@ saved under that temporary home. Use test data only. The temporary
 profile provides no security sandbox of its own.
 
 To enable the QML sidebar, [load the temporary extension](docs/title-bridge.md)
-after launch. Firefox remains usable without it.
+after launch. Once the sidebar connects, Firefox’s tabs and navigation bar
+hide while you browse. Hover just below the QML address field or press
+**Ctrl+L** in Firefox to reveal them. Click the page to hide them again.
+Firefox also shows its own controls for prompts and while its address
+field has focus, including on new tabs.
+
+If the helper disconnects, Firefox’s controls return until it reconnects.
+Removing the extension itself can leave auto-hide active in that window.
+Use hover or **Ctrl+L** until restart. Omafoxx leaves an existing
+`chrome/userChrome.css` in a retained profile untouched.
 
 ## Spaces
 

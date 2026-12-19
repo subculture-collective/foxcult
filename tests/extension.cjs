@@ -36,7 +36,10 @@ async function setup() {
         ports.push(port)
         return port
     }
-    const windows = { getAll: async () => [{ id: 1 }], onRemoved: event() }
+    const windows = {
+        getAll: async () => [{ id: 1 }], onRemoved: event(), prefixes: [],
+        update: async (id, opts) => windows.prefixes.push([id, opts.titlePreface])
+    }
     const tabs = {
         list: [tab(2), tab(1, true), tab(3, false, 2)],
         query: async filter => {
@@ -197,4 +200,15 @@ test("Space membership follows cookie stores and removal never falls back", asyn
     await tick()
     assert.deepEqual(messages.at(-1)[3], ["Work"])
     assert.equal(calls.length, 2)
+})
+
+test("only the connected window opts into Firefox toolbar auto-hide", async () => {
+    const { tabs, windows, port, retries } = await setup()
+    tabs.onActivated.emit({ windowId: 1 })
+    await tick()
+    assert.deepEqual(windows.prefixes, [[1, "Omafoxx — "]])
+    port.disconnect()
+    assert.deepEqual(windows.prefixes.at(-1), [1, ""])
+    await retries.shift()()
+    assert.deepEqual(windows.prefixes.at(-1), [1, "Omafoxx — "])
 })
