@@ -4,14 +4,14 @@ Foxcult is a browser for Wayland that embeds Gecko in a Qt 6 and QML window. It 
 not need or change Firefox. The [roadmap](https://github.com/subculture-collective/foxcult/issues/20)
 tracks what is left before it can replace a daily browser.
 
-**Do not browse the web with it yet.** The engine build is unoptimized and skips a Mozilla
-[proxy check](tests/gecko/README.md#before-anyone-browses-with-this-engine), and nothing
-updates it. Use it with test pages and test accounts.
+**Do not use it as your everyday browser yet.** [Security updates](tests/gecko/README.md#release-build-and-security-updates)
+are a manual rebuild, nothing warns about phishing or malware sites, and the parts under
+[Missing](#missing) are not built. Use it with test pages and test accounts.
 
 ## Build and run
 
 Build the engine first. [The engine guide](tests/gecko/README.md) lists its tools and
-steps. It needs about 14 GB, and ends with `tests/gecko/window/build.sh build/gecko`.
+steps. It takes about 9 GB and half an hour on a fast laptop, and ends with `tests/gecko/window/build.sh build/gecko`.
 
 On Omarchy, Foxcult then needs `base-devel`, `cmake`, `qt6-base`, `qt6-declarative` and
 `qt6-wayland`.
