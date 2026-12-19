@@ -10,6 +10,7 @@ import re
 import shutil
 import sqlite3
 import sys
+import tempfile
 import threading
 import time
 from urllib.parse import parse_qs, urlparse
@@ -97,6 +98,13 @@ with session.session(f"+{ADDON}", f"3={site}/page") as browser:
     session.pointer.click(700, 300)
     wait("popup click", lambda: lines(r'"type":"popup".*"title":"clicked over /page"'))
     print("PASS its toolbar button opens a popup that takes clicks and finds the page's tab")
+
+with tempfile.TemporaryDirectory() as folder:
+    unsigned = shutil.make_archive(f"{folder}/unsigned", "zip", ADDON)
+    with session.session(f"+{unsigned}", f"{site}/page"):
+        wait("refusal", lambda: lines(r'"type":"error","command":"install"'), 60)
+        assert not lines(r'"type":"installed"')
+print("PASS a packed add-on without a signature is refused")
 
 if len(sys.argv) > 2:
     # Send every name to this server, so no request leaves the machine.

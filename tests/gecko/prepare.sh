@@ -38,6 +38,14 @@ pref("security.sandbox.content.level", 6);
 pref("security.sandbox.socket.process.level", 2);
 // Keep extension code out of the process that owns the window.
 pref("extensions.webextensions.remote", true);
+// Firefox desktop requires signed add-ons in its own defaults. EmbedLite does not.
+pref("xpinstall.signatures.required", true);
+pref("extensions.langpacks.signatures.required", true);
+// EmbedLite's defaults suit phones. Lay pages out at the window's width, at their own
+// text size, and report touch support only with a touch screen.
+pref("dom.meta-viewport.enabled", false);
+pref("font.size.inflation.minTwips", 0);
+pref("dom.w3c_touch_events.enabled", 2);
 PREFS
 
 # Containers for tabs, and what WebExtensions need from the embedder.

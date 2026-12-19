@@ -1,7 +1,7 @@
 # Gecko in a Qt 6 window
 
 This is the feasibility test for [#85](https://github.com/subculture-collective/foxcult/issues/85).
-It runs separately from Foxcult and CTest and does not use Firefox desktop.
+It does not use Firefox desktop. [Foxcult](../../README.md) links the engine built here.
 `check.sh` compiles the parts that join Qt 6 to Gecko. `window/` builds the
 whole engine and drives a page in a Qt Quick window.
 
@@ -58,6 +58,10 @@ unit tests use stub headers and cover a different part of the problem.
 - Keep the Linux and WebAssembly sandboxes enabled. EmbedLite skips Firefox's
   desktop defaults, so copy the Linux content and socket levels from this
   release's `browser/app/profile/firefox.js`.
+- EmbedLite's defaults suit a phone, so `prepare.sh` changes a few more. Packed add-ons
+  must be signed. Pages are laid out at the window's width, without enlarged text, and
+  see touch support only with a touch screen. The other defaults need a review before
+  anyone browses with this engine.
 - This test disables WebRTC, accessibility and the updater. There is no
   automatic security update path. For each ESR security release, check the
   new source digest, rebase and review the downstream patches, compare the
@@ -104,6 +108,7 @@ On Sputnik it verified the following on 2026-12-19.
   Its process has a seccomp filter.
 - Its toolbar button is drawn by QML. The popup is drawn by Gecko above the
   page, takes clicks and finds the page's tab.
+- A packed add-on without a signature is refused.
 - The signed uBlock Origin 1.77.4 package installs unchanged. It blocks three ad
   hosts that load without it and lets an ordinary host through.
 
@@ -113,7 +118,7 @@ was a manual look: nobody signed in, and filling a password is untested.
 `containers-and-extensions.patch` changes EmbedLite in these ways.
 
 - `NewTab` takes a container ID, and a replaced browser is meant to keep it.
-  Restoring a session does not save container IDs yet.
+  Restoring a session does not save container IDs yet. Each tab reports its container.
 - Tabs join the `browsers` message group. Without it Gecko skips content scripts.
 - Child processes report their own process ID. EmbedLite reported 0 for all of
   them, so messages from different processes had the same sender ID.

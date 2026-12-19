@@ -31,7 +31,7 @@ objects=()
 for source in "$window/main.cpp" window/moc_qmessagepump.cpp \
               view/src/{qmessagepump,EmbedQtKeyUtils,runtime/qmozruntime_p}.cpp; do
     object=window/$(basename "$source" .cpp).o
-    "${compile[@]}" -Iwindow "-DWINDOW_QML=\"$window/Window.qml\"" -c "$source" -o "$object"
+    "${compile[@]}" -Iwindow "-I$window/../../../src" "-DWINDOW_QML=\"$window/Window.qml\"" -c "$source" -o "$object"
     objects+=("$object")
 done
 # libxul resolves mozglue from the executable, so link all of it and export it.

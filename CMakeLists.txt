@@ -1,26 +1,65 @@
 cmake_minimum_required(VERSION 3.21)
 project(foxcult LANGUAGES CXX)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Quick WaylandCompositor)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Quick)
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(WaylandServer REQUIRED IMPORTED_TARGET wayland-server)
 qt_standard_project_setup()
-
-qt_add_executable(foxcult src/main.cpp)
-target_link_libraries(foxcult PRIVATE Qt6::Quick Qt6::WaylandCompositor PkgConfig::WaylandServer)
-qt_add_resources(foxcult host PREFIX "/" FILES src/Host.qml tests/input.html)
-
-target_sources(foxcult PRIVATE src/clipboard.cpp)
-
 enable_testing()
-add_test(NAME missing-firefox COMMAND foxcult)
-set_tests_properties(missing-firefox PROPERTIES
-    ENVIRONMENT "PATH=${CMAKE_CURRENT_BINARY_DIR}/empty-path"
-    PASS_REGULAR_EXPRESSION "Firefox not found on PATH")
 
-pkg_check_modules(WaylandClient REQUIRED IMPORTED_TARGET wayland-client)
-add_executable(clipboard-test tests/clipboard.cpp)
-target_link_libraries(clipboard-test PRIVATE PkgConfig::WaylandClient)
+# The stock Firefox prototype, kept for comparison.
+option(FOXCULT_FIREFOX_HOST "Build the stock Firefox comparison window" OFF)
+if(FOXCULT_FIREFOX_HOST)
+    add_subdirectory(firefox-host)
+endif()
 
-add_test(NAME launcher COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/launcher.sh" $<TARGET_FILE:foxcult> $<TARGET_FILE:clipboard-test>)
-set_tests_properties(launcher PROPERTIES TIMEOUT 10)
+# The launcher reports problems with the engine. Test it against a stand-in engine.
+function(add_launcher name engine engine_build)
+    qt_add_executable(${name} src/launcher.cpp src/problem.cpp)
+    target_link_libraries(${name} PRIVATE Qt6::Quick)
+    target_compile_definitions(${name} PRIVATE FOXCULT_ENGINE="${engine}"
+        FOXCULT_ENGINE_BUILD="${engine_build}" FOXCULT_BUILD="${CMAKE_BINARY_DIR}")
+    qt_add_resources(${name} problem PREFIX "/" FILES src/Problem.qml)
+endfunction()
+add_launcher(launcher-test "${CMAKE_CURRENT_BINARY_DIR}/test/fake/engine" 20260102030405)
+set_target_properties(launcher-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test")
+add_test(NAME launcher COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/launcher.sh" $<TARGET_FILE:launcher-test>)
+set_tests_properties(launcher PROPERTIES TIMEOUT 30)
+
+add_executable(profile-test tests/profile.cpp src/profile.cpp)
+target_include_directories(profile-test PRIVATE src)
+target_link_libraries(profile-test PRIVATE Qt6::Core)
+add_test(NAME profile COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/profile.sh" $<TARGET_FILE:profile-test>)
+set_tests_properties(profile PROPERTIES TIMEOUT 10)
+
+# See tests/gecko/README.md for how to prepare and build the engine.
+set(FOXCULT_GECKO "" CACHE PATH "Directory where tests/gecko/window/build.sh built the engine")
+if(NOT FOXCULT_GECKO)
+    message(WARNING "FOXCULT_GECKO is not set, so only the tests are built, not Foxcult.")
+    return()
+endif()
+file(STRINGS "${FOXCULT_GECKO}/engine/platform.ini" engine_build REGEX "^BuildID=")
+string(REPLACE "BuildID=" "" engine_build "${engine_build}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${FOXCULT_GECKO}/engine/platform.ini")
+add_launcher(foxcult "${FOXCULT_GECKO}/engine" "${engine_build}")
+
+find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
+pkg_check_modules(EngineLibraries REQUIRED IMPORTED_TARGET nspr egl)
+qt_add_executable(foxcult-browser src/main.cpp src/geckoview.cpp src/problem.cpp src/profile.cpp
+    "${FOXCULT_GECKO}/view/src/qmessagepump.h" "${FOXCULT_GECKO}/view/src/qmessagepump.cpp"
+    "${FOXCULT_GECKO}/view/src/EmbedQtKeyUtils.cpp"
+    "${FOXCULT_GECKO}/view/src/runtime/qmozruntime_p.cpp")
+add_dependencies(foxcult foxcult-browser)
+qt_add_resources(foxcult-browser browser PREFIX "/" FILES src/Browser.qml src/Problem.qml)
+target_compile_features(foxcult-browser PRIVATE cxx_std_20)
+target_compile_options(foxcult-browser PRIVATE -include mozilla-config.h)
+target_compile_definitions(foxcult-browser PRIVATE FOXCULT_ENGINE="${FOXCULT_GECKO}/engine"
+    XPCOM_GLUE=1 XPCOM_GLUE_USE_NSPR=1 MOZ_GLUE_IN_PROGRAM=1 QT_NO_DEBUG)
+target_include_directories(foxcult-browser PRIVATE "${FOXCULT_GECKO}/view/src")
+target_include_directories(foxcult-browser SYSTEM PRIVATE "${FOXCULT_GECKO}/obj/dist/include")
+# libxul resolves mozglue from the executable, so link all of it and export it.
+set_target_properties(foxcult-browser PROPERTIES ENABLE_EXPORTS ON BUILD_RPATH "${FOXCULT_GECKO}/engine")
+# libxul finds its own libraries through this executable, which only the older RPATH allows.
+target_link_options(foxcult-browser PRIVATE -Wl,--disable-new-dtags)
+target_link_directories(foxcult-browser PRIVATE "${FOXCULT_GECKO}/obj/dist/sdk/lib" "${FOXCULT_GECKO}/engine")
+target_link_libraries(foxcult-browser PRIVATE Qt6::Quick Qt6::GuiPrivate PkgConfig::EngineLibraries
+    -Wl,--whole-archive mozglue -Wl,--no-whole-archive xul xpcomglue ${CMAKE_DL_LIBS})
