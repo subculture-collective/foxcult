@@ -1,8 +1,9 @@
-# Qt 6 and Gecko build check
+# Gecko in a Qt 6 window
 
-This is a compile test for [#85](https://github.com/subculture-collective/foxcult/issues/85).
-It runs separately from Foxcult and CTest. It does not launch a browser, open a
-profile or require Firefox desktop.
+This is the feasibility test for [#85](https://github.com/subculture-collective/foxcult/issues/85).
+It runs separately from Foxcult and CTest and does not use Firefox desktop.
+`check.sh` compiles the parts that join Qt 6 to Gecko. `window/` builds the
+whole engine and drives a page in a Qt Quick window.
 
 ## Run on x86-64 Arch Linux
 
@@ -13,8 +14,8 @@ two pinned Git revisions and applies patches inside the new directory.
 
 Sputnik used Qt 6.12.1, Clang and LLD 23.1.5, Rust 1.100.1, Python 3.14,
 NASM 3.02 and cbindgen 0.29.4. Besides the normal Foxcult build tools,
-provide Git, tar, xz, pkg-config, Qt Positioning, GLib, dconf, NSPR, NSS,
-SQLite and the WASI libraries. On Arch the WASI packages are
+provide Git, tar, xz, pkg-config, Qt Positioning, GLib, dconf, libproxy, NSPR,
+NSS and the WASI libraries. On Arch the WASI packages are
 `wasi-compiler-rt`, `wasi-libc`, `wasi-libc++` and `wasi-libc++abi`.
 Clang needs matching WASI runtime files in its resource directory.
 The probe assumes libclang is in `/usr/lib`. Set `WASI_SYSROOT` if the
@@ -56,28 +57,67 @@ unit tests use stub headers and cover a different part of the problem.
   object references the loader.
 - Keep the Linux and WebAssembly sandboxes enabled. EmbedLite skips Firefox's
   desktop defaults, so copy the Linux content and socket levels from this
-  release's `browser/app/profile/firefox.js`. Checking the preferences and
-  building `libmozsandbox.so` cannot establish runtime isolation.
+  release's `browser/app/profile/firefox.js`.
 - This test disables WebRTC, accessibility and the updater. There is no
   automatic security update path. For each ESR security release, check the
   new source digest, rebase and review the downstream patches, compare the
   sandbox defaults, then rebuild and repeat the isolation and page tests
   before distributing a runtime.
 
-## What would prove embedding
+## Run a page in Qt 6
 
-Link the engine and use a small Qt Quick view to acquire and release Gecko
-frames. The existing Qt 5 view uses removed scene graph APIs, including
-`QSGSimpleMaterial`. Test a local page with a disposable profile and record
-the Wayland surface owner, child processes, sandbox state, resize, typing,
-navigation and Back. Keep real accounts out of the test.
+```sh
+JOBS=12 tests/gecko/window/build.sh build/gecko
+tests/gecko/window/check.py build/gecko [SCREENSHOT_DIRECTORY]
+```
+
+The check needs Sway, wtype and grim. It starts a private headless Sway with a
+temporary home and profile, then sends real Wayland mouse and keyboard input.
+On Sputnik it verified the following on 2026-12-19.
+
+- Gecko draws a local page inside a Qt Quick item, with QML drawn above it.
+- The Qt process owns the only Wayland window. Its child processes are the
+  engine's `plugin-container`, and no Firefox desktop program runs.
+- The content process has a seccomp filter, `no_new_privs` and its own user and
+  network namespaces. With `MOZ_DISABLE_CONTENT_SANDBOX=1` this check fails.
+- Click to focus, typing, Backspace, resize, wheel scrolling, following a link
+  and Back all work. Back restores the text typed in the first page.
+- Closing the window stops the engine and its children with exit status 0.
+
+The window is a probe. It has one tab and no input method, clipboard, touch,
+cursor shape, popup or prompt support, and only a 1x output was tested.
+
+### What the live run taught us
+
+- `libxul` takes `mozglue` symbols from the executable. Link all of `mozglue`
+  and export it, or a static constructor calls a null pointer while loading.
+- Frames arrive as EGL images with the first row at the bottom. Qt acquires them
+  on its render thread and returns each one with an EGL fence.
+- Gecko refuses to stop frame delivery while a frame is still acquired, despite
+  the comment in `EmbedLiteWindow.h`. Release the frame, then stop delivery.
+- The content sandbox can read the engine directory but not files it links to
+  elsewhere. Install real files. Sailfish's package also adds EmbedLite's
+  `components/modules` and `chrome` scripts, which Gecko's build leaves out.
+- Arch's SQLite lacks `carray`, so use the bundled copy. The Qt build has no
+  GSettings header, so read proxy settings through libproxy.
+
+### Before anyone browses with this engine
+
+This build is unoptimized and turns off link-time optimization for Rust. That
+also skips Mozilla's check that Rust code does not open its own connections and
+bypass a proxy. A release engine has to enable optimization and pass that check.
+
+## Still untested
 
 Two container logins with shared history, extension UI and APIs for Bitwarden
 and uBlock Origin, permission prompts and certificate warnings remain untested.
-The exported headers suggest three tests for the next run.
 
-- For Spaces, `NewTab` takes a persistent ID but no container ID. Verify
-  cookie isolation and shared history separately.
+- For extensions, `GeckoLoader.cpp` creates only EmbedLite's startup services.
+  The live log reports `AddonManager is not initialized`. Start it and install
+  an unpacked extension before planning any extension work.
+- For Spaces, `NewTab` takes a persistent ID but no container ID. The function
+  behind it already sets `usercontextid` on tabs opened by a page, so a small
+  patch may be enough. Verify cookie isolation and shared history separately.
 - For [#28](https://github.com/subculture-collective/foxcult/issues/28),
   `LoadFrameScript` registers across a window, including future tabs.
   `SendAsyncMessage` targets a tab. Test that navigation and revocation

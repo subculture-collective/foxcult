@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>starting</title>
+<style>
+body { margin: 0; height: 3000px; background: #21564c; color: white; font: 20px sans-serif }
+input, a { position: absolute; left: 40px; width: 300px; height: 40px; box-sizing: border-box }
+input { top: 100px }
+a { top: 200px; background: #e0a030; color: black }
+</style>
+<h1>First page</h1>
+<input><a href="second.html">Second page</a>
+<script>
+const field = document.querySelector("input");
+const show = () => document.title =
+    `first ${innerWidth}x${innerHeight} [${field.value}] y=${Math.round(scrollY)}`;
+onresize = onpageshow = onscroll = field.oninput = show;
+</script>

@@ -3,7 +3,6 @@ export CC=clang
 export CXX=clang++
 ac_add_options --with-libclang-path=/usr/lib
 export CXXFLAGS="-DUSE_ANDROID_OMTC_HACKS=1 -DUSE_OZONE=1 -DMOZ_UA_OS_AGNOSTIC=1"
-export MOZ_RUST_LTO_OFF=1
 ac_add_options --enable-application=mobile/sailfishos
 ac_add_options --enable-default-toolkit=cairo-qt
 ac_add_options --with-embedlite
@@ -24,7 +23,7 @@ ac_add_options --disable-accessibility
 ac_add_options --enable-cpp-rtti
 ac_add_options --with-system-nspr
 ac_add_options --with-system-nss
-ac_add_options --with-system-sqlite
 ac_add_options --with-app-name=gecko-embedlite
 ac_add_options --disable-necko-wifi
+ac_add_options --enable-libproxy
 ac_add_options --enable-app-system-headers

@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Build the whole engine, copy it into one directory and compile the Qt 6 test window.
+set -euo pipefail
+window=$(cd "$(dirname "$0")" && pwd -P)
+here=${window%/*}
+cd -- "${1:?Usage: build.sh PREPARED_DIRECTORY}"
+# shellcheck source=tests/gecko/env.sh
+. "$here/env.sh"
+(
+    cd runtime/gecko-dev
+    ./mach build -j"${JOBS:-2}"
+)
+
+# The build directory links into the source tree, which the content sandbox rightly
+# cannot read. Use real files, and add the scripts that Sailfish's package installs.
+rm -rf engine
+cp -RL --reflink=auto obj/dist/bin engine
+cp -R runtime/embedding/embedlite/components/modules/. engine/components/
+cp -R runtime/embedding/embedlite/chrome/. engine/chrome/
+soname=$(readelf -d engine/libxul.so | sed -n 's/.*(SONAME).*\[\(.*\)\].*/\1/p')
+ln -sf libxul.so "engine/${soname:?libxul has no SONAME}"
+
+mkdir -p window
+moc "$window/main.cpp" -o window/main.moc
+moc view/src/qmessagepump.h -o window/moc_qmessagepump.cpp
+objects=()
+for source in "$window/main.cpp" window/moc_qmessagepump.cpp \
+              view/src/{qmessagepump,EmbedQtKeyUtils,runtime/qmozruntime_p}.cpp; do
+    object=window/$(basename "$source" .cpp).o
+    "${compile[@]}" -Iwindow "-DWINDOW_QML=\"$window/Window.qml\"" -c "$source" -o "$object"
+    objects+=("$object")
+done
+# libxul resolves mozglue from the executable, so link all of it and export it.
+read -ra libraries <<< "$(pkg-config --libs nspr Qt6Quick egl)"
+clang++ "${objects[@]}" -rdynamic -Lobj/dist/sdk/lib -Lengine "-Wl,-rpath,$PWD/engine" \
+    -Wl,--whole-archive -lmozglue -Wl,--no-whole-archive -lxul -lxpcomglue -ldl \
+    "${libraries[@]}" -o window/gecko-window
