@@ -8,7 +8,7 @@ whole engine and drives a page in a Qt Quick window.
 ## Run on x86-64 Arch Linux
 
 Use a path without spaces and allow at least 10 GiB of free space for the
-component check. Use a fresh destination for each set of upstream sources.
+component check, or 15 GiB for the whole engine. Use a fresh destination for each set of upstream sources.
 The preparation script checks the Mozilla archive's SHA-512 digest, fetches
 two pinned Git revisions and applies patches inside the new directory.
 
@@ -182,11 +182,25 @@ untested.
 - Arch's SQLite lacks `carray`, so use the bundled copy. The Qt build has no
   GSettings header, so read proxy settings through libproxy.
 
-### Before anyone browses with this engine
+## Release build and security updates
 
-This build is unoptimized and turns off link-time optimization for Rust. That
-also skips Mozilla's check that Rust code does not open its own connections and
-bypass a proxy. A release engine has to enable optimization and pass that check.
+The engine is built with optimization and link-time optimization for Rust. In that mode
+Mozilla's build also runs `check_binary --networking`, which fails if the Rust code could open its own
+connections and bypass a proxy. It prints nothing when it passes. On 2026-12-19 it was also run
+by hand: it passed on `libgkrust.a` and failed on a library that calls `gethostbyname`.
+
+Nothing updates this engine. For each ESR security release
+
+1. Change the release in the download command above, and the archive digest in `prepare.sh`.
+   Take the digest from Mozilla's `SHA512SUMS`.
+2. Run `prepare.sh`, `check.sh` and `window/build.sh` with a new directory. A patch that no
+   longer applies stops `prepare.sh`.
+3. Compare the sandbox levels and the [phone defaults](#phone-defaults) with the new release.
+4. Run `check.py`, `panes.py` and `features.py`, build Foxcult against the new directory and
+   run `tests/app.py`.
+
+On Sputnik (20 threads, 31 GB of memory, `JOBS=12`) a full build took 34 minutes while tests ran
+beside it, and the directory took up 9 GB. Changing one C++ file took about a minute.
 
 ## Still untested
 
