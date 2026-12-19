@@ -36,7 +36,14 @@ cat >> mobile/sailfishos/embedding.js <<'PREFS'
 
 pref("security.sandbox.content.level", 6);
 pref("security.sandbox.socket.process.level", 2);
+// Keep extension code out of the process that owns the window.
+pref("extensions.webextensions.remote", true);
 PREFS
+
+# Containers for tabs, and what WebExtensions need from the embedder.
+cd ..
+git apply "$here/containers-and-extensions.patch"
+cd gecko-dev
 
 # Q_ASSERT_X drops its expression when Qt assertions are disabled.
 cd ../../view

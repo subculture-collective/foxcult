@@ -1,0 +1,15 @@
+{
+  "browserAction": {
+    "url": "chrome://foxcult/content/ext-browserAction.js",
+    "schema": "chrome://extensions/content/schemas/browser_action.json",
+    "scopes": ["addon_parent"],
+    "manifest": ["browser_action", "action"],
+    "paths": [["browserAction"], ["action"]]
+  },
+  "tabs": {
+    "url": "chrome://foxcult/content/ext-tabs.js",
+    "schema": "chrome://foxcult/content/tabs.json",
+    "scopes": ["addon_parent"],
+    "paths": [["tabs"]]
+  }
+}
