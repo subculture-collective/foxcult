@@ -5,9 +5,8 @@ not need or change Firefox. The [roadmap](https://github.com/subculture-collecti
 tracks what is left before it can replace a daily browser.
 
 **Do not use it as your everyday browser yet.** [Security updates](tests/gecko/README.md#release-build-and-security-updates)
-are a manual rebuild. Lists of trackers and malicious sites are
-[not downloaded](https://github.com/subculture-collective/foxcult/issues/95), and the parts
-under [Missing](#missing) are not built. Use it with test pages and test accounts.
+are a manual rebuild, nothing warns about phishing or malware sites, and the parts under
+[Missing](#missing) are not built. Use it with test pages and test accounts.
 
 ## Build and run
 
