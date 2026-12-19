@@ -29,14 +29,15 @@ Foxcult looks for `firefox` on PATH. If you unpack Firefox into
 `build/firefox/`, run `PATH="$PWD/build/firefox:$PATH" ./build/foxcult`.
 A missing executable produces an error. There is no fallback to Zen.
 
-By default each launch creates a temporary home, profile and Wayland socket under
+By default, or with `--disposable`, each launch creates a temporary home,
+profile and Wayland socket under
 `XDG_RUNTIME_DIR`. Firefox may show its first-run screens again. Closing
 Foxcult ends the launched instance and removes the session, including anything
 saved under that temporary home. Use test data only. The temporary
 profile provides no security sandbox of its own.
 
-Foxcult loads its bundled extension automatically on every launch, including
-when you reuse a test profile. The sidebar and Spaces appear as soon as the
+Foxcult loads its bundled extension automatically in disposable and retained
+test profiles. The sidebar and Spaces appear as soon as the
 helper connects. If they don’t appear, see the [manual fallback](docs/title-bridge.md#startup-and-manual-fallback).
 Rebuild Foxcult after changing the extension.
 
@@ -54,6 +55,24 @@ If the helper disconnects, Firefox’s controls return until it reconnects.
 Removing the extension itself can leave auto-hide active in that window.
 Use hover or **Ctrl+L** until restart. Foxcult leaves an existing
 `chrome/userChrome.css` in a retained profile untouched.
+
+## Test a persistent profile
+
+Run `./build/foxcult --persistent` to keep Firefox preferences, history and
+persistent cookies across logouts. Use synthetic accounts until the storage
+boundary has been reviewed. Firefox starts at `about:blank` with its own
+controls. This mode skips debugger startup and temporary extension loading.
+The sidebar and Spaces need a separately installed extension.
+
+Foxcult creates `$XDG_DATA_HOME/foxcult/profile` (normally
+`~/.local/share/foxcult/profile`). The Foxcult directory and profile must
+be private to your user. The launcher rejects linked paths, an unrecognized
+`user.js` and a second launch while the profile is in use. Leave
+`FOXCULT_KEEP_TEST_PROFILE` unset when using either command-line option.
+
+Each run still uses a temporary home, sockets and a fresh bridge credential.
+Files saved under that home disappear on exit. Choose a destination outside
+it for downloads you want to keep.
 
 ## Spaces
 
