@@ -152,6 +152,15 @@ public:
         setFocus(true);
     }
 
+    // Show one page in a second window of the engine that another view runs.
+    void join(GeckoView *owner, const Page &page)
+    {
+        m_name = "pane ";
+        m_pages = {page};
+        m_pending = 0;
+        owner->m_others.append(this);
+    }
+
     void start(const QByteArray &engine, const QByteArray &profile, const QList<Page> &pages,
                const QStringList &addons)
     {
@@ -194,8 +203,10 @@ public:
                 update(); // Continues in stopDelivery() once Qt has released its frame.
             else if (m_window)
                 m_runtime->embedLiteApp()->DestroyWindow(m_window);
-            else
+            else if (m_others.isEmpty())
                 m_runtime->stop();
+            for (GeckoView *other : m_others)
+                other->stop();
         }
         return m_stopped;
     }
@@ -205,6 +216,14 @@ public:
     {
         report("engine ready");
         m_runtime->embedLiteApp()->AddObserver("foxcult:extensions-event");
+        createWindow();
+        for (GeckoView *other : m_others) {
+            other->m_runtime = m_runtime;
+            other->createWindow();
+        }
+    }
+    void createWindow()
+    {
         m_window = m_runtime->embedLiteApp()->CreateChromeTabWindow(
             pixels().width(), pixels().height(), this);
         m_window->SetPlatformFrameListener(this);
@@ -285,7 +304,7 @@ public:
             m_tab = selected;
             m_title = QString::fromUtf16(tabs[i].title);
             m_canGoBack = tabs[i].canGoBack;
-            const QString line = QStringLiteral("tab %1 back=%2 %3 %4")
+            const QString line = m_name + QStringLiteral("tab %1 back=%2 %3 %4")
                 .arg(tabs[i].loading ? "loading" : "loaded").arg(m_canGoBack)
                 .arg(QString::fromUtf8(tabs[i].location), m_title);
             if (line != m_last)
@@ -330,7 +349,7 @@ protected:
         }
         if (node->frameSize() != m_frame) {
             m_frame = node->frameSize();
-            report(QStringLiteral("frame %1x%2").arg(m_frame.width()).arg(m_frame.height()));
+            report(m_name + QStringLiteral("frame %1x%2").arg(m_frame.width()).arg(m_frame.height()));
         }
         node->setRect(boundingRect());
         return node;
@@ -468,7 +487,8 @@ private:
     QStringList m_addons;
     int m_pending = 2; // The window and the add-on manager.
     QVariantMap m_actions;
-    QString m_title, m_last;
+    QList<GeckoView *> m_others;
+    QString m_name, m_title, m_last;
     QSize m_frame;
     bool m_canGoBack = false;
     bool m_ready = false;
@@ -513,7 +533,7 @@ int main(int argc, char **argv)
     if (engine.rootObjects().isEmpty())
         return 1;
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
-    auto *view = window->findChild<GeckoView *>();
+    auto *view = window->findChild<GeckoView *>("main");
     window->installEventFilter(new CloseFilter(view));
     // Open each page in its own tab once the page before it has loaded.
     QList<Page> pages;
@@ -528,6 +548,10 @@ int main(int argc, char **argv)
         bool numbered = false;
         const quint32 container = page.first(qMax(split, 0)).toUInt(&numbered);
         pages.append({container, numbered ? page.sliced(split + 1) : page});
+    }
+    if (qEnvironmentVariableIsSet("SPLIT") && pages.size() > 1) {
+        window->setProperty("split", true);
+        window->findChild<GeckoView *>("pane")->join(view, pages.takeLast());
     }
     QTimer::singleShot(0, view, [=] { view->start(argv[1], argv[2], pages, addons); });
     return app.exec();

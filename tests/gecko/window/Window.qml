@@ -2,6 +2,8 @@ import QtQuick
 import GeckoTest
 
 Window {
+    id: window
+    property bool split: false
     width: 800
     height: 520
     visible: true
@@ -38,8 +40,19 @@ Window {
     }
     GeckoView {
         id: view
-        anchors.fill: parent
-        anchors.topMargin: 40
+        objectName: "main"
+        y: 40
+        width: window.split ? parent.width / 2 : parent.width
+        height: parent.height - 40
+        focus: true
+    }
+    GeckoView {
+        objectName: "pane"
+        x: parent.width / 2
+        y: 40
+        width: parent.width / 2
+        height: parent.height - 40
+        visible: window.split
     }
     // Qt Quick draws this above the page.
     Rectangle {

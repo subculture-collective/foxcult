@@ -126,6 +126,18 @@ Qt as JSON. It covers `tabs` and `browserAction`. Extension menus, keyboard
 commands, the sidebar, the `windows` API and container management are missing,
 and so are install prompts and updates. Anything the host passes is installed.
 
+## Two pages side by side
+
+```sh
+tests/gecko/window/panes.py build/gecko [SCREENSHOT_DIRECTORY]
+```
+
+Each pane is a second `CreateChromeTabWindow` in the same engine, drawn by its own
+Qt Quick item. On Sputnik on 2026-12-19 both pages were drawn in one Wayland window,
+and clicks, typing, the wheel, resizing and links reached only the intended pane.
+Closing the Qt window stopped both. Popups, fullscreen and prompts in a pane are
+untested.
+
 ### What the live run taught us
 
 - `libxul` takes `mozglue` symbols from the executable. Link all of `mozglue`
@@ -148,14 +160,9 @@ bypass a proxy. A release engine has to enable optimization and pass that check.
 
 ## Still untested
 
-Permission prompts, certificate warnings, two windows, restoring containers after
-a restart and signing in to Bitwarden remain untested.
+Permission prompts, certificate warnings, restoring containers after a restart and signing in to Bitwarden remain untested.
 
 - For [#28](https://github.com/subculture-collective/foxcult/issues/28),
   `LoadFrameScript` registers across a window, including future tabs.
   `SendAsyncMessage` targets a tab. Test that navigation and revocation
   prevent access to the wrong document before deciding on a signed bridge.
-- For [#29](https://github.com/subculture-collective/foxcult/issues/29),
-  the tab session reports a single selection. Try two `CreateChromeTabWindow`
-  instances and test independent focus and frame delivery. The stock Firefox
-  split view result only covers the desktop prototype.
