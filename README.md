@@ -31,8 +31,12 @@ Omafoxx ends the launched instance and removes the session, including anything
 saved under that temporary home. Use test data only. The temporary
 profile provides no security sandbox of its own.
 
-To enable the QML sidebar, [load the temporary extension](docs/title-bridge.md)
-after launch. Once the sidebar connects, Firefox’s tabs and navigation bar
+Omafoxx loads its bundled extension automatically on every launch, including
+when you reuse a test profile. The sidebar and Spaces appear as soon as the
+helper connects. If they don’t appear, see the [manual fallback](docs/title-bridge.md#startup-and-manual-fallback).
+Rebuild Omafoxx after changing the extension.
+
+Once the sidebar connects, Firefox’s tabs and navigation bar
 hide while you browse. Hover just below the QML address field or press
 **Ctrl+L** in Firefox to reveal them. Click the page to hide them again.
 Firefox also shows its own controls for prompts and while its address
@@ -56,7 +60,8 @@ launch. Only this option keeps a test profile in
 `$XDG_RUNTIME_DIR/omafoxx-test-profile`. Cookies, history and the container
 mapping survive closing the browser in the same desktop session. Use
 synthetic accounts only. The runtime directory can disappear at logout.
-Reload the temporary extension after each launch.
+The retained test profile keeps the startup debugging preferences. Use it only
+with Omafoxx.
 
 See [the account isolation check](docs/title-bridge.md#spaces-check) for the
 loopback fixture and missing-container behavior.

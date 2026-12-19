@@ -16,6 +16,8 @@
 #include <QWaylandCompositor>
 
 bool installClipboard(wl_display *display);
+QString prepareStartup(const QString &home, QFile &preferences);
+void loadExtension(QProcess &browser, const QString &path, const QString &home);
 
 // GTK and Gecko bind separate keyboards on the same seat. Qt 6.12 sends focus
 // and keys to only one binding. Mirror those events within that client only.
@@ -149,14 +151,23 @@ int main(int argc, char **argv)
                      [](int code, QProcess::ExitStatus status) {
                          QCoreApplication::exit(status == QProcess::NormalExit ? code : 1);
                      }, Qt::QueuedConnection);
-    browser.start(firefox, {"-no-remote", "-profile", profile,
-                            QUrl::fromLocalFile(session.filePath("input.html")).toString()});
+    QStringList args{"-no-remote", "-profile", profile};
+    const auto startup = prepareStartup(session.path(), preferences);
+    if (!startup.isEmpty())
+        args << "--start-debugger-server" << startup;
+    else
+        std::fputs("Could not prepare automatic extension loading. Use about:debugging instead.\n",
+                   stderr);
+    args << QUrl::fromLocalFile(session.filePath("input.html")).toString();
+    browser.start(firefox, args);
     if (!browser.waitForStarted()) {
         std::fprintf(stderr, "Could not start Firefox: %s\n", qPrintable(browser.errorString()));
         return 1;
     }
 
     bridge.setBrowserPid(browser.processId());
+    if (!startup.isEmpty())
+        loadExtension(browser, startup, session.path());
     const int result = app.exec();
     if (browser.state() != QProcess::NotRunning) {
         browser.terminate();

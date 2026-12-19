@@ -27,7 +27,12 @@ test "$XDG_CACHE_HOME" = "$HOME/cache"
 test "$GDK_BACKEND" = wayland
 test "$WAYLAND_DISPLAY" = "$HOME/wayland"
 test -S "$WAYLAND_DISPLAY"
-test "$4" = "file://$HOME/input.html"
+test "$4" = --start-debugger-server
+test "$5" = "$HOME/startup/rdp"
+test "$6" = "file://$HOME/input.html"
+test -s "$HOME/extension/manifest.json"
+test -s "$HOME/extension/title.js"
+test "$(grep -c 'devtools.debugger.prompt-connection' "$3/user.js")" = 1
 test -s "$HOME/input.html"
 "$CLIPBOARD_TEST"
 echo "$HOME" > "$XDG_RUNTIME_DIR/session"

@@ -4,24 +4,31 @@
 places `omafoxx-helper` beside `omafoxx`. Keep the two binaries together.
 Use synthetic pages because the desktop can display and record window titles.
 
-## Load and remove the temporary extension
+## Startup and manual fallback
 
-1. Leave only the hosted Firefox window open in its disposable profile.
-   Open `about:debugging#/runtime/this-firefox` in a new tab there.
-2. Choose **Load Temporary Add-on…** and select
-   [extension/manifest.json](../extension/manifest.json) from this checkout.
-   Firefox starts the helper. The outer window should show the active title
-   followed by **— Omafoxx**.
-3. Open `data:text/html,<title>Alpha</title>` and
+Each time you launch Omafoxx, it copies the bundled extension into the
+private session directory and asks Firefox to install it temporarily.
+Look for **Work** and **Personal** in the sidebar and the active tab title
+followed by **— Omafoxx** in the outer window. Firefox may still show its
+first-run screens.
+
+If the sidebar doesn’t appear, leave only the hosted Firefox window open
+in that profile. Open `about:debugging#/runtime/this-firefox` in a new tab.
+Choose **Reload** if **Omafoxx tab title** is listed. Otherwise choose
+**Load Temporary Add-on…** and select
+[extension/manifest.json](../extension/manifest.json) from this checkout.
+
+To check window selection and removal, follow these steps.
+
+1. Open `data:text/html,<title>Alpha</title>` and
    `data:text/html,<title>Beta</title>` in separate tabs. Switch between them.
    The outer title should follow the selection. Open a second Firefox window
    with a different title and check that the outer title stays put. The
    prototype displays only the first Firefox window. A second Omafoxx launch
    provides a separate profile for another isolation check.
-4. On the same debugging page, choose **Remove** for **Omafoxx tab title**.
+2. On the debugging page, choose **Remove** for **Omafoxx tab title**.
    The outer title returns to **Omafoxx**. Closing Omafoxx also discards
-   the default profile, extension registration, native manifest and socket. Repeat
-   the installation after each launch.
+   the default profile, extension registration, native manifest and socket.
 
 The extension pins the ID of the sole normal window at installation. If it
 cannot identify one unambiguously, it stays idle. Close extra windows and
@@ -30,6 +37,16 @@ only that window’s tabs. Closing that window stops updates.
 
 ## Permissions and launch binding for review
 
+- For startup, Omafoxx enables Firefox’s browser debugger and remote debugging
+  and disables the connection prompt in the Omafoxx profile only. These
+  settings persist in a retained test profile. Firefox’s debugger grants
+  broad access to the browser. Never use this profile with a public debugger
+  endpoint. Omafoxx supplies an absolute Unix socket path inside its private
+  session directory. It checks the peer UID and Firefox PID, unlinks the
+  socket path upon connection, then requests the temporary install and
+  disconnects. Firefox keeps the listener open internally until shutdown.
+  The pathname is gone and no TCP port is used. If startup times out after
+  15 seconds, Omafoxx removes the socket and its directory.
 - **tabs** lets an extension read sensitive tab metadata, including URLs and
   titles across windows. The extension sends titles, URLs and IDs from the pinned window. It
   requests no site permissions, runs no content scripts and excludes private
@@ -64,7 +81,9 @@ Firefox or a broker that launches the helper can break the parent PID check.
 
 ## Verification
 
-Run `ctest --test-dir build --output-on-failure`. Qt Test exercises the real
+Run `ctest --test-dir build --output-on-failure`. With Python 3 available,
+CTest runs a stand-in Firefox that checks the startup handshake, socket
+removal and error handling. Qt Test exercises the real
 helper with valid, malformed and oversized messages, wrong launch credentials,
 wrong process identities and an unrelated socket client. With Node.js 18+
 available at configure time, CTest also exercises window selection and stale
@@ -112,15 +131,14 @@ tries to start it again, keeping the original window ID. Only a fresh
 snapshot enables the controls. Check titles, URLs, selection and order,
 then repeat. One click on **New tab** should add exactly one tab.
 
-If the extension itself was removed, load it again manually. Restarting
-Firefox also requires loading the temporary extension again.
+If you removed the extension, restart Omafoxx or load it again manually.
 
 
 ## Spaces check
 
 1. Run `python tests/spaces.py` in a separate terminal. It serves two
    synthetic accounts on loopback and sets a one-day cookie on login.
-2. Start `OMAFOXX_KEEP_TEST_PROFILE=1 ./build/omafoxx` and load the extension.
+2. Start `OMAFOXX_KEEP_TEST_PROFILE=1 ./build/omafoxx`.
    In **Work**, visit `http://localhost:8811/login/work`. In **Personal**,
    visit `http://localhost:8811/login/personal`. Both redirect to
    `http://localhost:8811/who`. Switch back and forth. Follow **New tab**
@@ -128,7 +146,7 @@ Firefox also requires loading the temporary extension again.
 3. Open the same `/who` URL in a fresh **Unassigned** tab. It should report
    **unassigned**. Inspect Firefox history for both login paths and compare
    the extension list from both Spaces.
-4. Quit Firefox cleanly. Repeat the same launch and reload the extension.
+4. Quit Firefox cleanly. Repeat the same launch and wait for the sidebar.
    Visit `/who` in each Space without logging in again. The accounts should
    still differ.
 5. In this disposable profile only, remove the Work container in Firefox.
