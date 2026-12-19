@@ -165,4 +165,4 @@ Permission prompts, certificate warnings, restoring containers after a restart a
 - For [#28](https://github.com/subculture-collective/foxcult/issues/28),
   `LoadFrameScript` registers across a window, including future tabs.
   `SendAsyncMessage` targets a tab. Test that navigation and revocation
-  prevent access to the wrong document before deciding on a signed bridge.
+  prevent access to the wrong document before choosing it.

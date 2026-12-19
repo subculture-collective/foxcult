@@ -20,19 +20,13 @@ else
 fi
 test -d "$3"
 grep -Fq 'user_pref("widget.use-xdg-desktop-portal.file-picker", 0);' "$3/user.js"
-grep -Fq 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);' "$3/user.js"
-test -s "$3/chrome/userChrome.css"
 test "$XDG_CONFIG_HOME" = "$HOME/config"
 test "$XDG_CACHE_HOME" = "$HOME/cache"
 test "$GDK_BACKEND" = wayland
 test "$WAYLAND_DISPLAY" = "$HOME/wayland"
 test -S "$WAYLAND_DISPLAY"
-test "$4" = --start-debugger-server
-test "$5" = "$HOME/startup/rdp"
-test "$6" = "file://$HOME/input.html"
-test -s "$HOME/extension/manifest.json"
-test -s "$HOME/extension/title.js"
-test "$(grep -c 'devtools.debugger.prompt-connection' "$3/user.js")" = 1
+test "$#" = 4
+test "$4" = "file://$HOME/input.html"
 test -s "$HOME/input.html"
 "$CLIPBOARD_TEST"
 echo "$HOME" > "$XDG_RUNTIME_DIR/session"
@@ -58,11 +52,9 @@ test ! -e "$profile"
 
 export FOXCULT_KEEP_TEST_PROFILE=1
 run_host "$1" 42
-echo '/* keep this profile style */' > "$profile/chrome/userChrome.css"
 echo '// retained' >> "$profile/user.js"
 run_host "$1" 42
 grep -q retained "$profile/user.js"
-grep -q "keep this profile style" "$profile/chrome/userChrome.css"
 mv "$profile" "$sandbox/original"
 ln -s "$sandbox/original" "$profile"
 run_host "$1" 1
@@ -86,11 +78,7 @@ test "$4" = about:blank
 test "$(stat -c %a "$3")" = 700
 test "$(stat -c %u "$3")" = "$(id -u)"
 if grep -q 'devtools\.' "$3/user.js"; then exit 2; fi
-test ! -e "$HOME/startup"
-test ! -e "$HOME/extension"
-test -S "$HOME/title"
 test -S "$HOME/wayland"
-test -n "$FOXCULT_KEY"
 echo "$HOME" > "$XDG_RUNTIME_DIR/session"
 echo launch >> "$3/history-test"
 if test -n "${HOLD:-}"; then

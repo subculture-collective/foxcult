@@ -1,5 +1,3 @@
-#include "titlebridge.h"
-
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -13,14 +11,11 @@
 #include <QLockFile>
 #include <QProcess>
 #include <QQmlApplicationEngine>
-#include <QQmlContext>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QWaylandCompositor>
 
 bool installClipboard(wl_display *display);
-QString prepareStartup(const QString &home, QFile &preferences);
-void loadExtension(QProcess &browser, const QString &path, const QString &home);
 
 static bool privateDirectory(const QString &path)
 {
@@ -153,24 +148,8 @@ int main(int argc, char **argv)
     }
     preferences.close();
 
-    // Leave existing custom styles alone, including in retained test profiles.
-    const QString chrome = profile + "/chrome";
-    const QString style = chrome + "/userChrome.css";
-    if (!(persistent && reuse) && !QFileInfo(chrome).isSymLink() && !QFileInfo::exists(style)
-        && QDir().mkpath(chrome) && QFile::copy(":/src/userChrome.css", style)) {
-        QFile::setPermissions(style, QFile::ReadOwner | QFile::WriteOwner);
-        const QByteArray enableStyle =
-            "user_pref(\"toolkit.legacyUserProfileCustomizations.stylesheets\", true);\n";
-        if (!preferences.open(QIODevice::Append)
-            || preferences.write(enableStyle) != enableStyle.size() || !preferences.flush())
-            std::fputs("Could not enable Firefox toolbar auto-hide.\n", stderr);
-        preferences.close();
-    }
-
     const auto socket = session.filePath("wayland");
-    TitleBridge bridge;
     QQmlApplicationEngine engine;
-    engine.rootContext()->setContextProperty("titleBridge", &bridge);
     engine.setInitialProperties({{"socketName", socket.toUtf8()}});
     engine.load(QUrl("qrc:/src/Host.qml"));
     auto *host = qobject_cast<QWaylandCompositor *>(engine.rootObjects().value(0));
@@ -190,7 +169,7 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    // Even a persistent profile gets a fresh home, native manifest and sockets.
+    // Even a persistent profile gets a fresh home and socket.
     auto env = QProcessEnvironment::systemEnvironment();
     env.remove("WAYLAND_SOCKET");
     env.insert("WAYLAND_DISPLAY", socket);
@@ -201,11 +180,6 @@ int main(int argc, char **argv)
     env.insert("XDG_DATA_HOME", session.filePath("data"));
     env.insert("XDG_STATE_HOME", session.filePath("state"));
 
-    if (!bridge.prepare(env)) {
-        std::fputs("Could not prepare the Firefox title bridge.\n", stderr);
-        return 1;
-    }
-
     QProcess browser;
     browser.setProcessEnvironment(env);
     browser.setProcessChannelMode(QProcess::ForwardedChannels);
@@ -213,24 +187,15 @@ int main(int argc, char **argv)
                      [](int code, QProcess::ExitStatus status) {
                          QCoreApplication::exit(status == QProcess::NormalExit ? code : 1);
                      }, Qt::QueuedConnection);
-    QStringList args{"-no-remote", "-profile", profile};
-    const auto startup = persistent ? QString() : prepareStartup(session.path(), preferences);
-    if (!startup.isEmpty())
-        args << "--start-debugger-server" << startup;
-    else if (!persistent)
-        std::fputs("Could not prepare automatic extension loading. Use about:debugging instead.\n",
-                   stderr);
-    args << (persistent ? QStringLiteral("about:blank")
-                        : QUrl::fromLocalFile(session.filePath("input.html")).toString());
+    const QStringList args{"-no-remote", "-profile", profile,
+                           persistent ? QStringLiteral("about:blank")
+                                      : QUrl::fromLocalFile(session.filePath("input.html")).toString()};
     browser.start(firefox, args);
     if (!browser.waitForStarted()) {
         std::fprintf(stderr, "Could not start Firefox: %s\n", qPrintable(browser.errorString()));
         return 1;
     }
 
-    bridge.setBrowserPid(browser.processId());
-    if (!startup.isEmpty())
-        loadExtension(browser, startup, session.path());
     const int result = app.exec();
     if (browser.state() != QProcess::NotRunning) {
         browser.terminate();

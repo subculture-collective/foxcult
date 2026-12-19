@@ -1,5 +1,10 @@
 # Foxcult plan
 
+This is the plan and trial record for the first prototype, which hosted stock
+Firefox. The [current roadmap](https://github.com/subculture-collective/foxcult/issues/20)
+embeds Gecko instead. The bridge extension and helper described under **Control**
+have been [removed](https://github.com/subculture-collective/foxcult/issues/30).
+
 Foxcult should feel like an Omarchy application while running stock Firefox and
 its add-ons. The first three tests answer one question. Can someone
 browse in one Qt 6 window, control real Firefox tabs from QML, and still reach
