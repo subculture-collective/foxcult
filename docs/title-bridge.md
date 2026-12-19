@@ -109,7 +109,7 @@ changes. If the target disappears the extension refreshes the list.
 
 ### Collapse and restore
 
-1. Tile Omafoxx at 1200 and 720 pixels wide at 100% scale. At each width,
+1. Tile the window at 1200 and 720 pixels wide at 100% scale. At each width,
    scroll the [input page](../tests/input.html), type in **Type here** and
    select part of the text. Note **Scroll Y** and **Selection**.
 2. Click **Hide tabs** and **Show tabs** twice each. The viewport width
