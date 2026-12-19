@@ -90,12 +90,14 @@ function attach(windowId, spaces, reconnect) {
         if (owner !== windowId || !Number.isInteger(id)) return
         try {
             if (action === "create" && id === -1) {
-                if (value === "Unassigned") return await tabs.create({ windowId })
+                // Omitting the URL makes Firefox select its own address bar.
+                const url = "about:blank"
+                if (value === "Unassigned") return await tabs.create({ windowId, url })
                 if (!names.includes(value)) return
                 const cookieStoreId = spaces[value]
                 const identity = await browser.contextualIdentities.get(cookieStoreId)
                 if (stopped || !cookieStoreId || identity.cookieStoreId !== cookieStoreId) return
-                return await tabs.create({ windowId, cookieStoreId })
+                return await tabs.create({ windowId, url, cookieStoreId })
             }
             if (!["select", "close", "navigate", "back", "forward", "reload"].includes(action)) return
             const tab = await tabs.get(id)

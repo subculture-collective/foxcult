@@ -24,6 +24,13 @@ WaylandCompositor {
                 if (online) connectedOnce = true
                 else if (view.surface && !dialog.visible) view.takeFocus()
             }
+            // Use the same creation path from the page and the address field.
+            Shortcut {
+                sequence: "Ctrl+T"
+                enabled: create.enabled && create.visible && !dialog.visible
+                autoRepeat: false
+                onActivated: create.openTab()
+            }
 
             Rectangle {
                 id: sidebar
@@ -71,7 +78,8 @@ WaylandCompositor {
                     width: parent.width
                     text: "+ New tab"
                     focusPolicy: Qt.NoFocus
-                    onClicked: titleBridge.command("create", -1, sidebar.space)
+                    function openTab() { titleBridge.command("create", -1, sidebar.space) }
+                    onClicked: openTab()
                 }
                 ListView {
                     anchors { top: create.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
@@ -126,11 +134,20 @@ WaylandCompositor {
                 property var selected: titleBridge.tabs.find(tab => tab.active)
                 property int tabId: selected?.id ?? -1
                 property string loaded: selected?.url ?? ""
+                function focusNewTab() {
+                    if (loaded === "about:blank" && visible && enabled && !dialog.visible)
+                        address.forceActiveFocus()
+                }
                 onTabIdChanged: {
                     if (address.activeFocus) view.takeFocus()
                     address.reset()
+                    // Let both the tab ID and URL settle before moving focus.
+                    Qt.callLater(focusNewTab)
                 }
-                onLoadedChanged: if (!address.editing) address.reset()
+                onLoadedChanged: {
+                    if (!address.editing) address.reset()
+                    Qt.callLater(focusNewTab)
+                }
 
                 Repeater {
                     model: ["Back", "Forward", "Reload"]
@@ -152,9 +169,10 @@ WaylandCompositor {
                     height: navigation.height
                     property bool editing: false
                     property bool invalid: false
+                    placeholderText: "Enter an HTTP or HTTPS address"
                     function reset() {
                         editing = invalid = false
-                        text = navigation.loaded
+                        text = navigation.loaded === "about:blank" ? "" : navigation.loaded
                         cursorPosition = 0
                     }
                     onTextEdited: {
@@ -166,6 +184,13 @@ WaylandCompositor {
                         else reset()
                     }
                     Keys.onEscapePressed: view.takeFocus()
+                    Keys.onPressed: event => {
+                        if (event.modifiers !== Qt.ControlModifier) return
+                        if (event.key === Qt.Key_W) titleBridge.command("close", navigation.tabId)
+                        else if (event.key === Qt.Key_L) selectAll()
+                        else return
+                        event.accepted = true
+                    }
                     onAccepted: {
                         invalid = !titleBridge.command("navigate", navigation.tabId, text.trim())
                         if (!invalid) view.takeFocus()
