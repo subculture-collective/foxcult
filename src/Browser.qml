@@ -23,8 +23,16 @@ Window {
         return spaces.find(space => space.container === tab?.container) ?? spaces[2]
     }
     function focusPage() { page.forceActiveFocus() }
+    // A new tab has no address at first. A tab opened by a page may stay that way for a while,
+    // so only one the user asked for takes the focus straight away.
+    property bool opening: false
+    function openTab(container) {
+        opening = true
+        page.newTab(container)
+    }
     function focusNewTab() {
-        if (loaded === "about:blank") address.forceActiveFocus()
+        if (opening && loaded === "" || loaded === "about:blank") address.forceActiveFocus()
+        opening = false
     }
     onTabIdChanged: {
         if (address.activeFocus) focusPage()
@@ -40,7 +48,7 @@ Window {
     Shortcut {
         sequence: "Ctrl+T"
         autoRepeat: false
-        onActivated: page.newTab(host.space.container)
+        onActivated: host.openTab(host.space.container)
     }
     Shortcut {
         sequence: "Ctrl+W"
@@ -147,7 +155,7 @@ Window {
                         if (host.space.name === modelData.name) return
                         const tab = page.tabs.find(tab => host.spaceOf(tab).name === modelData.name)
                         if (tab) page.selectTab(tab.id)
-                        else page.newTab(modelData.container)
+                        else host.openTab(modelData.container)
                     }
                 }
             }
@@ -158,7 +166,7 @@ Window {
             width: parent.width
             text: "+ New tab"
             focusPolicy: Qt.NoFocus
-            onClicked: page.newTab(host.space.container)
+            onClicked: host.openTab(host.space.container)
         }
         ListView {
             anchors { top: create.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }

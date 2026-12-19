@@ -46,7 +46,49 @@ pref("extensions.langpacks.signatures.required", true);
 pref("dom.meta-viewport.enabled", false);
 pref("font.size.inflation.minTwips", 0);
 pref("dom.w3c_touch_events.enabled", 2);
+// The rest of this file undoes other phone choices. README.md lists what stays and why.
+// Security and privacy, as in Firefox desktop.
+pref("network.cookie.cookieBehavior", 5);
+pref("network.cookie.cookieBehavior.pbmode", 5);
+pref("privacy.userContext.enabled", true);
+pref("privacy.trackingprotection.fingerprinting.enabled", true);
+pref("privacy.trackingprotection.cryptomining.enabled", true);
+pref("privacy.trackingprotection.harmfuladdon.enabled", true);
+pref("security.OCSP.enabled", 1);
+pref("security.external_protocol_requires_permission", true);
+pref("network.protocol-handler.warn-external-default", true);
+pref("security.allow_parent_unrestricted_js_loads", false);
+pref("extensions.blocklist.enabled", true);
+pref("extensions.experiments.enabled", false);
+pref("browser.download.skipConfirmLaunchExecutable", false);
+pref("webgl.force-enabled", false);
+pref("dom.disable_window_flip", true);
+pref("dom.storage.enable_unsupported_legacy_implementation", false);
+pref("browser.dom.window.dump.enabled", false);
+// A desktop's memory, disk, network and screen.
+pref("browser.cache.disk.capacity", 256000);
+pref("browser.cache.disk.max_entry_size", 51200);
+pref("browser.cache.memory.capacity", -1);
+pref("image.cache.size", 20971520);
+pref("network.http.max-connections", 900);
+pref("network.http.max-persistent-connections-per-proxy", 32);
+pref("network.buffer.cache.size", 32768);
+pref("media.cache_size", 512000);
+pref("media.cache_resume_threshold", 30);
+pref("media.cache_readahead_limit", 60);
+pref("media.video-queue.default-size", 10);
+pref("javascript.options.gc_on_memory_pressure", true);
+pref("gfx.color_management.mode", 2);
+pref("webgl.msaa-samples", 4);
+pref("layout.reflow.synthMouseMove", true);
+pref("layout.spellcheckDefault", 1);
+pref("dom.w3c_touch_events.legacy_apis.enabled", false);
+pref("formhelper.autozoom", false);
 PREFS
+
+# EmbedLite tells sites that it is a phone. Send the same user agent as Firefox desktop.
+sed -i -e 's/ || defined(MOZ_EMBEDLITE)$//' -e '/^#elif defined(MOZ_EMBEDLITE)$/,+1d' \
+    netwerk/protocol/http/nsHttpHandler.cpp
 
 # Containers for tabs, and what WebExtensions need from the embedder.
 cd ..

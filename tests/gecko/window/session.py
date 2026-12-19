@@ -90,8 +90,9 @@ class Pointer:
 
 
 def keys(*arguments):
-    # Headless Sway has no keyboard until wtype adds one. Let Qt notice it before typing.
-    subprocess.run(["wtype", "-s", "300", *arguments], env=env, check=True)
+    # Let the window notice this keyboard's layout before typing, and handle the keys before the
+    # keyboard goes: Qt matches shortcuts against the current layout.
+    subprocess.run(["wtype", "-s", "300", *arguments, "-s", "300"], env=env, check=True)
 
 
 def pixels(name):
@@ -149,7 +150,7 @@ def session(*arguments, shots=None, preferences="", command=None, app_id=APP_ID,
         env.update(environment or {})
         compositor = subprocess.Popen(["sway", "-c", config], env=env,
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        browser = None
+        browser = keyboard = None
         if not command:
             env["LD_LIBRARY_PATH"] = str(PROBE / "engine")
             command = [PROBE / "window/gecko-window", PROBE / "engine", home / "profile"]
@@ -160,6 +161,9 @@ def session(*arguments, shots=None, preferences="", command=None, app_id=APP_ID,
                 time.sleep(0.1)
             env["WAYLAND_DISPLAY"] = next(runtime.glob("wayland-?")).name
             pointer = Pointer()
+            # Headless Sway has no keyboard of its own. Without this one the window is inactive
+            # between calls to keys().
+            keyboard = subprocess.Popen(["wtype", "-s", "3600000"], env=env)
             with log.open("w") as output:
                 browser = subprocess.Popen(
                     [*command, *arguments],
@@ -168,7 +172,7 @@ def session(*arguments, shots=None, preferences="", command=None, app_id=APP_ID,
         finally:
             if SHOTS and log.exists():
                 (SHOTS / "log.txt").write_text(log.read_text())
-            for process in (browser, compositor):
+            for process in (browser, keyboard, compositor):
                 if process and process.poll() is None:
                     process.kill()
                     process.wait()
