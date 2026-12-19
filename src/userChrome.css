@@ -1,0 +1,17 @@
+/* The extension marks only the window served by the native sidebar.
+   Keep Firefox's real toolbar and popup anchors at their usual coordinates. */
+@-moz-document url("chrome://browser/content/browser.xhtml") {
+    :root[titlepreface="Omafoxx — "]:not([customizing], [inFullscreen]) #navigator-toolbox {
+        position: absolute !important;
+        inset: 0 0 auto !important;
+        z-index: 5 !important;
+        background-color: var(--toolbox-background-color, Canvas) !important;
+    }
+
+    :root[titlepreface="Omafoxx — "]:not([customizing], [inFullscreen], :has(panel[panelopen]))
+    #navigator-toolbox:not(:hover, :focus-within, :has([open="true"])) {
+        /* Leave a narrow hover target at the top of the page. */
+        clip-path: inset(0 0 calc(100% - 4px) 0);
+        opacity: 0;
+    }
+}

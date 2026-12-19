@@ -89,6 +89,20 @@ int main(int argc, char **argv)
     }
     preferences.close();
 
+    // Leave existing custom styles alone, including in retained test profiles.
+    const QString chrome = profile + "/chrome";
+    const QString style = chrome + "/userChrome.css";
+    if (!QFileInfo(chrome).isSymLink() && !QFileInfo::exists(style)
+        && QDir().mkpath(chrome) && QFile::copy(":/src/userChrome.css", style)) {
+        QFile::setPermissions(style, QFile::ReadOwner | QFile::WriteOwner);
+        const QByteArray enableStyle =
+            "user_pref(\"toolkit.legacyUserProfileCustomizations.stylesheets\", true);\n";
+        if (!preferences.open(QIODevice::Append)
+            || preferences.write(enableStyle) != enableStyle.size() || !preferences.flush())
+            std::fputs("Could not enable Firefox toolbar auto-hide.\n", stderr);
+        preferences.close();
+    }
+
     const auto socket = session.filePath("wayland");
     TitleBridge bridge;
     QQmlApplicationEngine engine;

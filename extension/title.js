@@ -53,6 +53,7 @@ function attach(windowId, spaces, reconnect) {
     const closing = new Set()
     let revision = 0
     let stopped = false
+    let marked = false
 
     async function refresh() {
         const request = ++revision
@@ -73,8 +74,13 @@ function attach(windowId, spaces, reconnect) {
                 tab.active,
                 names.find(name => spaces[name] === tab.cookieStoreId) || "Unassigned"
             ])
-        if (rows.filter(row => row[3]).length === 1)
+        if (rows.filter(row => row[3]).length === 1) {
             port.postMessage(["tabs", windowId, rows, missing])
+            if (!marked) {
+                marked = true
+                await browser.windows.update(windowId, { titlePreface: "Omafoxx — " })
+            }
+        }
     }
 
     async function command(message) {
@@ -137,6 +143,7 @@ function attach(windowId, spaces, reconnect) {
     }
     function disconnected() {
         stop()
+        if (marked) browser.windows.update(windowId, { titlePreface: "" })
         reconnect()
     }
     port.onDisconnect.addListener(disconnected)

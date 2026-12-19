@@ -12,7 +12,7 @@ target_link_libraries(omafoxx-helper PRIVATE Qt6::Core)
 qt_add_executable(omafoxx src/main.cpp src/titlebridge.cpp)
 add_dependencies(omafoxx omafoxx-helper)
 target_link_libraries(omafoxx PRIVATE Qt6::Quick Qt6::WaylandCompositor PkgConfig::WaylandServer)
-qt_add_resources(omafoxx host PREFIX "/" FILES src/Host.qml tests/input.html)
+qt_add_resources(omafoxx host PREFIX "/" FILES src/Host.qml src/userChrome.css tests/input.html)
 
 target_sources(omafoxx PRIVATE src/clipboard.cpp)
 
