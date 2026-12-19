@@ -79,6 +79,8 @@ public:
                                      "/chrome/foxcult/foxcult.manifest"})
             m_runtime->embedLiteApp()->AddManifestLocation(
                 (engine + manifest).constData());
+        if (const QByteArray manifest = qgetenv("TEST_MANIFEST"); !manifest.isEmpty())
+            m_runtime->embedLiteApp()->AddManifestLocation(manifest.constData());
         m_runtime->start();
     }
 

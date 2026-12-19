@@ -38,10 +38,13 @@ diff --git a/embedding/embedlite/content/browser.js b/embedding/embedlite/conten
 index de035f5..d3a28d8 100644
 --- a/embedding/embedlite/content/browser.js
 +++ b/embedding/embedlite/content/browser.js
-@@ -6,6 +6,10 @@
+@@ -6,6 +6,13 @@
  
  (() => {
    const Ci = Components.interfaces;
++  // Firefox desktop starts this itself. Without it the tracker lists are never downloaded.
++  ChromeUtils.importESModule("resource://gre/modules/SafeBrowsing.sys.mjs")
++    .SafeBrowsing.init();
 +  // Let the host add modules without replacing this file.
 +  for (const { value } of Services.catMan.enumerateCategory("embedlite-window-module")) {
 +    ChromeUtils.importESModule(value);

@@ -6,6 +6,7 @@ const EVENT = "foxcult:extensions-event";
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   AddonManager: "resource://gre/modules/AddonManager.sys.mjs",
+  Blocklist: "resource://gre/modules/Blocklist.sys.mjs",
   ExtensionParent: "resource://gre/modules/ExtensionParent.sys.mjs",
 });
 
@@ -95,4 +96,8 @@ for (const [name, folder] of [["XREUserNativeManifests", "native-manifests"],
 // Firefox desktop and GeckoView send this from their own startup code.
 Cc["@mozilla.org/addons/integration;1"].getService(Ci.nsIObserver)
   .observe(null, "addons-startup", null);
-lazy.AddonManager.readyPromise.then(() => tell("ready"));
+lazy.AddonManager.readyPromise.then(() => {
+  // Gecko's daily download of Mozilla's lists includes blocked add-ons only after this.
+  lazy.Blocklist.loadBlocklistAsync();
+  tell("ready");
+});
