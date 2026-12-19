@@ -1,15 +1,15 @@
 # shellcheck shell=bash disable=SC2034,SC2154
 # Sourced from a prepared directory by check.sh and window/build.sh. Expects $here.
 export PROBE=$PWD
-export MOZCONFIG="$here/mozconfig" MOZBUILD_STATE_PATH="$PWD/state"
+export MOZCONFIG="$PWD/mozconfig" MOZBUILD_STATE_PATH="$PWD/state"
 qt_tools=$(qmake6 -query QT_HOST_LIBEXECS)
 export PATH="$qt_tools:$PATH"
 export WASI_SYSROOT=${WASI_SYSROOT:-/usr/share/wasi-sysroot}
 export CARGO_HOME="$PWD/cargo" CARGO_NET_OFFLINE=true
 export MACH_BUILD_PYTHON_NATIVE_PACKAGE_SOURCE=none MACH_TELEMETRY_NO_SUBMIT=1
 export GIT_CEILING_DIRECTORIES="$PWD/runtime"
-# Make reads this from the environment. Exporting it in mozconfig has no effect.
-export MOZ_RUST_LTO_OFF=1
+# A changed mozconfig path rebuilds everything, so keep a copy beside the build.
+cmp -s "$here/mozconfig" mozconfig || cp "$here/mozconfig" mozconfig
 mkdir -p state cargo
 
 flags=$(pkg-config --cflags nspr Qt6Quick)
