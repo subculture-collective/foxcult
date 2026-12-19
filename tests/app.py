@@ -3,6 +3,7 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -29,12 +30,29 @@ PAGES = {
     "/leave": "<title>leave</title><body style='background:#574177'>"
               "<script>onbeforeunload = event => event.preventDefault();"
               "onclick = () => document.title = 'clicked'</script>",
+    "/frame": "<script>onmessage = event => document.title = 'frame ' + event.data;"
+              "document.write(`<iframe src='http://localhost:${location.port}/framed'></iframe>`)"
+              "</script>",
+    "/framed": "<script>parent.postMessage(document.cookie || 'no login', '*')</script>",
+    "/agent": "<script>document.title = navigator.userAgent</script>",
+    "/program": "<title>program</title><body style='background:#574177'>"
+                "<a href=foxcult-test:link style='position:fixed;inset:0'>open</a><script>"
+                "onclick = () => { document.title = 'opening'; setTimeout(() => {"
+                "document.body.append(Object.assign(document.createElement('iframe'),"
+                "{src: 'foxcult-test:frame'})); document.title = 'opened'}, 1000)}</script>",
+    "/ask": "<title>ask</title><body style='background:#574177'><script>onclick = () => {"
+            "let place = 'waiting'; Notification.requestPermission();"
+            "navigator.geolocation.getCurrentPosition(() => place = 'granted', () => place = 'refused');"
+            "setTimeout(() => document.title = `${isSecureContext} ${Notification.permission} "
+            "${place}`, 3000)}</script>",
 }
+AGENTS = set()
 
 
 class Server(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlparse(self.path)
+        AGENTS.add(self.headers["User-Agent"])
         self.send_response(200 if url.path in PAGES else 404)
         self.send_header("Content-Type", "text/html")
         self.send_header("Cache-Control", "no-store")
@@ -119,6 +137,17 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
     firefox.mkdir(parents=True)
     (firefox / "prefs.js").write_text('user_pref("test", 1);\n')
     (firefox.parent / "profiles.ini").write_text("[Profile0]\nPath=test.default\n")
+    opened = data / "opened"
+    handler = data / "handler"
+    handler.write_text(f'#!/bin/sh\necho "$1" >> "{opened}"\n')
+    handler.chmod(0o755)
+    programs = data / "share/applications"
+    programs.mkdir(parents=True)
+    (programs / "foxcult-test.desktop").write_text(
+        f"[Desktop Entry]\nType=Application\nName=Test\nExec={handler} %u\n"
+        "MimeType=x-scheme-handler/foxcult-test;\n")
+    (programs / "mimeapps.list").write_text(
+        "[Default Applications]\nx-scheme-handler/foxcult-test=foxcult-test.desktop\n")
     untouched = tree(data / "home/.mozilla")
 
     def foxcult(*arguments, **options):
@@ -188,6 +217,37 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         title("who")
         print("PASS a page with unsaved input can keep its tab or let it go")
 
+        visit("/program")
+        title("program")
+        click(300, 300)
+        title("opened")
+        time.sleep(3)
+        assert not opened.exists(), opened.read_text()
+        subprocess.run(["gio", "open", "foxcult-test:control"], env=session.env, check=True)
+        wait("test handler", opened.exists)
+        assert opened.read_text() == "foxcult-test:control\n", opened.read_text()
+        print("PASS a page cannot start the program registered for its link")
+
+        keys("-M", "ctrl", "l", "-m", "ctrl")
+        keys(f"{site.replace('127.0.0.1', 'localhost')}/login?user=first", "-k", "Return")
+        title("login user=first")
+        visit("/frame")
+        title("frame no login")
+        visit("/ask")
+        title("ask")
+        click(300, 300)
+        title("true default waiting")
+        print("PASS other sites' frames see no login, and location and notifications stay off")
+
+        visit("/agent")
+        version = re.search(r"Firefox/(\d+)", next(iter(AGENTS)))[1]
+        agent = f"Mozilla/5.0 (X11; Linux x86_64; rv:{version}.0) Gecko/20100101 Firefox/{version}.0"
+        title(agent)
+        assert AGENTS == {agent}, AGENTS
+        print("PASS sites see desktop Firefox")
+
+        visit("/who")
+        title("who")
         second = subprocess.Popen([BUILD / "foxcult"], env=session.env, stderr=subprocess.PIPE)
         wait("second window", lambda: len(windows()) == 2)
         pixels("running")

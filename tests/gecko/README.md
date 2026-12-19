@@ -58,10 +58,9 @@ unit tests use stub headers and cover a different part of the problem.
 - Keep the Linux and WebAssembly sandboxes enabled. EmbedLite skips Firefox's
   desktop defaults, so copy the Linux content and socket levels from this
   release's `browser/app/profile/firefox.js`.
-- EmbedLite's defaults suit a phone, so `prepare.sh` changes a few more. Packed add-ons
-  must be signed. Pages are laid out at the window's width, without enlarged text, and
-  see touch support only with a touch screen. The other defaults need a review before
-  anyone browses with this engine.
+- EmbedLite's defaults suit a phone, so `prepare.sh` changes them as described
+  [below](#phone-defaults). It also makes the engine send Firefox desktop's user agent.
+  EmbedLite tells sites that it is a phone.
 - This test disables WebRTC, accessibility and the updater. There is no
   automatic security update path. For each ESR security release, check the
   new source digest, rebase and review the downstream patches, compare the
@@ -90,6 +89,32 @@ On Sputnik it verified the following on 2026-12-19.
 
 The window is a probe. It has no input method, clipboard, touch, cursor shape,
 menu or permission prompt support, and only a 1x output was tested.
+
+## Phone defaults
+
+On 2026-12-19 `embedding.js` was compared with Firefox desktop's `firefox.js`, `all.js` and
+`StaticPrefList.yaml` from the same release. `prepare.sh` sets the desktop value for
+cookies, containers, tracking protection, certificate checks, add-on signatures and blocking,
+downloaded programs, WebGL, caches, connections, media, colors and page layout. These
+differences stay.
+
+| Setting | Why it stays |
+| --- | --- |
+| `gecko.handlerService.disableDefaultProtocolHandlers`, `network.protocol-handler.expose.*` | Gecko asks the host before it opens another program. Foxcult does not answer, so nothing opens ([#97](https://github.com/subculture-collective/foxcult/issues/97)). |
+| `dom.max_script_run_time` 0, `dom.use_watchdog` false | The warning about a stuck page needs a prompt in the host (#97). |
+| `extensions.update.enabled` false | Nothing would show an update's new permissions ([#96](https://github.com/subculture-collective/foxcult/issues/96)). |
+| `extensions.systemAddon.update.enabled` false | Foxcult has no Mozilla system add-ons. |
+| Telemetry and search suggestions off | They send data that Foxcult has no use for. |
+| `browser.link.open_newwindow.restriction` 0 | Popup windows open as tabs, because Foxcult has one window. |
+| `gfx.webrender.enable-subpixel-aa` false | Qt draws the page as an image, so the screen's subpixel layout may not match. |
+| `ui.*` colors, `ui.dragThreshold*`, `apz.*` | Theme and touch tuning. They need a look on a real screen. |
+| `media.gmp.decoder.enabled` false, camera and WebRTC values | This build has no WebRTC, and DRM is out of scope. |
+| `pdfjs.*` editing off | EmbedLite has no controls for it. |
+
+The lists behind tracking protection, malware warnings and blocked add-ons are not
+downloaded yet ([#95](https://github.com/subculture-collective/foxcult/issues/95)), so those
+settings have little effect today. `tests/app.py` checks the user agent, separate cookies for
+embedded sites, location, notifications and links to other programs.
 
 ## Containers and extensions
 
