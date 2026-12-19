@@ -1,9 +1,13 @@
 # Omafoxx
 
-Omafoxx hosts a stock Firefox window inside a Qt 6 application on Wayland.
-The prototype opens a local page for
-testing input, dialogs and fullscreen video. See the [plan](PLAN.md) and
-[roadmap](https://github.com/subculture-collective/omafoxx/issues/1).
+Omafoxx is a Qt 6 and QML browser project for Wayland. The
+[current roadmap](https://github.com/subculture-collective/foxcult/issues/20)
+calls for embedding Gecko directly. The [first engine test](https://github.com/subculture-collective/foxcult/issues/85)
+tracks rendering and input without a Firefox desktop executable.
+
+The build below still hosts stock Firefox. It opens a local page for testing
+input, dialogs and fullscreen video. See the [prototype plan](PLAN.md) and
+[original roadmap](https://github.com/subculture-collective/foxcult/issues/1).
 
 ## Build and run
 
