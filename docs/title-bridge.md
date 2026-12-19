@@ -107,6 +107,23 @@ the whole hosted window after each change and discards superseded replies.
 Selection and close commands reference the tab ID even when its position
 changes. If the target disappears the extension refreshes the list.
 
+### Collapse and restore
+
+1. Tile Omafoxx at 1200 and 720 pixels wide at 100% scale. At each width,
+   scroll the [input page](../tests/input.html), type in **Type here** and
+   select part of the text. Note **Scroll Y** and **Selection**.
+2. Click **Hide tabs** and **Show tabs** twice each. The viewport width
+   should switch between 964 and 1200 pixels in the wide tile and between
+   540 and 720 in the narrow one. Check that the active Space, tab, text
+   and both readouts stay the same. Type a letter without clicking the
+   field again. It should replace just the selection.
+3. Switch to **Work**, hide the sidebar and press **Ctrl+T**. Type a draft
+   address. Show the sidebar and keep typing. Check that the new tab is
+   in Work and the draft continues where you left off.
+4. Add enough tabs to scroll the list. Scroll to the bottom, hide the
+   sidebar and show it again. Check that the same rows are visible and
+   **+ New tab** still opens a tab from its fixed position above the list.
+
 ## Navigation check
 
 Open a new tab with **+ New tab**, then another with **Ctrl+T**. Both should

@@ -31,6 +31,7 @@ section p { max-width: 42rem; color: #d5e0e8; }
   <div class="readouts" aria-live="polite">
     <span>Viewport <strong id="viewport">—</strong></span>
     <span>Scroll Y <strong id="scroll">—</strong> px</span>
+    <span>Selection <strong id="selection">—</strong></span>
   </div>
   <label for="typing">Type here</label>
   <input id="typing" type="text" placeholder="Typing appears here…" autocomplete="off">
@@ -48,6 +49,15 @@ section p { max-width: 42rem; color: #d5e0e8; }
 <script>
 const viewport = document.querySelector('#viewport');
 const scroll = document.querySelector('#scroll');
+const typing = document.querySelector('#typing');
+const selection = document.querySelector('#selection');
+function showSelection() {
+  selection.textContent = typing.matches(':focus')
+    ? `${typing.selectionStart}–${typing.selectionEnd}` : 'unfocused';
+}
+for (const event of ['focus', 'blur', 'selectionchange'])
+  typing.addEventListener(event, showSelection);
+showSelection();
 const result = document.querySelector('#result');
 document.querySelector('#choose').onclick = () => document.querySelector('#file').click();
 document.querySelector('#permission').onclick = () => {

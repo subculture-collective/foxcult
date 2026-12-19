@@ -27,16 +27,16 @@ WaylandCompositor {
             // Use the same creation path from the page and the address field.
             Shortcut {
                 sequence: "Ctrl+T"
-                enabled: create.enabled && create.visible && !dialog.visible
+                enabled: create.enabled && navigation.visible && !dialog.visible
                 autoRepeat: false
                 onActivated: create.openTab()
             }
 
             Rectangle {
                 id: sidebar
-                visible: !host.fullscreenRequested && host.connectedOnce
+                anchors { top: navigation.bottom; right: parent.right; bottom: parent.bottom }
+                visible: navigation.visible && !toggle.checked
                 width: visible ? Math.min(236, host.width * 0.25) : 0
-                height: host.height
                 enabled: host.online
                 color: "#171c26"
                 Text {
@@ -127,8 +127,8 @@ WaylandCompositor {
 
             Row {
                 id: navigation
-                anchors { left: sidebar.right; right: parent.right }
-                visible: sidebar.visible
+                width: parent.width
+                visible: !host.fullscreenRequested && host.connectedOnce
                 enabled: host.online
                 height: visible ? 40 : 0
                 property var selected: titleBridge.tabs.find(tab => tab.active)
@@ -165,7 +165,7 @@ WaylandCompositor {
                 }
                 TextField {
                     id: address
-                    width: Math.max(0, navigation.width - 240)
+                    width: Math.max(0, navigation.width - 240 - toggle.width)
                     height: navigation.height
                     property bool editing: false
                     property bool invalid: false
@@ -203,11 +203,19 @@ WaylandCompositor {
                         color: address.invalid ? "#f88787" : "#b6a4fa"
                     }
                 }
+                Button {
+                    id: toggle
+                    height: navigation.height
+                    focusPolicy: Qt.NoFocus
+                    checkable: true
+                    text: host.online ? (checked ? "Show tabs" : "Hide tabs") + " · " + sidebar.space
+                                      : "Sidebar offline"
+                }
             }
 
             Item {
                 id: viewport
-                anchors { left: sidebar.right; right: parent.right; top: navigation.bottom; bottom: parent.bottom }
+                anchors { left: parent.left; right: sidebar.left; top: navigation.bottom; bottom: parent.bottom }
                 clip: true
                 onWidthChanged: Qt.callLater(host.fit)
                 onHeightChanged: Qt.callLater(host.fit)
