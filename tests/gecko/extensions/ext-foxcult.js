@@ -2,7 +2,10 @@
 // Teach Gecko's WebExtension code which of EmbedLite's windows and browsers are tabs.
 // Gecko's own adapters live in browser/ and mobile/ and expect those interfaces.
 
-var { actions, tell: tellHost } = ChromeUtils.importESModule("chrome://foxcult/content/Extensions.sys.mjs");
+var { actions, closePopup, tell: tellHost } =
+  ChromeUtils.importESModule("chrome://foxcult/content/Extensions.sys.mjs");
+// Gecko's own scripts define this too, but may load later.
+var { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
 var { ExtensionError, DefaultWeakMap } = ExtensionUtils;
 
 const PROGRESS = Ci.nsIWebProgress.NOTIFY_STATE_NETWORK | Ci.nsIWebProgress.NOTIFY_LOCATION;
@@ -168,6 +171,7 @@ class TabTracker extends TabTrackerBase {
 
 const windowTracker = new WindowTracker();
 const tabTracker = new TabTracker();
+tabTracker.on("tab-activated", () => closePopup());
 
 class Tab extends TabBase {
   get browser() { return this.nativeTab.browser; }
@@ -258,7 +262,21 @@ class WindowManager extends WindowManagerBase {
   }
 }
 
-Object.assign(global, { tabTracker, windowTracker });
+// The only way an extension gets a tab, also when it asks for a window.
+async function createTab(context, { active, cookieStoreId, url }) {
+  const target = url === null ? "about:blank" : context.uri.resolve(url);
+  if (!context.checkLoadURL(target, { dontReportErrors: true })) {
+    throw new ExtensionError(`Illegal URL: ${target}`);
+  }
+  const container = cookieStoreId
+    ? getUserContextIdForCookieStoreId(context.extension, cookieStoreId, false) : 0;
+  const nativeTab = await tabTracker.open({ active: active !== false, container });
+  nativeTab.browser.fixupAndLoadURIString(target, { triggeringPrincipal: context.principal });
+  tabTracker.addTabReadyBlocker(nativeTab);
+  return nativeTab;
+}
+
+Object.assign(global, { createTab, tabTracker, windowTracker });
 
 extensions.on("startup", (type, extension) => {
   ExtensionCommon.defineLazyGetter(extension, "tabManager", () => new TabManager(extension));

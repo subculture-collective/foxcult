@@ -24,6 +24,9 @@ class GeckoView : public QQuickItem,
     Q_PROPERTY(QVariantList tabs MEMBER m_tabs NOTIFY tabsChanged)
     // Installed add-ons and the questions about them, from extensions/Extensions.sys.mjs.
     Q_PROPERTY(QVariantMap addOns MEMBER m_addOns NOTIFY addOnsChanged)
+    // Each add-on's toolbar button by the add-on's ID, and the one whose popup is open.
+    Q_PROPERTY(QVariantMap buttons MEMBER m_buttons NOTIFY buttonsChanged)
+    Q_PROPERTY(QString popup MEMBER m_popup NOTIFY popupChanged)
     Q_PROPERTY(QVariantMap leavePrompt MEMBER m_leavePrompt NOTIFY leavePromptChanged)
 
 public:
@@ -49,6 +52,8 @@ Q_SIGNALS:
     void tabsChanged();
     void leavePromptChanged();
     void addOnsChanged();
+    void buttonsChanged();
+    void popupChanged();
 
 protected:
     QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override;
@@ -93,6 +98,8 @@ private:
     QVariantList m_tabs;
     QVariantMap m_leavePrompt;
     QVariantMap m_addOns;
+    QVariantMap m_buttons;
+    QString m_popup;
     quint64 m_selected = 0;
     quint64 m_persistent = 0;
     int m_container = 0;

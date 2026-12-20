@@ -3,6 +3,29 @@
 const { BrowserActionBase } = ChromeUtils.importESModule(
   "resource://gre/modules/ExtensionActions.sys.mjs");
 
+const { IconDetails } = ExtensionParent;
+
+// Draw an icon here, so that the host never handles an image file from an extension.
+const drawnIcons = new DefaultWeakMap(async icons => {
+  const { document } = windowTracker.topWindow;
+  const create = name => document.createElementNS("http://www.w3.org/1999/xhtml", name);
+  const image = create("img");
+  for (const { icon } of [IconDetails.getPreferredIcon(icons, null, 32),
+                          { icon: IconDetails.DEFAULT_ICON }]) {
+    image.src = icon.light ?? icon;
+    try {
+      await image.decode();
+      break;
+    } catch {} // Not an image. Draw the general one.
+  }
+  const canvas = create("canvas");
+  canvas.width = canvas.height = 32;
+  canvas.getContext("2d").drawImage(image, 0, 0, 32, 32);
+  return canvas.toDataURL();
+});
+const hex = ([red, green, blue, alpha]) =>
+  "#" + [alpha, red, green, blue].map(part => part.toString(16).padStart(2, "0")).join("");
+
 // Values an extension set for one tab or window. They are cleared when the tab navigates.
 class TabContext extends EventEmitter {
   #data = new WeakMap();
@@ -42,10 +65,20 @@ class BrowserAction extends BrowserActionBase {
   get activeTab() {
     return tabTracker.activeTab;
   }
-  updateOnChange() {
-    const tab = this.activeTab;
-    const { title, badgeText, enabled } = tab ? this.getContextData(tab) : this.globals;
-    tellHost("action", { id: this.extension.id, title, badge: badgeText, enabled });
+  async updateOnChange() {
+    const current = () => this.getContextData(this.activeTab);
+    const { icon } = current();
+    const drawn = await drawnIcons.get(icon ?? this.defaults.icon);
+    const values = current();
+    // A newer change tells the host itself.
+    if (values.icon !== icon || !actions.has(this.extension.id)) {
+      return;
+    }
+    tellHost("action", {
+      id: this.extension.id, title: values.title, enabled: values.enabled, icon: drawn,
+      badge: values.badgeText, badgeColor: hex(values.badgeBackgroundColor),
+      badgeTextColor: hex(this.getTextColor(values)),
+    });
   }
   getTab(id) {
     return tabTracker.getTab(id);
@@ -71,6 +104,8 @@ this.browserAction = class extends ExtensionAPIPersistent {
   onShutdown() {
     this.action.onShutdown();
     actions.delete(this.extension.id);
+    closePopup(this.extension.id);
+    tellHost("action", { id: this.extension.id }); // The next version may have no button.
   }
   PERSISTENT_EVENTS = {
     onClicked({ fire }) {

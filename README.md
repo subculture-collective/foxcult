@@ -56,7 +56,10 @@ Add-ons update themselves daily. Some, such as uBlock Origin, wait until Foxcult
 update that wants more permissions is not installed until you choose **Review update** in the same
 window, where you can also turn off or remove an add-on.
 
-Foxcult does not show an add-on's toolbar button yet, so you cannot open Bitwarden, for example.
+Each add-on has its button beside the address, if it comes with one. Click it to open the
+add-on's popup. Escape, a click outside and a change of tab close the popup. An add-on that asks
+for a new window gets a tab. Add-on shortcuts and menu entries do not work yet, so fill a password
+from Bitwarden's popup and not with its Ctrl+Shift+L.
 
 ## Profile
 
@@ -69,7 +72,7 @@ the profile is in use. Each launch starts with one blank tab.
 
 ## Missing
 
-Permission prompts, certificate warnings, downloads, menus, page fullscreen, add-on buttons and
+Permission prompts, certificate warnings, downloads, menus, page fullscreen and
 restoring tabs are not built or not tested yet. The roadmap has an issue for most of these.
 
 ## Test

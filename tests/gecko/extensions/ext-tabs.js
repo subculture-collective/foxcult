@@ -99,14 +99,8 @@ this.tabs = class extends ExtensionAPIPersistent {
         async query(query) {
           return Array.from(tabManager.query(query, context), tab => tab.convert());
         },
-        async create({ active, cookieStoreId, url }) {
-          const target = url === null ? "about:blank" : resolve(url);
-          const container = cookieStoreId
-            ? getUserContextIdForCookieStoreId(context.extension, cookieStoreId, false) : 0;
-          const nativeTab = await tabTracker.open({ active: active !== false, container });
-          load(nativeTab, target);
-          tabTracker.addTabReadyBlocker(nativeTab);
-          return tabManager.convert(nativeTab);
+        async create(details) {
+          return tabManager.convert(await createTab(context, details));
         },
         async update(id, { active, url }) {
           const tab = wrapped(id);

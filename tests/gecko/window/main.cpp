@@ -75,8 +75,7 @@ public:
         m_runtime->embedLiteApp()->SetProfilePath(profile.constData());
         for (const char *manifest : {"/components/EmbedLiteJSComponents.manifest",
                                      "/chrome/EmbedLiteJSScripts.manifest",
-                                     "/chrome/EmbedLiteOverrides.manifest",
-                                     "/chrome/foxcult/foxcult.manifest"})
+                                     "/chrome/EmbedLiteOverrides.manifest"})
             m_runtime->embedLiteApp()->AddManifestLocation(
                 (engine + manifest).constData());
         if (const QByteArray manifest = qgetenv("TEST_MANIFEST"); !manifest.isEmpty())
