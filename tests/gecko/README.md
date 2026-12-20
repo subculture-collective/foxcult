@@ -165,8 +165,9 @@ On Sputnik it verified the following on 2026-12-19.
 - The signed uBlock Origin 1.77.4 package installs unchanged. It blocks three ad
   hosts that load without it and lets an ordinary host through.
 
-Bitwarden 2026.11.2 also installed, and its popup opened on the welcome screen. That
-was a manual look: nobody signed in, and filling a password is untested.
+On 2026-12-19 Bitwarden 2026.11.2 was also tried by hand in Foxcult, with a temporary Vaultwarden
+server and a made-up account. Its popup signed in, saved a login and filled it into a page, also after
+a relaunch. uBlock Origin was turned off for one site from its popup.
 
 `containers-and-extensions.patch` changes EmbedLite in these ways.
 
@@ -180,9 +181,9 @@ was a manual look: nobody signed in, and filling a password is untested.
 
 `extensions/` is the adapter that Firefox desktop and Android each write for
 themselves. It tells Gecko which browsers are tabs and passes toolbar state to
-Qt as JSON. It covers `tabs` and `browserAction`. Extension menus, keyboard
-commands, the sidebar, the `windows` API and container management are missing. So are the
-permissions that Firefox desktop defines itself, such as `bookmarks` and `history`.
+Qt as JSON. It covers `tabs`, `browserAction` and `windows`, which reports one window and opens
+tabs in it. Extension menus, keyboard commands, the sidebar and container management are missing. So
+are the permissions that Firefox desktop defines itself, such as `bookmarks` and `history`.
 
 `Extensions.sys.mjs` also sends the host the installed add-ons and every question about them,
 and takes the answers. Foxcult shows these, and `tests/app.py` checks them. The test window
@@ -192,6 +193,12 @@ ignores them: anything it is told to install is installed without a question.
   `extensions.webextOptionalPermissionPrompts` is set. `prepare.sh` sets it.
 - Mozilla's update server offers nothing to EmbedLite's application ID, so the update addresses
   contain Firefox's.
+- After a restart Gecko starts background pages only once it hears `extensions-late-startup` and
+  `browser-delayed-startup-finished`. EmbedLite sends neither, so the adapter does.
+- Extensions run in their own process, which reads only the engine's `chrome.manifest`. `build.sh`
+  lists the adapter there. Registered from the host, it reaches only the main process, and
+  `tabs.sendMessage` fails.
+- Gecko draws each button's icon to a PNG, so Qt never reads an image file from an add-on.
 - Foxcult does not offer the optional technical data that Firefox lets an add-on collect unless
   you opt out. It stays off.
 
@@ -246,7 +253,7 @@ beside it, and the directory took up 9 GB. Changing one C++ file took about a mi
 
 ## Still untested
 
-Permission prompts, certificate warnings, restoring containers after a restart and signing in to Bitwarden remain untested.
+Permission prompts, certificate warnings and restoring containers after a restart remain untested.
 
 - For [#28](https://github.com/subculture-collective/foxcult/issues/28),
   `LoadFrameScript` registers across a window, including future tabs.

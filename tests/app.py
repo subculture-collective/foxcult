@@ -64,15 +64,29 @@ def addon(version):
         "manifest.json": json.dumps({
             "manifest_version": 2, "name": "Test <b>add-on</b>", "version": str(version),
             "browser_specific_settings": {"gecko": {"id": "test@foxcult"}},
+            "browser_action": {"default_icon": "icon.svg", "default_popup": "popup.html"},
             "permissions": ["nativeMessaging", *(["downloads"] if version > 2 else [])],
             "optional_permissions": ["webNavigation"],
             "background": {"scripts": ["background.js"]},
             "content_scripts": [{"matches": ["http://127.0.0.1/plain"], "js": ["content.js"]}]}),
-        "background.js": "browser.runtime.onMessage.addListener(() => "
+        "icon.svg": "<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32'>"
+                    "<rect width='32' height='32' fill='#2a6fdb'/></svg>",
+        # Bitwarden finds the page and talks to it in this way.
+        "popup.html": "<!doctype html><body style='margin:0;width:300px;height:200px;"
+                      "background:#2a6fdb'><input autofocus><script src=popup.js></script>",
+        "popup.js": "addEventListener('keydown', async event => { if (event.key === 'Enter') {"
+                    "const {tabs} = await browser.windows.getCurrent({populate: true});"
+                    "browser.tabs.sendMessage(tabs.find(tab => tab.active).id,"
+                    "document.querySelector('input').value)}})",
+        "background.js": "browser.browserAction.setBadgeText({text: '7'});"
+                         "browser.browserAction.setBadgeBackgroundColor({color: '#21564c'});"
+                         "browser.runtime.onMessage.addListener(() => "
                          "browser.tabs.create({url: 'ask.html'}));"
                          + ("browser.runtime.onUpdateAvailable.addListener(() => {})"
                             if version > 2 else ""),
         "content.js": f"document.title = 'add-on {version}';"
+                      "browser.runtime.onMessage.addListener(text => {"
+                      "document.title = `typed ${text}`});"
                       "addEventListener('click', () => browser.runtime.sendMessage('ask'))",
         "ask.html": "<title>more</title><body style='background:#574177'><script src=ask.js></script>",
         "ask.js": "onclick = async () => { document.title = 'asked'; document.title = 'granted ' +"
@@ -147,6 +161,26 @@ def plain(expected):
     visit("/plain")
     time.sleep(1.5)
     title(expected)
+
+
+POPUP = (0x2A, 0x6F, 0xDB)  # Also the colour of the test add-on's icon.
+
+
+def button(when):
+    """The test add-on's button, with its icon and the badge that its background page sets."""
+    def shown():
+        at = pixels("button")
+        return near(at(612, 16), POPUP) and near(at(622, 34), (0x21, 0x56, 0x4C))
+    wait(f"button {when}", shown, 10)
+
+
+def popup_shown():
+    return near(pixels("popup")(400, 200), POPUP)
+
+
+def open_popup():
+    click(616, 20)
+    wait("popup", popup_shown, 10)
 
 
 def manage():
@@ -380,6 +414,28 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         plain("add-on 1")
         print("PASS an add-on shows what it can do, and is added only after a click on Add")
 
+        button("after installing")
+        open_popup()
+        keys("word", "-k", "Return")
+        title("typed word")
+        assert popup_shown(), "popup closed by typing"
+        click(616, 20)
+        wait("closed popup", lambda: not popup_shown(), 5)
+        print("PASS an add-on's button shows its icon and badge, and opens a popup that takes typing "
+              "and reaches the page")
+        for close in (lambda: keys("-k", "Escape"),
+                      lambda: click(100, 300),  # The page
+                      lambda: click(700, 400),  # The sidebar
+                      lambda: keys("-M", "ctrl", "l", "-m", "ctrl"),
+                      lambda: keys("-M", "ctrl", "t", "-m", "ctrl")):
+            open_popup()
+            close()
+            wait("closed popup", lambda: not popup_shown(), 5)
+        title("")
+        keys("-M", "ctrl", "w", "-m", "ctrl")
+        plain("add-on 1")
+        print("PASS Escape, a click outside and a change of tab or focus close the popup")
+
         for choice, answer in ((584, "false"), (498, "true")):
             click(300, 300)
             title("more")
@@ -422,6 +478,11 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         time.sleep(2)
         plain("add-on 4")
         print("PASS an update that an add-on puts off is installed at the next launch")
+        close_window(browser)
+    with foxcult() as browser:
+        title("", 60)
+        button("after a relaunch")
+        print("PASS an add-on's background page starts at launch, before any page loads")
 
         for expected in ("plain", "add-on 4"):
             manage()

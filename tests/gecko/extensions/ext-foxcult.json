@@ -11,5 +11,11 @@
     "schema": "chrome://foxcult/content/tabs.json",
     "scopes": ["addon_parent"],
     "paths": [["tabs"]]
+  },
+  "windows": {
+    "url": "chrome://foxcult/content/ext-windows.js",
+    "schema": "chrome://foxcult/content/windows.json",
+    "scopes": ["addon_parent"],
+    "paths": [["windows"]]
   }
 }

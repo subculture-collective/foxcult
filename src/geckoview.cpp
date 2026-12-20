@@ -33,8 +33,7 @@ void GeckoView::start(const QByteArray &engine, const QByteArray &profile)
     app->SetProfilePath(profile.constData());
     for (const char *manifest : {"/components/EmbedLiteJSComponents.manifest",
                                  "/chrome/EmbedLiteJSScripts.manifest",
-                                 "/chrome/EmbedLiteOverrides.manifest",
-                                 "/chrome/foxcult/foxcult.manifest"})
+                                 "/chrome/EmbedLiteOverrides.manifest"})
         app->AddManifestLocation((engine + manifest).constData());
     m_runtime->start();
 }
@@ -149,6 +148,12 @@ void GeckoView::addOnEvent(const QVariantMap &event)
     if (type == "addons") {
         m_addOns = event;
         Q_EMIT addOnsChanged();
+    } else if (type == "action") {
+        m_buttons[event["id"].toString()] = event;
+        Q_EMIT buttonsChanged();
+    } else if (type == "popup") {
+        m_popup = event["id"].toString();
+        Q_EMIT popupChanged();
     } else if (type == "open") {
         tabs->NewTab(event.value("url", "about:blank").toString().toUtf8().constData(),
                      ++m_persistent, false, !event["active"].toBool(), event["container"].toInt());

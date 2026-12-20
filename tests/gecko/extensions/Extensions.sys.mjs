@@ -54,8 +54,7 @@ const commands = {
     }
   },
   async closePopup() {
-    popup?.remove();
-    popup = null;
+    closePopup();
   },
 };
 
@@ -193,34 +192,75 @@ for (const [topic, observe] of Object.entries(observers)) {
 
 let popup = null;
 
+// With an ID, close the popup only if it belongs to that extension.
+export function closePopup(id = popup?.id) {
+  if (!popup || popup.id !== id) {
+    return;
+  }
+  const { browser, shield, listening } = popup;
+  popup = null;
+  listening.abort();
+  const { document } = browser.documentGlobal;
+  browser.remove();
+  shield.remove();
+  document.querySelector("browser[embedlite-tab][primary=true]")?.focus();
+  tell("popup", { id: "" });
+}
+
 // The popup is a second browser above the page, in the extension's own process.
 async function openPopup(extension, url) {
-  commands.closePopup();
+  closePopup();
   const window = Services.wm.getMostRecentWindow("embedlite:browser");
-  const browser = popup = window.document.createXULElement("browser");
+  const browser = window.document.createXULElement("browser");
   for (const [name, value] of Object.entries({
     type: "content", disableglobalhistory: "true", messagemanagergroup: "webext-browsers",
     "webextension-view-type": "popup", remote: "true", remoteType: extension.remoteType,
     maychangeremoteness: "true",
     initialBrowsingContextGroupId: extension.policy.browsingContextGroupId,
-    style: "width: 400px; height: 440px; justify-self: end; align-self: start",
+    // Invisible until the page inside says how large it is.
+    style: "opacity: 0; box-sizing: border-box; max-width: 100%; max-height: 100%; " +
+           "justify-self: end; align-self: start; background: white; border: 1px solid #56637a",
   })) {
     browser.setAttribute(name, value);
   }
-  browser.addEventListener("pagetitlechanged", () =>
+  // A click beside the popup only closes it. The page must not get that click.
+  const shield = window.document.createXULElement("box");
+  const listening = new window.AbortController();
+  popup = { id: extension.id, browser, shield, listening };
+  const listen = (target, type, listener) =>
+    target.addEventListener(type, listener, { signal: listening.signal, capture: true });
+  listen(browser, "pagetitlechanged", () =>
     tell("popup", { id: extension.id, title: browser.contentTitle }));
-  browser.addEventListener("DOMWindowClose", () => commands.closePopup());
+  listen(browser, "DOMWindowClose", () => closePopup());
+  listen(shield, "mousedown", () => closePopup());
+  listen(window, "keydown", event => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closePopup();
+    }
+  });
   const created = new Promise(resolve =>
     browser.addEventListener("XULFrameLoaderCreated", resolve, { once: true }));
-  window.document.getElementById("browser-stack").append(browser);
+  window.document.getElementById("browser-stack").append(shield, browser);
+  tell("popup", { id: extension.id });
   await created;
+  if (popup?.browser !== browser) {
+    return;
+  }
   lazy.ExtensionParent.apiManager.emit("extension-browser-inserted", browser);
-  browser.messageManager.loadFrameScript(
-    "chrome://extensions/content/ext-browser-content.js", false, true);
-  browser.messageManager.sendAsyncMessage("Extension:InitBrowser", {
-    allowScriptsToClose: true, fixedWidth: true, maxWidth: 400, maxHeight: 440, stylesheets: [],
+  const messages = browser.messageManager;
+  messages.addMessageListener("Extension:BrowserResized", ({ data: { width, height } }) => {
+    // Two pixels for the border.
+    Object.assign(browser.style, { width: `${width + 2}px`, height: `${height + 2}px`, opacity: 1 });
+  });
+  messages.loadFrameScript("chrome://extensions/content/ext-browser-content.js", false, true);
+  messages.sendAsyncMessage("Extension:InitBrowser", {
+    allowScriptsToClose: true, stylesheets: [],
+    maxWidth: Math.min(800, window.innerWidth - 2), maxHeight: Math.min(600, window.innerHeight - 2),
   });
   browser.fixupAndLoadURIString(url, { triggeringPrincipal: extension.principal });
+  browser.focus();
 }
 
 Services.obs.addObserver((subject, topic, data) => {
@@ -254,6 +294,11 @@ Services.tm.dispatchToMainThread(() => {
     publish();
     // Gecko's daily download of Mozilla's lists includes blocked add-ons only after this.
     lazy.Blocklist.loadBlocklistAsync();
+    // After a restart, background pages wait for these two. ExtensionParent has to be listening.
+    lazy.ExtensionParent;
+    Services.obs.notifyObservers(Services.wm.getMostRecentWindow("embedlite:browser"),
+                                 "browser-delayed-startup-finished");
+    Services.obs.notifyObservers(null, "extensions-late-startup");
     tell("ready");
   });
 });

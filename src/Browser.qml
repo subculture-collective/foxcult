@@ -94,7 +94,7 @@ Window {
         }
         TextField {
             id: address
-            width: Math.max(0, navigation.width - 240 - toggle.width)
+            width: Math.max(0, navigation.width - 240 - buttons.width - toggle.width)
             height: navigation.height
             property bool editing: false
             property bool invalid: false
@@ -123,6 +123,61 @@ Window {
                 visible: address.editing
                 text: address.invalid ? "Use http:// or https://" : "Editing"
                 color: address.invalid ? "#f88787" : "#b6a4fa"
+            }
+        }
+        Row {
+            id: buttons
+            height: navigation.height
+            Repeater {
+                model: (page.addOns.addons ?? []).filter(addOn => addOn.active)
+                Button {
+                    id: addOnButton
+                    required property var modelData
+                    readonly property var look: page.buttons[modelData.id]
+                    visible: !!look?.icon
+                    enabled: look?.enabled ?? false
+                    highlighted: page.popup === modelData.id
+                    width: navigation.height
+                    height: navigation.height
+                    focusPolicy: Qt.NoFocus
+                    Accessible.name: look?.title ?? ""
+                    ToolTip.text: Accessible.name
+                    ToolTip.visible: hovered && !page.popup
+                    ToolTip.delay: 800
+                    onClicked: {
+                        host.focusPage()
+                        page.commandAddOns({ command: "action", id: modelData.id })
+                    }
+                    contentItem: Item {
+                        Image {
+                            anchors.centerIn: parent
+                            width: 16
+                            height: 16
+                            mipmap: true
+                            source: addOnButton.look?.icon ?? ""
+                            opacity: addOnButton.enabled ? 1 : 0.4
+                        }
+                    }
+                    Rectangle {
+                        visible: badge.text !== ""
+                        anchors { right: parent.right; bottom: parent.bottom; margins: 3 }
+                        width: Math.min(parent.width - 6, Math.max(height, badge.implicitWidth + 6))
+                        height: 14
+                        radius: 3
+                        color: addOnButton.look?.badgeColor ?? "transparent"
+                        Text {
+                            id: badge
+                            anchors { fill: parent; leftMargin: 3; rightMargin: 3 }
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            text: addOnButton.look?.badge ?? ""
+                            textFormat: Text.PlainText
+                            color: addOnButton.look?.badgeTextColor ?? "white"
+                            font.pixelSize: 10
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
             }
         }
         Button {
@@ -222,8 +277,18 @@ Window {
         }
     }
 
+    // While an add-on's popup is open, a click outside the page only closes it.
+    MouseArea {
+        anchors.fill: parent
+        visible: page.popup !== ""
+        onPressed: page.commandAddOns({ command: "closePopup" })
+    }
+
     GeckoView {
         id: page
+        // Something else took the focus, such as the address field or another window.
+        readonly property bool popupLeft: popup !== "" && !activeFocus
+        onPopupLeftChanged: if (popupLeft) commandAddOns({ command: "closePopup" })
         anchors { left: parent.left; right: sidebar.left; top: navigation.bottom; bottom: parent.bottom }
         focus: true
         onLeavePromptChanged: "request" in leavePrompt ? leave.open() : leave.close()
