@@ -62,6 +62,7 @@ Window {
             address.selectAll()
         }
     }
+    Shortcut { sequence: "Ctrl+Shift+A"; onActivated: addOns.open() }
     Shortcut { sequence: "Alt+Left"; onActivated: page.back(host.tabId) }
     Shortcut { sequence: "Alt+Right"; onActivated: page.forward(host.tabId) }
     Shortcut { sequences: ["Ctrl+R", "F5"]; onActivated: page.reload(host.tabId) }
@@ -169,7 +170,7 @@ Window {
             onClicked: host.openTab(host.space.container)
         }
         ListView {
-            anchors { top: create.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
+            anchors { top: create.bottom; bottom: manage.top; left: parent.left; right: parent.right }
             clip: true
             model: page.tabs.filter(tab => host.spaceOf(tab).name === host.space.name)
             delegate: Rectangle {
@@ -211,6 +212,14 @@ Window {
                 }
             }
         }
+        Button {
+            id: manage
+            anchors.bottom: parent.bottom
+            width: parent.width
+            text: "Add-ons" + (addOns.updates.length ? ` · ${addOns.updates.length} to review` : "")
+            focusPolicy: Qt.NoFocus
+            onClicked: addOns.open()
+        }
     }
 
     GeckoView {
@@ -247,5 +256,195 @@ Window {
         onAccepted: page.answerLeavePrompt(true)
         onRejected: page.answerLeavePrompt(false)
         onClosed: host.focusPage()
+    }
+
+    Dialog {
+        id: addOns
+        readonly property var prompts: page.addOns.prompts ?? []
+        // These wait here until the user looks. Other questions open by themselves.
+        readonly property var updates: prompts.filter(prompt => prompt.kind === "update")
+        anchors.centerIn: parent
+        width: Math.min(520, parent.width - 40)
+        height: Math.min(480, parent.height - 40)
+        modal: true
+        focus: true
+        title: "Add-ons"
+        onClosed: host.focusPage()
+        ListView {
+            anchors.fill: parent
+            clip: true
+            spacing: 12
+            model: page.addOns.addons ?? []
+            delegate: Row {
+                id: addOn
+                required property var modelData
+                readonly property var update: addOns.updates.find(prompt => prompt.id === modelData.id)
+                width: ListView.view.width
+                spacing: 8
+                Column {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - toggleAddOn.width - removeAddOn.width - 16
+                           - (review.visible ? review.width + 8 : 0)
+                    Label {
+                        width: parent.width
+                        text: addOn.modelData.name
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                    }
+                    Label {
+                        width: parent.width
+                        text: `${addOn.modelData.version} · `
+                              + (addOn.modelData.problem || (addOn.modelData.active ? "On" : "Off"))
+                        textFormat: Text.PlainText
+                        font.pixelSize: 11
+                        elide: Text.ElideRight
+                    }
+                }
+                Button {
+                    id: review
+                    visible: addOn.update !== undefined
+                    text: "Review update"
+                    onClicked: question.reviewing = addOn.update.prompt
+                }
+                Switch {
+                    id: toggleAddOn
+                    checked: addOn.modelData.active
+                    enabled: addOn.modelData.canToggle
+                    Accessible.name: "Turn on " + addOn.modelData.name
+                    onToggled: page.commandAddOns({ command: "enable", id: addOn.modelData.id, on: checked })
+                }
+                Button {
+                    id: removeAddOn
+                    text: "Remove"
+                    enabled: addOn.modelData.canRemove
+                    onClicked: {
+                        removal.addOn = addOn.modelData
+                        removal.open()
+                    }
+                }
+            }
+            Label {
+                visible: parent.count === 0
+                text: "No add-ons are installed."
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: "Find add-ons"
+                DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
+                onClicked: {
+                    addOns.close()
+                    page.newTab(host.space.container, "https://addons.mozilla.org/firefox/extensions/")
+                }
+            }
+            Button {
+                text: "Close"
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+        }
+    }
+
+    Dialog {
+        id: removal
+        property var addOn: ({})
+        anchors.centerIn: parent
+        width: Math.min(420, parent.width - 40)
+        modal: true
+        focus: true
+        title: "Remove this add-on?"
+        Label {
+            width: parent.width
+            text: `${removal.addOn.name} and everything it saved here will be deleted.`
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: "Cancel"
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                text: "Remove"
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+        onAccepted: page.commandAddOns({ command: "remove", id: addOn.id })
+    }
+
+    // An add-on wants to be installed or wants more permissions.
+    Dialog {
+        id: question
+        property int reviewing: 0
+        readonly property var prompt: addOns.prompts.find(
+            prompt => prompt.kind !== "update" || prompt.prompt === reviewing)
+        readonly property int number: prompt?.prompt ?? 0
+        // Keep the text while the dialog closes.
+        property var shown: ({})
+        anchors.centerIn: parent
+        width: Math.min(460, parent.width - 40)
+        height: Math.min(implicitHeight, parent.height - 40)
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape
+        // Someone typing or clicking when this appears must not accept it by accident. So the
+        // button waits, and the text has the focus. Qt would give it to the accept button.
+        onNumberChanged: {
+            close()
+            if (!number) return
+            shown = prompt
+            ready.restart()
+            open()
+        }
+        onOpened: scroll.forceActiveFocus()
+        Timer { id: ready; interval: 1000 }
+        ScrollView {
+            id: scroll
+            anchors.fill: parent
+            contentWidth: availableWidth
+            Column {
+                width: scroll.availableWidth
+                spacing: 10
+                component Line: Label {
+                    width: parent.width
+                    visible: text !== ""
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                }
+                Line {
+                    text: question.shown.text ?? ""
+                    font.bold: true
+                }
+                Line {
+                    text: question.shown.site
+                          ? `It comes from ${question.shown.site}. Add it only if you trust that site.` : ""
+                }
+                Line {
+                    text: question.shown.permissions?.length ? "It will be able to:" : ""
+                }
+                Repeater {
+                    model: question.shown.permissions ?? []
+                    Line {
+                        required property string modelData
+                        text: "• " + modelData
+                    }
+                }
+                Line { text: question.shown.data ?? "" }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                visible: !!question.shown.cancel
+                text: question.shown.cancel ?? ""
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                enabled: !ready.running
+                text: question.shown.accept ?? ""
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+        onAccepted: page.commandAddOns({ command: "answer", prompt: shown.prompt, accept: true })
+        onRejected: page.commandAddOns({ command: "answer", prompt: shown.prompt, accept: false })
+        onClosed: if (!addOns.visible) host.focusPage()
     }
 }

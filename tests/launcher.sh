@@ -28,9 +28,10 @@ explains() {
 
 explains "missing or incomplete: $engine/libxul.so"
 
-mkdir -p "$engine/components" "$engine/chrome"
+mkdir -p "$engine/components" "$engine/chrome/foxcult"
 for file in libxul.so greprefs.js components/EmbedLiteJSComponents.manifest \
-            chrome/EmbedLiteJSScripts.manifest chrome/EmbedLiteOverrides.manifest; do
+            chrome/EmbedLiteJSScripts.manifest chrome/EmbedLiteOverrides.manifest \
+            chrome/foxcult/foxcult.manifest; do
     : > "$engine/$file"
 done
 printf '[Build]\nBuildID=20250101000000\n' > "$engine/platform.ini"

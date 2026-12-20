@@ -154,11 +154,15 @@ class TabTracker extends TabTrackerBase {
     const window = windowTracker.topWindow;
     return window ? tabsIn(window).find(nativeTab => nativeTab.selected) ?? null : null;
   }
-  // The host owns tab creation, so ask it and wait for the new browser.
+  // The host owns tab creation, so ask it and wait for the new browser. Wait for its first page
+  // too, usually about:blank. That load could replace one that starts before it is done.
   async open(details) {
     const created = new Promise(resolve => this.once("tab-created", (_, event) => resolve(event)));
     tellHost("open", details);
-    return (await created).nativeTab;
+    const { nativeTab } = await created;
+    this.addTabReadyBlocker(nativeTab);
+    await this.awaitTabReady(nativeTab);
+    return nativeTab;
   }
 }
 

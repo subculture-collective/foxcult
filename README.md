@@ -41,8 +41,22 @@ opens a new tab stays in its Space. History is shared.
 | Return to the page | Escape |
 | Back, Forward | Alt+Left, Alt+Right |
 | Reload | Ctrl+R or F5 |
+| Add-ons | Ctrl+Shift+A |
 
 **Hide tabs** gives the page the full width.
+
+## Add-ons
+
+Open **Add-ons** at the bottom of the sidebar and choose **Find add-ons** to go to Mozilla's
+site. Foxcult shows what an add-on will be able to do and adds it when you click **Add**. Only
+extensions that Mozilla has signed can be added, not themes, dictionaries or languages.
+Every Space uses the same add-ons.
+
+Add-ons update themselves daily. Some, such as uBlock Origin, wait until Foxcult starts again. An
+update that wants more permissions is not installed until you choose **Review update** in the same
+window, where you can also turn off or remove an add-on.
+
+Foxcult does not show an add-on's toolbar button yet, so you cannot open Bitwarden, for example.
 
 ## Profile
 
@@ -55,7 +69,7 @@ the profile is in use. Each launch starts with one blank tab.
 
 ## Missing
 
-Permission prompts, certificate warnings, downloads, menus, page fullscreen, add-on management and
+Permission prompts, certificate warnings, downloads, menus, page fullscreen, add-on buttons and
 restoring tabs are not built or not tested yet. The roadmap has an issue for most of these.
 
 ## Test
@@ -66,7 +80,8 @@ tests/app.py build [SCREENSHOT_DIRECTORY]
 ```
 
 CTest checks the launcher and the profile rules without an engine. `tests/app.py` runs the
-real browser in a private headless Sway with its own home. It needs Sway, wtype and grim.
+real browser in a private headless Sway with its own home. It needs Sway, wtype and grim, and
+takes about five minutes, because Gecko checks for add-on updates at most twice a minute.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.

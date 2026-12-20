@@ -56,10 +56,25 @@ pref("privacy.trackingprotection.cryptomining.enabled", true);
 pref("privacy.trackingprotection.harmfuladdon.enabled", true);
 pref("security.OCSP.enabled", 1);
 pref("security.external_protocol_requires_permission", true);
+// With this build, pages from addons.mozilla.org never arrive when a new connection sends
+// TLS early data. Without early data, such a connection takes one more round trip.
+pref("security.tls.enable_0rtt_data", false);
 pref("network.protocol-handler.warn-external-default", true);
 pref("security.allow_parent_unrestricted_js_loads", false);
 pref("extensions.blocklist.enabled", true);
 pref("extensions.experiments.enabled", false);
+// Ask before an add-on gets more permissions. Without this Gecko grants them silently.
+pref("extensions.webextOptionalPermissionPrompts", true);
+pref("extensions.dataCollectionPermissions.enabled", true);
+// Check an add-on's signature before asking about the site it came from.
+pref("extensions.postDownloadThirdPartyPrompt", true);
+// Update add-ons daily. These are Firefox's addresses with its application ID filled in,
+// because Mozilla offers nothing to EmbedLite's own ID.
+pref("extensions.update.enabled", true);
+pref("extensions.update.url", "https://versioncheck.addons.mozilla.org/update/VersionCheck.php?reqVersion=%REQ_VERSION%&id=%ITEM_ID%&version=%ITEM_VERSION%&maxAppVersion=%ITEM_MAXAPPVERSION%&status=%ITEM_STATUS%&appID=%7Bec8030f7-c20a-464f-9b0e-13a3a9e97384%7D&appVersion=%APP_VERSION%&appOS=%APP_OS%&appABI=%APP_ABI%&locale=%APP_LOCALE%&currentAppVersion=%CURRENT_APP_VERSION%&updateType=%UPDATE_TYPE%&compatMode=%COMPATIBILITY_MODE%");
+pref("extensions.update.background.url", "https://versioncheck-bg.addons.mozilla.org/update/VersionCheck.php?reqVersion=%REQ_VERSION%&id=%ITEM_ID%&version=%ITEM_VERSION%&maxAppVersion=%ITEM_MAXAPPVERSION%&status=%ITEM_STATUS%&appID=%7Bec8030f7-c20a-464f-9b0e-13a3a9e97384%7D&appVersion=%APP_VERSION%&appOS=%APP_OS%&appABI=%APP_ABI%&locale=%APP_LOCALE%&currentAppVersion=%CURRENT_APP_VERSION%&updateType=%UPDATE_TYPE%&compatMode=%COMPATIBILITY_MODE%");
+// Foxcult shows no add-on descriptions or ratings, so do not fetch them.
+pref("extensions.getAddons.cache.enabled", false);
 pref("browser.download.skipConfirmLaunchExecutable", false);
 pref("webgl.force-enabled", false);
 pref("dom.disable_window_flip", true);
@@ -93,6 +108,8 @@ sed -i -e 's/ || defined(MOZ_EMBEDLITE)$//' -e '/^#elif defined(MOZ_EMBEDLITE)$/
 # Containers for tabs, and what WebExtensions need from the embedder.
 cd ..
 git apply "$here/containers-and-extensions.patch"
+# Questions about add-ons and error pages name the browser.
+find embedding/embedlite/chrome -type f -exec sed -i 's/Sailfish Browser/Foxcult/g' {} +
 cd gecko-dev
 
 # Q_ASSERT_X drops its expression when Qt assertions are disabled.

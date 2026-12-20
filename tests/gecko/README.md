@@ -102,7 +102,7 @@ differences stay.
 | --- | --- |
 | `gecko.handlerService.disableDefaultProtocolHandlers`, `network.protocol-handler.expose.*` | Gecko asks the host before it opens another program. Foxcult does not answer, so nothing opens ([#97](https://github.com/subculture-collective/foxcult/issues/97)). |
 | `dom.max_script_run_time` 0, `dom.use_watchdog` false | The warning about a stuck page needs a prompt in the host (#97). |
-| `extensions.update.enabled` false | Nothing would show an update's new permissions ([#96](https://github.com/subculture-collective/foxcult/issues/96)). |
+| `extensions.getAddons.cache.enabled` false | Foxcult shows no add-on descriptions or ratings, so it does not fetch them. Firefox does. |
 | `extensions.systemAddon.update.enabled` false | Foxcult has no Mozilla system add-ons. |
 | Telemetry and search suggestions off | They send data that Foxcult has no use for. |
 | `browser.link.open_newwindow.restriction` 0 | Popup windows open as tabs, because Foxcult has one window. |
@@ -110,6 +110,10 @@ differences stay.
 | `ui.*` colors, `ui.dragThreshold*`, `apz.*` | Theme and touch tuning. They need a look on a real screen. |
 | `media.gmp.decoder.enabled` false, camera and WebRTC values | This build has no WebRTC, and DRM is out of scope. |
 | `pdfjs.*` editing off | EmbedLite has no controls for it. |
+
+Firefox also sends TLS early data when it reconnects to a site. `prepare.sh` turns that off. On
+2026-12-19 pages from `addons.mozilla.org` never arrived with it, in four of four runs, and always
+did without it. The cause is unknown.
 
 `tests/app.py` checks the user agent, separate cookies for embedded sites, location,
 notifications and links to other programs.
@@ -128,7 +132,7 @@ it runs.
 | List | State |
 | --- | --- |
 | Trackers | Gecko's window starts the download, because EmbedLite does not. Known cryptominers and fingerprinters from other sites are blocked. Other trackers still load, with separate cookies for each site, as in Firefox's Standard mode. |
-| Blocked add-ons | `extensions/Extensions.sys.mjs` adds this list to the daily download. An installed add-on that is on it is turned off. Foxcult does not load that file until it can install add-ons (#96). |
+| Blocked add-ons | `extensions/Extensions.sys.mjs` adds this list to the daily download. An installed add-on that is on it is turned off. |
 | Revoked certificates | Gecko downloads these without help. |
 | Phishing and malware sites, dangerous downloads | **Missing.** These come from Google and need an API key, which Foxcult does not have. Nothing warns about such a site or file. |
 
@@ -177,8 +181,22 @@ was a manual look: nobody signed in, and filling a password is untested.
 `extensions/` is the adapter that Firefox desktop and Android each write for
 themselves. It tells Gecko which browsers are tabs and passes toolbar state to
 Qt as JSON. It covers `tabs` and `browserAction`. Extension menus, keyboard
-commands, the sidebar, the `windows` API and container management are missing,
-and so are install prompts and updates. Anything the host passes is installed.
+commands, the sidebar, the `windows` API and container management are missing. So are the
+permissions that Firefox desktop defines itself, such as `bookmarks` and `history`.
+
+`Extensions.sys.mjs` also sends the host the installed add-ons and every question about them,
+and takes the answers. Foxcult shows these, and `tests/app.py` checks them. The test window
+ignores them: anything it is told to install is installed without a question.
+
+- Gecko grants an add-on's later requests for permissions silently unless
+  `extensions.webextOptionalPermissionPrompts` is set. `prepare.sh` sets it.
+- Mozilla's update server offers nothing to EmbedLite's application ID, so the update addresses
+  contain Firefox's.
+- Foxcult does not offer the optional technical data that Firefox lets an add-on collect unless
+  you opt out. It stays off.
+
+On 2026-12-19 this was also tried by hand with Mozilla's servers. **Add to Firefox** installed
+Bitwarden, and uBlock Origin 1.75.4 updated itself to 1.77.4 at the next launch.
 
 ## Two pages side by side
 
