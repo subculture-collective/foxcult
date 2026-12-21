@@ -111,9 +111,13 @@ differences stay.
 | `media.gmp.decoder.enabled` false, camera and WebRTC values | This build has no WebRTC, and DRM is out of scope. |
 | `pdfjs.*` editing off | EmbedLite has no controls for it. |
 
-Firefox also sends TLS early data when it reconnects to a site. `prepare.sh` turns that off. On
-2026-12-19 pages from `addons.mozilla.org` never arrived with it, in four of four runs, and always
-did without it. The cause is unknown.
+Like Firefox, the build sends TLS early data when it reconnects to a site. On 2026-12-19
+`addons.mozilla.org` accepted it, then closed the connection without answering. OpenSSL's client got
+the same result, so this is neither Gecko nor Arch's NSS. `www.mozilla.org` and `www.fastly.com`
+answered such requests. Zen, based on Firefox 162, asks again, but ESR 153.6 gives up and shows no
+error. `retry-unclean-shutdown.patch` is Mozilla's unchanged fix,
+[bug 2065319](https://bugzilla.mozilla.org/show_bug.cgi?id=2065319). It also covers servers that
+silently drop a connection kept open for reuse.
 
 `tests/app.py` checks the user agent, separate cookies for embedded sites, location,
 notifications and links to other programs.
