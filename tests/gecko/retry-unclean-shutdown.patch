@@ -1,0 +1,254 @@
+From 0f2b12dfb6a2f2ca95d273740f784302bcda9c82 Mon Sep 17 00:00:00 2001
+From: Randell Jesup <rjesup@mozilla.com>
+Date: Fri, 18 Sep 2026 01:48:54 +0000
+Subject: [PATCH] Bug 2065319 - Retry HTTP/2 and HTTP/3 requests after an
+ unclean session shutdown r=necko-reviewers,valentin,kershaw,chumphreys
+
+When an H2 or H3 session goes away without a clean GOAWAY-based shutdown
+(e.g. the server silently drops a pooled connection), streams that never
+received any response data were closed with NS_ERROR_ABORT, which is not
+retried. Chrome retries in this situation as long as the connection was
+reused and no response headers were received yet.
+
+Introduce NS_ERROR_NET_UNCLEAN_SHUTDOWN for this case and treat it like
+NS_ERROR_NET_RESET in nsHttpTransaction::Close's stale-connection retry
+logic, so the request is retried once on a new connection instead of
+failing outright.
+
+Differential Revision: https://phabricator.services.mozilla.com/D323730
+---
+ docshell/base/metrics.yaml                    |  1 +
+ docshell/base/nsDocShell.cpp                  |  1 +
+ docshell/base/nsDocShellTelemetryUtils.cpp    |  1 +
+ netwerk/protocol/http/Http2Session.cpp        |  5 +-
+ netwerk/protocol/http/Http3Session.cpp        |  5 +-
+ netwerk/protocol/http/nsHttpTransaction.cpp   |  3 +-
+ .../unit/test_h2_unclean_shutdown_retry.js    | 93 +++++++++++++++++++
+ netwerk/test/unit/xpcshell.toml               |  3 +
+ toolkit/components/telemetry/Histograms.json  |  1 +
+ xpcom/base/ErrorList.py                       |  4 +
+ 10 files changed, 114 insertions(+), 3 deletions(-)
+ create mode 100644 netwerk/test/unit/test_h2_unclean_shutdown_retry.js
+
+diff --git a/docshell/base/metrics.yaml b/docshell/base/metrics.yaml
+index 35b8fa323ebf7..e5532074e5ae3 100644
+--- a/docshell/base/metrics.yaml
++++ b/docshell/base/metrics.yaml
+@@ -149,6 +149,7 @@ page:
+           - BLOCKED_BY_POLICY
+           - HTTP2_SENT_GOAWAY
+           - HTTP3_PROTOCOL
++          - UNCLEAN_SHUTDOWN
+           - BINDING_FAILED
+           - otherError
+         description: Labels of the keyed categorical legacy telemetry histogram
+diff --git a/docshell/base/nsDocShell.cpp b/docshell/base/nsDocShell.cpp
+index 61afd9492668d..0b412a26ff32b 100644
+--- a/docshell/base/nsDocShell.cpp
++++ b/docshell/base/nsDocShell.cpp
+@@ -6196,6 +6196,7 @@ nsresult nsDocShell::FilterStatusForErrorPage(
+       aStatus == NS_ERROR_REDIRECT_LOOP ||
+       aStatus == NS_ERROR_UNKNOWN_SOCKET_TYPE ||
+       aStatus == NS_ERROR_NET_INTERRUPT || aStatus == NS_ERROR_NET_RESET ||
++      aStatus == NS_ERROR_NET_UNCLEAN_SHUTDOWN ||
+       aStatus == NS_ERROR_PROXY_BAD_GATEWAY || aStatus == NS_ERROR_OFFLINE ||
+       aStatus == NS_ERROR_MALWARE_URI || aStatus == NS_ERROR_PHISHING_URI ||
+       aStatus == NS_ERROR_UNWANTED_URI || aStatus == NS_ERROR_HARMFUL_URI ||
+diff --git a/docshell/base/nsDocShellTelemetryUtils.cpp b/docshell/base/nsDocShellTelemetryUtils.cpp
+index 2d630be06be1c..61861d1f0cf11 100644
+--- a/docshell/base/nsDocShellTelemetryUtils.cpp
++++ b/docshell/base/nsDocShellTelemetryUtils.cpp
+@@ -53,6 +53,7 @@ static const LoadErrorTelemetryResult sResult[] = {
+     {NS_ERROR_BLOCKED_BY_POLICY, "BLOCKED_BY_POLICY"_ns},
+     {NS_ERROR_NET_HTTP2_SENT_GOAWAY, "HTTP2_SENT_GOAWAY"_ns},
+     {NS_ERROR_NET_HTTP3_PROTOCOL_ERROR, "HTTP3_PROTOCOL"_ns},
++    {NS_ERROR_NET_UNCLEAN_SHUTDOWN, "UNCLEAN_SHUTDOWN"_ns},
+     {NS_BINDING_FAILED, "BINDING_FAILED"_ns},
+ };
+ }  // anonymous namespace
+diff --git a/netwerk/protocol/http/Http2Session.cpp b/netwerk/protocol/http/Http2Session.cpp
+index 9f70a5bead471..7abe65da207d6 100644
+--- a/netwerk/protocol/http/Http2Session.cpp
++++ b/netwerk/protocol/http/Http2Session.cpp
+@@ -278,7 +278,10 @@ void Http2Session::ShutdownStream(Http2StreamBase* aStream, nsresult aReason) {
+   } else if (!mCleanShutdown && PossibleZeroRTTRetryError(aReason)) {
+     CloseStream(aStream, aReason);
+   } else {
+-    CloseStream(aStream, NS_ERROR_ABORT);
++    // The connection went away without a clean GOAWAY-based shutdown, but
++    // this stream never received any response data, so it is safe to retry
++    // it on a new connection.
++    CloseStream(aStream, NS_ERROR_NET_UNCLEAN_SHUTDOWN);
+   }
+ }
+ 
+diff --git a/netwerk/protocol/http/Http3Session.cpp b/netwerk/protocol/http/Http3Session.cpp
+index cbb4f725ba701..b5bbac5495029 100644
+--- a/netwerk/protocol/http/Http3Session.cpp
++++ b/netwerk/protocol/http/Http3Session.cpp
+@@ -414,7 +414,10 @@ void Http3Session::Shutdown() {
+     } else if (mError == NS_ERROR_NET_RESET) {
+       stream->Close(NS_ERROR_NET_RESET);
+     } else {
+-      stream->Close(NS_ERROR_ABORT);
++      // The session went away without a clean reset/protocol error, but this
++      // stream never received any response data, so it is safe to retry it
++      // on a new connection.
++      stream->Close(NS_ERROR_NET_UNCLEAN_SHUTDOWN);
+     }
+     RemoveStreamFromQueues(stream);
+     if (stream->HasStreamId()) {
+diff --git a/netwerk/protocol/http/nsHttpTransaction.cpp b/netwerk/protocol/http/nsHttpTransaction.cpp
+index 4d5b8f1432055..5ca03a24a5d30 100644
+--- a/netwerk/protocol/http/nsHttpTransaction.cpp
++++ b/netwerk/protocol/http/nsHttpTransaction.cpp
+@@ -1571,7 +1571,8 @@ void nsHttpTransaction::Close(nsresult reason) {
+   // connection.  It will break that connection and also confuse the channel's
+   // auth provider, beliving the cached credentials are wrong and asking for
+   // the password mistakenly again from the user.
+-  if ((reason == NS_ERROR_NET_RESET || reason == NS_OK ||
++  if ((reason == NS_ERROR_NET_RESET ||
++       reason == NS_ERROR_NET_UNCLEAN_SHUTDOWN || reason == NS_OK ||
+        reason ==
+            psm::GetXPCOMFromNSSError(SSL_ERROR_DOWNGRADE_WITH_EARLY_DATA) ||
+        reason == NS_ERROR_HTTP2_FALLBACK_TO_HTTP1 ||
+diff --git a/netwerk/test/unit/test_h2_unclean_shutdown_retry.js b/netwerk/test/unit/test_h2_unclean_shutdown_retry.js
+new file mode 100644
+index 0000000000000..f7eb950b7bd41
+--- /dev/null
++++ b/netwerk/test/unit/test_h2_unclean_shutdown_retry.js
+@@ -0,0 +1,93 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++// When a pooled HTTP/2 connection is silently dropped by the server (the
++// underlying socket is destroyed with no GOAWAY and no RST_STREAM) before
++// any response bytes are sent for a request, the request should be
++// transparently retried on a new connection rather than failing outright.
++//
++// Regression test for Bug 2065319.
++
++"use strict";
++
++const { NodeHTTPServer, with_node_servers } = ChromeUtils.importESModule(
++  "resource://testing-common/NodeServer.sys.mjs"
++);
++
++// Executed in the Node.js process: a real HTTP/2 server that answers the
++// first request on a connection normally, then silently destroys the
++// underlying socket (no GOAWAY, no RST_STREAM) for any subsequent request on
++// that same connection, before sending any response bytes.
++function setupServer() {
++  const http2 = require("http2");
++  const fs = require("fs");
++  const path = require("path");
++
++  global.sessionCount = 0;
++
++  const options = {
++    key: fs.readFileSync(path.join(__dirname, "http2-cert.key")),
++    cert: fs.readFileSync(path.join(__dirname, "http2-cert.pem")),
++  };
++
++  const server = http2.createSecureServer(options);
++  server.on("session", session => {
++    global.sessionCount++;
++    session.streamCount = 0;
++  });
++  server.on("stream", stream => {
++    stream.session.streamCount++;
++    if (stream.session.streamCount === 1) {
++      stream.respond({
++        ":status": 200,
++        "content-type": "text/plain",
++        "content-length": "2",
++      });
++      stream.end("ok");
++      return;
++    }
++    // Second (and later) request on this connection: drop it silently
++    // (no GOAWAY, no RST_STREAM).
++    stream.session.destroy();
++  });
++
++  return ADB.listenAndForwardPort(server, 0); // eslint-disable-line no-undef
++}
++
++function getSessionCount() {
++  return global.sessionCount;
++}
++
++add_task(async function test_h2_unclean_shutdown_retry() {
++  let certdb = Cc["@mozilla.org/security/x509certdb;1"].getService(
++    Ci.nsIX509CertDB
++  );
++  addCertFromFile(certdb, "http2-ca.pem", "CTu,u,u");
++
++  await with_node_servers([NodeHTTPServer], async server => {
++    let port = await server.execute(`(${setupServer})()`);
++
++    let [req1, buf1] = await channelOpenPromise(
++      makeChan(`https://localhost:${port}/first`),
++      0
++    );
++    equal(req1.status, Cr.NS_OK);
++    equal(req1.QueryInterface(Ci.nsIHttpChannel).responseStatus, 200);
++    equal(buf1, "ok");
++
++    // Reuses the pooled connection from the first request. The server will
++    // silently drop this connection instead of responding, so this only
++    // succeeds if the transaction is retried on a fresh connection.
++    let [req2, buf2] = await channelOpenPromise(
++      makeChan(`https://localhost:${port}/second`),
++      0
++    );
++    equal(req2.status, Cr.NS_OK);
++    equal(req2.QueryInterface(Ci.nsIHttpChannel).responseStatus, 200);
++    equal(buf2, "ok");
++
++    let sessionCount = await server.execute(`(${getSessionCount})()`);
++    equal(sessionCount, 2, "expected the second request on a new connection");
++  });
++});
+diff --git a/netwerk/test/unit/xpcshell.toml b/netwerk/test/unit/xpcshell.toml
+index b4ac4338febfb..cc2dcec0f8b36 100644
+--- a/netwerk/test/unit/xpcshell.toml
++++ b/netwerk/test/unit/xpcshell.toml
+@@ -789,6 +789,9 @@ skip-if = [
+ 
+ ["test_gre_resources.js"]
+ 
++["test_h2_unclean_shutdown_retry.js"]
++prefs = ["network.http.speculative-parallel-limit=0"]
++
+ ["test_h2proxy_connection_limit.js"]
+ run-sequentially = ["true"] # node server exceptions dont replay well
+ 
+diff --git a/toolkit/components/telemetry/Histograms.json b/toolkit/components/telemetry/Histograms.json
+index 8c45c5324da39..ac18db47f70df 100644
+--- a/toolkit/components/telemetry/Histograms.json
++++ b/toolkit/components/telemetry/Histograms.json
+@@ -2328,6 +2328,7 @@
+       "BLOCKED_BY_POLICY",
+       "HTTP2_SENT_GOAWAY",
+       "HTTP3_PROTOCOL",
++      "UNCLEAN_SHUTDOWN",
+       "BINDING_FAILED",
+       "otherError"
+     ],
+diff --git a/xpcom/base/ErrorList.py b/xpcom/base/ErrorList.py
+index f1be615a51b67..efc5f6fac743a 100755
+--- a/xpcom/base/ErrorList.py
++++ b/xpcom/base/ErrorList.py
+@@ -346,6 +346,10 @@ def SUCCESS(code):
+     errors["NS_ERROR_NET_HTTP3_PROTOCOL_ERROR"] = FAILURE(84)
+     # A timeout error code that can be used to cancel requests.
+     errors["NS_ERROR_NET_TIMEOUT_EXTERNAL"] = FAILURE(85)
++    # An HTTP/2 or HTTP/3 session was closed without a clean shutdown (e.g. no
++    # GOAWAY) and no response bytes were received for the stream, so it is
++    # safe to retry on a new connection.
++    errors["NS_ERROR_NET_UNCLEAN_SHUTDOWN"] = FAILURE(101)
+     # An error related to HTTPS-only mode
+     errors["NS_ERROR_HTTPS_ONLY"] = FAILURE(86)
+     # A WebSocket connection is failed.

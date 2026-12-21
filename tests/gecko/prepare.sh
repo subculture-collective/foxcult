@@ -56,9 +56,6 @@ pref("privacy.trackingprotection.cryptomining.enabled", true);
 pref("privacy.trackingprotection.harmfuladdon.enabled", true);
 pref("security.OCSP.enabled", 1);
 pref("security.external_protocol_requires_permission", true);
-// With this build, pages from addons.mozilla.org never arrive when a new connection sends
-// TLS early data. Without early data, such a connection takes one more round trip.
-pref("security.tls.enable_0rtt_data", false);
 pref("network.protocol-handler.warn-external-default", true);
 pref("security.allow_parent_unrestricted_js_loads", false);
 pref("extensions.blocklist.enabled", true);
@@ -104,6 +101,10 @@ PREFS
 # EmbedLite tells sites that it is a phone. Send the same user agent as Firefox desktop.
 sed -i -e 's/ || defined(MOZ_EMBEDLITE)$//' -e '/^#elif defined(MOZ_EMBEDLITE)$/,+1d' \
     netwerk/protocol/http/nsHttpHandler.cpp
+
+# Mozilla bug 2065319: retry a request when the server closes the connection without answering.
+# addons.mozilla.org does that after TLS early data. Remove this once the ESR has the fix.
+git apply "$here/retry-unclean-shutdown.patch"
 
 # Containers for tabs, and what WebExtensions need from the embedder.
 cd ..
