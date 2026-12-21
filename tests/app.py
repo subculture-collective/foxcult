@@ -44,6 +44,9 @@ PAGES = {
              "`${event.ctrlKey} ${event.shiftKey} ${event.keyCode} ${event.target.value}`};"
              "oncontextmenu = event => { event.preventDefault(); document.title = 'own menu' }"
              "</script>",
+    "/paste": "<body style='background:#574177'><textarea autofocus>Ünïcode ✓\nzweite Zeile 🦊</textarea>"
+              "<script>oninput = event => document.title = "
+              "'text ' + event.target.value.replaceAll('\\n', '|')</script>",
     "/addon": "<title>get</title><a href=/addon-1.xpi style='position:fixed;inset:0'>add</a>",
     "/agent": "<script>document.title = navigator.userAgent</script>",
     "/program": "<title>program</title><body style='background:#574177'>"
@@ -134,7 +137,7 @@ class Server(BaseHTTPRequestHandler):
             return
         AGENTS.add(self.headers["User-Agent"])
         self.send_response(200 if url.path in PAGES else 404)
-        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         if user := parse_qs(url.query).get("user"):
             self.send_header("Set-Cookie", f"user={user[0]}; Max-Age=86400")
@@ -486,6 +489,33 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         assert shows_page(310, 410), "add-on menu over the page's own"
         plain("add-on 1")
         print("PASS pages get Ctrl with its letter, and can show a menu of their own")
+
+        def clipboard(*command):
+            # wl-paste fails while the clipboard is empty.
+            return subprocess.run(command, env=session.env, timeout=10,
+                                  capture_output=True, text=True).stdout
+
+        def terminal_copies(*arguments):
+            # wl-copy stays behind to offer the text, so its output is not read.
+            subprocess.run(["wl-copy", *arguments], env=session.env, check=True, timeout=10,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        visit("/paste")
+        time.sleep(1.5)
+        keys("-M", "ctrl", "a", "c", "-m", "ctrl")
+        wait("copied text", lambda: clipboard("wl-paste", "-n") == "Ünïcode ✓\nzweite Zeile 🦊", 5)
+        assert "x-kde-passwordManagerHint" not in clipboard("wl-paste", "-l")
+        terminal_copies("from a terminal — ✓\nline two 🦊")
+        keys("-M", "ctrl", "a", "v", "-m", "ctrl")
+        title("text from a terminal — ✓|line two 🦊")
+        keys("-M", "ctrl", "v", "-m", "ctrl")
+        title("text from a terminal — ✓|line two 🦊from a terminal — ✓|line two 🦊")
+        terminal_copies("--clear")
+        keys("-M", "ctrl", "v", "-m", "ctrl", "x")
+        title("text from a terminal — ✓|line two 🦊from a terminal — ✓|line two 🦊x")
+        assert "line two" not in session.log.read_text(), "clipboard text in the log"
+        plain("add-on 1")
+        print("PASS text copies both ways with other programs, and an empty clipboard pastes nothing")
 
         for choice, answer in ((584, "false"), (498, "true")):
             click(300, 300)

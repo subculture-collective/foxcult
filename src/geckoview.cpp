@@ -1,9 +1,13 @@
 #include "geckoview.h"
 
+#include <cstring>
+
+#include <QClipboard>
 #include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLoggingCategory>
+#include <QMimeData>
 #include <QUrl>
 
 #include "EmbedQtKeyUtils.h"
@@ -130,9 +134,40 @@ void GeckoView::commandAddOns(const QVariantMap &command)
                                   .toJson(QJsonDocument::Compact)).toStdU16String().c_str());
 }
 
-// App, window and tab listeners run on the main thread.
-void GeckoView::OnObserve(const char *, const char16_t *data)
+// Gecko's clipboard sends text here to copy, and asks here for text to paste.
+static bool clipboard(QMozRuntime *runtime, const char *topic, const char16_t *data)
 {
+    QClipboard *board = QGuiApplication::clipboard();
+    if (!strcmp(topic, "clipboard:getdata")) {
+        // Gecko waits for the answer, so it goes straight back.
+        runtime->embedLiteApp()->SendObserve("embedui:clipboard",
+                                             board->text().toStdU16String().c_str());
+        return true;
+    }
+    if (strcmp(topic, "clipboard:setdata"))
+        return false;
+    const auto copied = QJsonDocument::fromJson(QString::fromUtf16(data).toUtf8()).object();
+    const QString text = copied["data"].toString();
+    if (text.isEmpty()) {
+        // Gecko empties only its own copy; another program's stays.
+        if (board->ownsClipboard())
+            board->clear();
+        return true;
+    }
+    auto *mime = new QMimeData;
+    mime->setText(text);
+    // Clipboard histories, Omarchy's among them, leave out text marked like this.
+    if (copied["private"].toBool())
+        mime->setData("x-kde-passwordManagerHint", "secret");
+    board->setMimeData(mime);
+    return true;
+}
+
+// App, window and tab listeners run on the main thread.
+void GeckoView::OnObserve(const char *topic, const char16_t *data)
+{
+    if (clipboard(m_runtime, topic, data))
+        return;
     const auto event = QJsonDocument::fromJson(QString::fromUtf16(data).toUtf8())
                            .object().toVariantMap();
     // Leave Gecko's observer call before asking it for anything.
@@ -176,6 +211,8 @@ void GeckoView::Initialized()
         return;
     }
     m_runtime->embedLiteApp()->AddObserver("foxcult:extensions-event");
+    m_runtime->embedLiteApp()->AddObserver("clipboard:setdata");
+    m_runtime->embedLiteApp()->AddObserver("clipboard:getdata");
     m_window = m_runtime->embedLiteApp()->CreateChromeTabWindow(
         pixels().width(), pixels().height(), this);
     m_window->SetPlatformFrameListener(this);
