@@ -45,6 +45,9 @@ opens a new tab stays in its Space. History is shared.
 
 **Hide tabs** gives the page the full width.
 
+Ctrl+C and Ctrl+V copy and paste text with other programs, such as a terminal. Images and
+files are not shared yet.
+
 ## Add-ons
 
 Open **Add-ons** at the bottom of the sidebar and choose **Find add-ons** to go to Mozilla's
@@ -87,7 +90,7 @@ tests/app.py build [SCREENSHOT_DIRECTORY]
 ```
 
 CTest checks the launcher and the profile rules without an engine. `tests/app.py` runs the
-real browser in a private headless Sway with its own home. It needs Sway, wtype and grim, and
+real browser in a private headless Sway with its own home. It needs Sway, wtype, grim and wl-clipboard, and
 takes about five minutes, because Gecko checks for add-on updates at most twice a minute.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
