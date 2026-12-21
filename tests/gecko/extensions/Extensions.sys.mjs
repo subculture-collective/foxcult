@@ -18,7 +18,7 @@ export function tell(type, details = {}) {
   Services.obs.notifyObservers(null, EVENT, JSON.stringify({ type, ...details }));
 }
 
-const commands = {
+export const commands = {
   // A packed, signed add-on is installed for good. A directory lasts until shutdown.
   async install({ path }) {
     const file = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);

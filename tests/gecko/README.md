@@ -100,8 +100,7 @@ differences stay.
 
 | Setting | Why it stays |
 | --- | --- |
-| `gecko.handlerService.disableDefaultProtocolHandlers`, `network.protocol-handler.expose.*` | Gecko asks the host before it opens another program. Foxcult does not answer, so nothing opens ([#97](https://github.com/subculture-collective/foxcult/issues/97)). |
-| `dom.max_script_run_time` 0, `dom.use_watchdog` false | The warning about a stuck page needs a prompt in the host (#97). |
+| `gecko.handlerService.disableDefaultProtocolHandlers`, `network.protocol-handler.expose.*` | Foxcult hands such links to the desktop's default program after asking, and has no web services for them, such as webmail for `mailto:`. |
 | `extensions.getAddons.cache.enabled` false | Foxcult shows no add-on descriptions or ratings, so it does not fetch them. Firefox does. |
 | `extensions.systemAddon.update.enabled` false | Foxcult has no Mozilla system add-ons. |
 | Telemetry and search suggestions off | They send data that Foxcult has no use for. |
@@ -119,8 +118,8 @@ error. `retry-unclean-shutdown.patch` is Mozilla's unchanged fix,
 [bug 2065319](https://bugzilla.mozilla.org/show_bug.cgi?id=2065319). It also covers servers that
 silently drop a connection kept open for reuse.
 
-`tests/app.py` checks the user agent, separate cookies for embedded sites, location,
-notifications and links to other programs.
+`tests/app.py` checks the user agent, separate cookies for embedded sites, and the questions
+about location, notifications, links to other programs and stuck pages.
 
 ## Mozilla's protection lists
 
@@ -198,6 +197,15 @@ container management are missing. So are the permissions that Firefox desktop de
 and takes the answers. Foxcult shows these, and `tests/app.py` checks them. The test window
 ignores them: anything it is told to install is installed without a question.
 
+`Questions.sys.mjs` does the same for questions from pages. It replaces EmbedLite's permission
+prompt and its chooser for links to other programs, which send phone-browser messages that
+Foxcult's window does not receive. EmbedLite's prompt also keeps a question nobody answered, and then
+never asks that site again until a restart. Foxcult's questions wait with their tab and go away when
+the page moves on. The host finds the desktop's default program for a link with GIO and starts it,
+because Gecko's Qt port cannot. The module also asks about Gecko's hang reports, which need
+`dom.use_watchdog`. **Stop page** blocks the page's scripts until it reloads, as **Stop It** does
+in Firefox.
+
 - Gecko grants an add-on's later requests for permissions silently unless
   `extensions.webextOptionalPermissionPrompts` is set. `prepare.sh` sets it.
 - Mozilla's update server offers nothing to EmbedLite's application ID, so the update addresses
@@ -269,7 +277,7 @@ beside it, and the directory took up 9 GB. Changing one C++ file took about a mi
 
 ## Still untested
 
-Permission prompts, certificate warnings and restoring containers after a restart remain untested.
+Certificate warnings and restoring containers after a restart remain untested.
 
 - For [#28](https://github.com/subculture-collective/foxcult/issues/28),
   `LoadFrameScript` registers across a window, including future tabs.

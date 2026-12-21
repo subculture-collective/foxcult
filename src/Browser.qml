@@ -303,6 +303,73 @@ Window {
         }
     }
 
+    // The selected tab's first question. Others wait with their tabs.
+    Rectangle {
+        id: ask
+        readonly property var asked: page.questions.find(question => question.tab === host.tabId)
+        readonly property int number: asked?.number ?? 0
+        readonly property var words: ({
+            location: ["wants to know your location.", "Allow", "Block"],
+            notifications: ["wants to show notifications.", "Allow", "Block"],
+            program: [`wants to open a ${(asked?.url ?? "").split(":")[0]}: link with `
+                      + `${asked?.program}.`, "Open", "Cancel"],
+            stuck: ["is not responding.", "Stop page", "Wait"],
+        })[asked?.kind] ?? ["", "", ""]
+        function answer(yes) {
+            page.commandAddOns({ command: "answerQuestion", number, yes,
+                                 remember: remember.visible && remember.checked })
+            host.focusPage()
+        }
+        // A click meant for the page must not answer a question that just appeared.
+        onNumberChanged: {
+            remember.checked = false
+            settle.restart()
+        }
+        visible: number > 0
+        anchors { left: page.left; right: page.right; top: page.top }
+        height: 56
+        color: "#2b3245"
+        border.color: "#56637a"
+        MouseArea { anchors.fill: parent }
+        Timer { id: settle; interval: 1000 }
+        Label {
+            anchors { left: parent.left; leftMargin: 10; right: choices.left; rightMargin: 8
+                      verticalCenter: parent.verticalCenter }
+            text: `${ask.asked?.site || "This page"} ${ask.words[0]}`
+            textFormat: Text.PlainText
+            color: "#f1f5fa"
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
+        }
+        Row {
+            id: choices
+            anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
+            spacing: 8
+            CheckBox {
+                id: remember
+                visible: ask.asked?.kind !== "stuck"
+                width: 110
+                text: "Remember"
+                focusPolicy: Qt.NoFocus
+                palette.windowText: "#f1f5fa"
+            }
+            Button {
+                width: 84
+                text: ask.words[2]
+                focusPolicy: Qt.NoFocus
+                onClicked: ask.answer(false)
+            }
+            Button {
+                width: 84
+                enabled: !settle.running
+                text: ask.words[1]
+                focusPolicy: Qt.NoFocus
+                onClicked: ask.answer(true)
+            }
+        }
+    }
+
     // Entries that add-ons put in the page's context menu.
     component AddOnEntry: MenuItem {
         id: addOnEntry
