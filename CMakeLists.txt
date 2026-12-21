@@ -43,8 +43,9 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${FOXCULT_GECKO}
 add_launcher(foxcult "${FOXCULT_GECKO}/engine" "${engine_build}")
 
 find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
-pkg_check_modules(EngineLibraries REQUIRED IMPORTED_TARGET nspr egl)
+pkg_check_modules(EngineLibraries REQUIRED IMPORTED_TARGET nspr egl gio-2.0)
 qt_add_executable(foxcult-browser src/main.cpp src/geckoview.cpp src/problem.cpp src/profile.cpp
+    src/programs.cpp
     "${FOXCULT_GECKO}/view/src/qmessagepump.h" "${FOXCULT_GECKO}/view/src/qmessagepump.cpp"
     "${FOXCULT_GECKO}/view/src/EmbedQtKeyUtils.cpp"
     "${FOXCULT_GECKO}/view/src/runtime/qmozruntime_p.cpp")

@@ -48,6 +48,13 @@ opens a new tab stays in its Space. History is shared.
 Ctrl+C and Ctrl+V copy and paste text with other programs, such as a terminal. Images and
 files are not shared yet.
 
+A page that wants your location, wants to show notifications or wants to open a link in another
+program asks above the page. The question names the site, and for a link the program. It waits with
+its tab until you answer, and goes away when the page moves on. Tick **Remember** to keep the answer
+for that site. Without it, a page you refused is not asked again until it reloads. Notifications
+are asked about only after you click or type in the page. A page whose script has run for 10 seconds offers **Stop page** once you try to use
+it. That stops the page's scripts until you reload it.
+
 ## Add-ons
 
 Open **Add-ons** at the bottom of the sidebar and choose **Find add-ons** to go to Mozilla's
@@ -79,8 +86,8 @@ the profile is in use. Each launch starts with one blank tab.
 
 ## Missing
 
-Permission prompts, certificate warnings, downloads, menus, page fullscreen and
-restoring tabs are not built or not tested yet. The roadmap has an issue for most of these.
+Certificate warnings, downloads, menus, page fullscreen and restoring tabs are not
+built or not tested yet. The roadmap has an issue for most of these.
 
 ## Test
 

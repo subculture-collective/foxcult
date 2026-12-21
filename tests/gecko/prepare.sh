@@ -96,6 +96,10 @@ pref("layout.reflow.synthMouseMove", true);
 pref("layout.spellcheckDefault", 1);
 pref("dom.w3c_touch_events.legacy_apis.enabled", false);
 pref("formhelper.autozoom", false);
+// Offer to stop a page whose script runs for 10 seconds, as Firefox desktop does. EmbedLite turns off
+// the watchdog that notices it, as B2G did.
+pref("dom.use_watchdog", true);
+pref("dom.max_script_run_time", 10);
 PREFS
 
 # EmbedLite tells sites that it is a phone. Send the same user agent as Firefox desktop.

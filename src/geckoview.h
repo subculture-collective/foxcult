@@ -3,6 +3,7 @@
 #include <atomic>
 
 #include <QQuickItem>
+#include <QSet>
 #include <QVariantList>
 
 #include "mozilla/embedlite/EmbedLiteApp.h"
@@ -28,6 +29,8 @@ class GeckoView : public QQuickItem,
     Q_PROPERTY(QVariantMap buttons MEMBER m_buttons NOTIFY buttonsChanged)
     Q_PROPERTY(QString popup MEMBER m_popup NOTIFY popupChanged)
     Q_PROPERTY(QVariantMap leavePrompt MEMBER m_leavePrompt NOTIFY leavePromptChanged)
+    // What pages ask: a permission, a link to another program or what to do with a stuck script.
+    Q_PROPERTY(QVariantList questions MEMBER m_questions NOTIFY questionsChanged)
 
 public:
     GeckoView();
@@ -54,6 +57,7 @@ Q_SIGNALS:
     void addOnsChanged();
     void buttonsChanged();
     void popupChanged();
+    void questionsChanged();
     // A right click for which add-ons have menu entries.
     void addOnMenu(const QVariantList &entries);
 
@@ -101,6 +105,8 @@ private:
     QVariantMap m_leavePrompt;
     QVariantMap m_addOns;
     QVariantMap m_buttons;
+    QVariantList m_questions;
+    QSet<int> m_declined; // Questions answered for the user, by number.
     QString m_popup;
     quint64 m_selected = 0;
     quint64 m_persistent = 0;

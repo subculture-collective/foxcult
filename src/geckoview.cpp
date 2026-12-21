@@ -12,6 +12,7 @@
 
 #include "EmbedQtKeyUtils.h"
 #include "framenode.h"
+#include "programs.h"
 #include "mozilla/embedlite/EmbedLiteChromeInputSession.h"
 #include "mozilla/embedlite/EmbedLiteChromeSession.h"
 #include "runtime/qmozruntime_p.h"
@@ -198,6 +199,28 @@ void GeckoView::addOnEvent(const QVariantMap &event)
         tabs->SelectTab(event["tab"].toULongLong());
     } else if (type == "close") {
         tabs->CloseTab(event["tab"].toULongLong());
+    } else if (type == "questions") {
+        m_questions.clear();
+        for (const QVariant &item : event["questions"].toList()) {
+            auto question = item.toMap();
+            if (question["kind"] == "program") {
+                const int number = question["number"].toInt();
+                if (!m_declined.contains(number))
+                    question["program"] = programFor(question["url"].toString());
+                if (question["program"].toString().isEmpty()) {
+                    // Nothing on this computer opens such links, so there is nothing to ask.
+                    if (!m_declined.contains(number)) {
+                        m_declined.insert(number);
+                        commandAddOns({{"command", "answerQuestion"}, {"number", number}});
+                    }
+                    continue;
+                }
+            }
+            m_questions.append(question);
+        }
+        Q_EMIT questionsChanged();
+    } else if (type == "launch") {
+        openWithProgram(event["url"].toString());
     } else if (type == "error") {
         qWarning("Add-on %s failed: %s", qUtf8Printable(event["command"].toString()),
                  qUtf8Printable(event["message"].toString()));

@@ -49,16 +49,20 @@ PAGES = {
               "'text ' + event.target.value.replaceAll('\\n', '|')</script>",
     "/addon": "<title>get</title><a href=/addon-1.xpi style='position:fixed;inset:0'>add</a>",
     "/agent": "<script>document.title = navigator.userAgent</script>",
-    "/program": "<title>program</title><body style='background:#574177'>"
-                "<a href=foxcult-test:link style='position:fixed;inset:0'>open</a><script>"
-                "onclick = () => { document.title = 'opening'; setTimeout(() => {"
-                "document.body.append(Object.assign(document.createElement('iframe'),"
-                "{src: 'foxcult-test:frame'})); document.title = 'opened'}, 1000)}</script>",
-    "/ask": "<title>ask</title><body style='background:#574177'><script>onclick = () => {"
-            "let place = 'waiting'; Notification.requestPermission();"
-            "navigator.geolocation.getCurrentPosition(() => place = 'granted', () => place = 'refused');"
-            "setTimeout(() => document.title = `${isSecureContext} ${Notification.permission} "
-            "${place}`, 3000)}</script>",
+    "/program": "<title>program</title><a href=foxcult-test:link "
+                "style='position:fixed;inset:0;background:#574177'>open</a>",
+    "/ask": "<title>ask</title><body style='background:#574177'><script>let asked = 0;"
+            "onclick = async () => document.title = "
+            "`${isSecureContext} ${++asked} ${await Notification.requestPermission()}`</script>",
+    "/where": "<title>where</title><body style='background:#574177'><script>"
+              "onclick = () => navigator.geolocation.getCurrentPosition("
+              "() => document.title = 'location found', error => document.title = "
+              "`location ${['', 'refused', 'unknown', 'unknown'][error.code]}`, {timeout: 2000})</script>",
+    # A timer shows whether the page's scripts still run.
+    "/stuck": "<title>stuck</title><body style='background:#574177'><script>let ticks = 0;"
+              "const load = sessionStorage.loads = Number(sessionStorage.loads ?? 0) + 1;"
+              "setInterval(() => document.title = `load ${load} tick ${++ticks}`, 300);"
+              "onclick = () => { while (true); }</script>",
 }
 AGENTS = set()
 DOWNLOADS = []
@@ -167,6 +171,27 @@ def click(x, y, right=False):
     else:
         session.pointer.click(x, y)
     time.sleep(0.3)
+
+
+QUESTION = (0x2B, 0x32, 0x45)
+YES, NO, REMEMBER, ANSWERS = 550, 458, 353, 68  # Where the question bar has its answers.
+
+
+def asked(shown=True, timeout=10):
+    """Whether the selected tab shows a question above the page."""
+    wait(f"question {'shown' if shown else 'gone'}",
+         lambda: near(pixels("question")(300, 92), QUESTION) == shown, timeout)
+
+
+def answer(*choices):
+    time.sleep(1.2)  # The yes button ignores clicks at first.
+    for choice in choices:
+        click(choice, ANSWERS)
+
+
+def titled(pattern):
+    return wait(f"title {pattern}", lambda: next(
+        (name for name in (w["name"] for w in windows()) if re.fullmatch(pattern, name)), None))
 
 
 def space(name):
@@ -340,24 +365,84 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         visit("/program")
         title("program")
         click(300, 300)
-        title("opened")
-        time.sleep(3)
+        asked()
+        pixels("program")
+        answer(NO)
+        asked(False)
+        click(300, 300)  # A page that was refused is not asked again until it reloads.
+        time.sleep(2)
+        asked(False, 0.1)
         assert not opened.exists(), opened.read_text()
-        subprocess.run(["gio", "open", "foxcult-test:control"], env=session.env, check=True)
+        keys("-k", "F5")
+        time.sleep(1.5)
+        click(300, 300)
+        asked()
+        answer(REMEMBER, YES)
         wait("test handler", opened.exists)
-        assert opened.read_text() == "foxcult-test:control\n", opened.read_text()
-        print("PASS a page cannot start the program registered for its link")
+        click(300, 300)
+        wait("second link", lambda: opened.read_text() == "foxcult-test:link\n" * 2)
+        asked(False, 0.1)
+        print("PASS a link to another program names the site and the program, and opens on Open")
 
         keys("-M", "ctrl", "l", "-m", "ctrl")
         keys(f"{site.replace('127.0.0.1', 'localhost')}/login?user=first", "-k", "Return")
         title("login user=first")
         visit("/frame")
         title("frame no login")
+        print("PASS other sites' frames see no login")
+
         visit("/ask")
         title("ask")
         click(300, 300)
-        title("true default waiting")
-        print("PASS other sites' frames see no login, and location and notifications stay off")
+        asked()
+        pixels("ask")
+        answer(NO)
+        title("true 1 default")
+        click(300, 300)
+        title("true 2 default")
+        asked(False, 0.1)
+        keys("-k", "F5")
+        title("ask")
+        click(300, 300)
+        asked()
+        answer(REMEMBER, YES)
+        title("true 1 granted")
+        click(300, 300)
+        title("true 2 granted")
+        asked(False, 0.1)
+        visit("/where")
+        title("where")
+        click(300, 300)
+        asked()
+        visit("/plain")
+        title("plain")
+        asked(False)
+        visit("/where")
+        title("where")
+        click(300, 300)
+        asked()
+        answer(YES)
+        titled("location (found|unknown) — Foxcult")
+        print("PASS location and notifications wait for an answer, which can be remembered")
+
+        visit("/stuck")
+        titled(r"load 1 tick \d+ — Foxcult")
+        click(300, 300)
+        time.sleep(11)
+        click(300, 300)  # Gecko asks once someone tries to use the page.
+        asked(timeout=20)
+        pixels("stuck")
+        answer(NO)
+        asked(False)
+        asked(timeout=15)  # Still stuck, so it asks again.
+        answer(YES)
+        asked(False)
+        stopped = windows()[0]["name"]
+        time.sleep(1)
+        assert windows()[0]["name"] == stopped, "the stopped page still runs"
+        keys("-k", "F5")
+        titled(r"load 2 tick [3-9] — Foxcult")
+        print("PASS a stuck page can be stopped, and works again after a reload")
 
         visit("/agent")
         version = re.search(r"Firefox/(\d+)", next(iter(AGENTS)))[1]
