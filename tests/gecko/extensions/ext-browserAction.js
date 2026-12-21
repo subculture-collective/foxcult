@@ -3,7 +3,7 @@
 const { BrowserActionBase } = ChromeUtils.importESModule(
   "resource://gre/modules/ExtensionActions.sys.mjs");
 
-const { IconDetails } = ExtensionParent;
+var { IconDetails } = ExtensionParent; // Firefox's menus declare it too.
 
 // Draw an icon here, so that the host never handles an image file from an extension.
 const drawnIcons = new DefaultWeakMap(async icons => {

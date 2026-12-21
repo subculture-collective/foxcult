@@ -2,7 +2,7 @@
 // Teach Gecko's WebExtension code which of EmbedLite's windows and browsers are tabs.
 // Gecko's own adapters live in browser/ and mobile/ and expect those interfaces.
 
-var { actions, closePopup, tell: tellHost } =
+var { actions, closePopup, tell: tellHost, triggerAction } =
   ChromeUtils.importESModule("chrome://foxcult/content/Extensions.sys.mjs");
 // Gecko's own scripts define this too, but may load later.
 var { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
@@ -103,6 +103,10 @@ class TabTracker extends TabTrackerBase {
       return;
     }
     this.#watched.add(window);
+    // Firefox's menus look here for a tab.
+    window.gBrowser = { getTabForBrowser: browser => this.getTabForBrowser(browser) };
+    // Without this an add-on with a shortcut for a sidebar, such as Bitwarden, fails to start.
+    window.SidebarController = { updateShortcut() {} };
     const tabs = nodes => Array.from(nodes).filter(node => node.matches?.(TABS));
     new window.MutationObserver(records => {
       for (const { type, target, addedNodes, removedNodes } of records) {
@@ -277,6 +281,12 @@ async function createTab(context, { active, cookieStoreId, url }) {
 }
 
 Object.assign(global, { createTab, tabTracker, windowTracker });
+// Firefox's shortcuts and menus use these.
+Object.assign(global, {
+  makeWidgetId: ExtensionCommon.makeWidgetId,
+  clickModifiersFromEvent: () => [],
+  browserActionFor: ({ id }) => ({ triggerAction: () => triggerAction(id) }),
+});
 
 extensions.on("startup", (type, extension) => {
   ExtensionCommon.defineLazyGetter(extension, "tabManager", () => new TabManager(extension));

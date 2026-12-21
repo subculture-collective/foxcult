@@ -102,6 +102,11 @@ PREFS
 sed -i -e 's/ || defined(MOZ_EMBEDLITE)$//' -e '/^#elif defined(MOZ_EMBEDLITE)$/,+1d' \
     netwerk/protocol/http/nsHttpHandler.cpp
 
+# Without GTK, Gecko's text fields use Emacs keys, where Ctrl+A goes to the start of the line and
+# Ctrl+H deletes a letter. Drop the letters, and let Ctrl+A select everything as in Firefox.
+sed -i -e 's/u"a", *u"control", *u"cmd_beginLine"/u"a", u"accel", u"cmd_selectAll"/' \
+    -e '/nullptr, *u"[a-z]", *u"control",/d' dom/events/ShortcutKeyDefinitions.cpp
+
 # Mozilla bug 2065319: retry a request when the server closes the connection without answering.
 # addons.mozilla.org does that after TLS early data. Remove this once the ESR has the fix.
 git apply "$here/retry-unclean-shutdown.patch"

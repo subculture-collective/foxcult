@@ -154,6 +154,8 @@ void GeckoView::addOnEvent(const QVariantMap &event)
     } else if (type == "popup") {
         m_popup = event["id"].toString();
         Q_EMIT popupChanged();
+    } else if (type == "menu") {
+        Q_EMIT addOnMenu(event["entries"].toList());
     } else if (type == "open") {
         tabs->NewTab(event.value("url", "about:blank").toString().toUtf8().constData(),
                      ++m_persistent, false, !event["active"].toBool(), event["container"].toInt());
@@ -327,14 +329,27 @@ QPoint GeckoView::scaled(const QPointF &point) const
     return (point * window()->effectiveDevicePixelRatio()).toPoint();
 }
 
+// The engine takes the bits of mozilla::Modifiers (widget/BasicEvents.h). QtMozEmbed's own conversion
+// gives those of nsIDOMWindowUtils, where Ctrl is what the engine reads as AltGr.
+static int geckoModifiers(Qt::KeyboardModifiers modifiers)
+{
+    return (modifiers & Qt::AltModifier ? 0x1 : 0) | (modifiers & Qt::ControlModifier ? 0x8 : 0)
+        | (modifiers & Qt::MetaModifier ? 0x40 : 0) | (modifiers & Qt::ShiftModifier ? 0x200 : 0);
+}
+
 void GeckoView::key(QKeyEvent *event, bool press)
 {
     if (!m_selected)
         return;
-    const int modifiers = MozKey::QtModifierToDOMModifier(event->modifiers());
+    const int modifiers = geckoModifiers(event->modifiers());
     const int code = MozKey::QtKeyCodeToDOMKeyCode(event->key(), event->modifiers());
     const QString text = event->text();
-    const int character = !text.isEmpty() && text[0].isPrint() ? text[0].unicode() : 0;
+    int character = !text.isEmpty() && text[0].isPrint() ? text[0].unicode() : 0;
+    // With Ctrl held, Qt's text is a control character. Pages and Gecko's shortcuts need the letter.
+    if (!character && event->key() >= Qt::Key_Space && event->key() < Qt::Key_Escape) {
+        const QChar letter(event->key());
+        character = (event->modifiers() & Qt::ShiftModifier ? letter : letter.toLower()).unicode();
+    }
     auto *input = m_window->GetChromeInputSession();
     if (press)
         input->SendKeyPress(code, modifiers, character);
@@ -351,7 +366,7 @@ void GeckoView::mouse(QMouseEvent *event, EmbedLiteChromeMouseType type, int cli
                      : event->button() == Qt::RightButton ? 2 : 0;
     m_window->GetChromeContentSession()->SendMouseEvent(
         m_selected, type, at.x(), at.y(), event->timestamp(), button, event->buttons().toInt(),
-        MozKey::QtModifierToDOMModifier(event->modifiers()), clicks);
+        geckoModifiers(event->modifiers()), clicks);
 }
 
 void GeckoView::mousePressEvent(QMouseEvent *event)
@@ -377,7 +392,7 @@ void GeckoView::hoverMoveEvent(QHoverEvent *event)
     const QPoint at = scaled(event->position());
     m_window->GetChromeContentSession()->SendMouseEvent(
         m_selected, EmbedLiteChromeMouseType::Move, at.x(), at.y(), event->timestamp(), 0, 0,
-        MozKey::QtModifierToDOMModifier(event->modifiers()), 0);
+        geckoModifiers(event->modifiers()), 0);
 }
 
 void GeckoView::wheelEvent(QWheelEvent *event)
@@ -391,5 +406,5 @@ void GeckoView::wheelEvent(QWheelEvent *event)
         * window()->effectiveDevicePixelRatio();
     m_window->GetChromeContentSession()->SendWheelEvent(
         m_selected, at.x(), at.y(), event->timestamp(), -delta.x(), -delta.y(), 0,
-        MozKey::QtModifierToDOMModifier(event->modifiers()));
+        geckoModifiers(event->modifiers()));
 }

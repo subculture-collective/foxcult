@@ -58,8 +58,12 @@ window, where you can also turn off or remove an add-on.
 
 Each add-on has its button beside the address, if it comes with one. Click it to open the
 add-on's popup. Escape, a click outside and a change of tab close the popup. An add-on that asks
-for a new window gets a tab. Add-on shortcuts and menu entries do not work yet, so fill a password
-from Bitwarden's popup and not with its Ctrl+Shift+L.
+for a new window gets a tab.
+
+An add-on's shortcuts work while the page has the focus, such as Bitwarden's Ctrl+Shift+L to fill a
+login. Foxcult's own shortcuts win: Ctrl+Shift+A always opens the add-on window. A right click shows
+what add-ons offer for that spot, and nothing if they offer nothing. An add-on with several entries
+has them in a submenu under its name.
 
 ## Profile
 

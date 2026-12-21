@@ -17,10 +17,20 @@ rm -rf engine
 cp -RL --reflink=auto obj/dist/bin engine
 cp -R runtime/embedding/embedlite/components/modules/. engine/components/
 cp -R runtime/embedding/embedlite/chrome/. engine/chrome/
-# The extension adapter reuses Gecko's schemas, and its messaging from the Android port.
+# EmbedLite's phone menu cancels every right click.
+sed -i '/ContextMenuHandler\.js/d' engine/chrome/embedlite/content/embedhelper.js
+# The extension adapter reuses Gecko's schemas, its messaging from the Android port, and its
+# shortcuts and menus from Firefox desktop.
 cp -R "$here/extensions" engine/chrome/foxcult
 cp runtime/gecko-dev/mobile/shared/components/extensions/{ext-c-tabs.js,schemas/tabs.json} \
-    runtime/gecko-dev/browser/components/extensions/schemas/windows.json engine/chrome/foxcult/
+    runtime/gecko-dev/browser/components/extensions/schemas/{windows,commands,menus,menus_child}.json \
+    runtime/gecko-dev/browser/components/extensions/{parent/ext-commands,child/ext-menus-child}.js \
+    engine/chrome/foxcult/
+cp runtime/gecko-dev/browser/components/extensions/parent/ext-menus.js \
+    engine/chrome/foxcult/firefox-menus.js
+cp runtime/gecko-dev/browser/components/extensions/child/ext-menus.js \
+    engine/chrome/foxcult/ext-c-menus.js
+cp runtime/gecko-dev/browser/actors/ContextMenuChild.sys.mjs engine/actors/
 # Extensions run in their own process, which reads only this manifest.
 echo 'manifest chrome/foxcult/foxcult.manifest' >> engine/chrome.manifest
 soname=$(readelf -d engine/libxul.so | sed -n 's/.*(SONAME).*\[\(.*\)\].*/\1/p')

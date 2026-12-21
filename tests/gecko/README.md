@@ -171,13 +171,17 @@ On Sputnik it verified the following on 2026-12-19.
 
 On 2026-12-19 Bitwarden 2026.11.2 was also tried by hand in Foxcult, with a temporary Vaultwarden
 server and a made-up account. Its popup signed in, saved a login and filled it into a page, also after
-a relaunch. uBlock Origin was turned off for one site from its popup.
+a relaunch. uBlock Origin was turned off for one site from its popup. On 2026-12-21 Bitwarden's
+Ctrl+Shift+L and its menu entry each filled the login.
 
 `containers-and-extensions.patch` changes EmbedLite in these ways.
 
 - `NewTab` takes a container ID, and a replaced browser is meant to keep it.
   Restoring a session does not save container IDs yet. Each tab reports its container.
 - Tabs join the `browsers` message group. Without it Gecko skips content scripts.
+- A key press keeps its key code when it also has a character. Pages saw `keyCode` 0.
+- `prepare.sh` removes the Emacs keys that Gecko uses in text fields when it is built without GTK, so
+  Ctrl+A selects everything.
 - Child processes report their own process ID. EmbedLite reported 0 for all of
   them, so messages from different processes had the same sender ID.
 - Each browser element carries the host's tab ID, and the chrome window loads
@@ -186,8 +190,9 @@ a relaunch. uBlock Origin was turned off for one site from its popup.
 `extensions/` is the adapter that Firefox desktop and Android each write for
 themselves. It tells Gecko which browsers are tabs and passes toolbar state to
 Qt as JSON. It covers `tabs`, `browserAction` and `windows`, which reports one window and opens
-tabs in it. Extension menus, keyboard commands, the sidebar and container management are missing. So
-are the permissions that Firefox desktop defines itself, such as `bookmarks` and `history`.
+tabs in it. `build.sh` adds Firefox desktop's own code for `commands` and `menus`. The sidebar and
+container management are missing. So are the permissions that Firefox desktop defines itself, such as
+`bookmarks` and `history`.
 
 `Extensions.sys.mjs` also sends the host the installed add-ons and every question about them,
 and takes the answers. Foxcult shows these, and `tests/app.py` checks them. The test window
@@ -202,6 +207,13 @@ ignores them: anything it is told to install is installed without a question.
 - Extensions run in their own process, which reads only the engine's `chrome.manifest`. `build.sh`
   lists the adapter there. Registered from the host, it reaches only the main process, and
   `tabs.sendMessage` fails.
+- EmbedLite sends no `contextmenu` event for a right click, and its phone menu would cancel one. The
+  adapter sends it, `build.sh` removes the phone menu, and pages can show their own menus.
+- Firefox's code fills a XUL menu with the add-ons' entries. The adapter sends that to the host as
+  JSON. The host's menu does not change while it is open, so `menus.refresh()` has no effect.
+  Entries for tabs, bookmarks and toolbar buttons never appear.
+- An add-on with a shortcut for a sidebar, such as Bitwarden, fails to start unless the window has a
+  `SidebarController`. The adapter adds an empty one, and the shortcut does nothing.
 - Gecko draws each button's icon to a PNG, so Qt never reads an image file from an add-on.
 - Foxcult does not offer the optional technical data that Firefox lets an add-on collect unless
   you opt out. It stays off.

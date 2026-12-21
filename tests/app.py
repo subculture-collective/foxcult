@@ -39,6 +39,11 @@ PAGES = {
               "</script>",
     "/framed": "<script>parent.postMessage(document.cookie || 'no login', '*')</script>",
     "/plain": "<title>plain</title><body style='background:#574177'>",
+    "/keys": "<body style='background:#574177'><input autofocus value=old><script>"
+             "onkeydown = event => { if (event.key === 'b') document.title = "
+             "`${event.ctrlKey} ${event.shiftKey} ${event.keyCode} ${event.target.value}`};"
+             "oncontextmenu = event => { event.preventDefault(); document.title = 'own menu' }"
+             "</script>",
     "/addon": "<title>get</title><a href=/addon-1.xpi style='position:fixed;inset:0'>add</a>",
     "/agent": "<script>document.title = navigator.userAgent</script>",
     "/program": "<title>program</title><body style='background:#574177'>"
@@ -65,8 +70,12 @@ def addon(version):
             "manifest_version": 2, "name": "Test <b>add-on</b>", "version": str(version),
             "browser_specific_settings": {"gecko": {"id": "test@foxcult"}},
             "browser_action": {"default_icon": "icon.svg", "default_popup": "popup.html"},
-            "permissions": ["nativeMessaging", *(["downloads"] if version > 2 else [])],
+            "permissions": ["nativeMessaging", "contextMenus",
+                            *(["downloads"] if version > 2 else [])],
             "optional_permissions": ["webNavigation"],
+            "commands": {name: {"suggested_key": {"default": f"Ctrl+Shift+{key}"}, "description": name}
+                         for name, key in (("fill", "L"), ("clash", "A"),
+                                           ("_execute_sidebar_action", "S"))},
             "background": {"scripts": ["background.js"]},
             "content_scripts": [{"matches": ["http://127.0.0.1/plain"], "js": ["content.js"]}]}),
         "icon.svg": "<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32'>"
@@ -82,6 +91,11 @@ def addon(version):
                          "browser.browserAction.setBadgeBackgroundColor({color: '#21564c'});"
                          "browser.runtime.onMessage.addListener(() => "
                          "browser.tabs.create({url: 'ask.html'}));"
+                         "const tell = async text => browser.tabs.sendMessage("
+                         "(await browser.tabs.query({active: true}))[0].id, text);"
+                         "browser.commands.onCommand.addListener(tell);"
+                         "browser.contextMenus.create({id: 'entry', title: 'Fill <b>this</b>'});"
+                         "browser.contextMenus.onClicked.addListener(info => tell(info.menuItemId));"
                          + ("browser.runtime.onUpdateAvailable.addListener(() => {})"
                             if version > 2 else ""),
         "content.js": f"document.title = 'add-on {version}';"
@@ -142,8 +156,13 @@ def title(text, timeout=30):
         time.sleep(0.1)
 
 
-def click(x, y):
-    session.pointer.click(x, y)
+def click(x, y, right=False):
+    if right:
+        session.pointer.move(x, y)
+        for down in (1, 0):
+            session.pointer.event(2, "II", 0x111, down)
+    else:
+        session.pointer.click(x, y)
     time.sleep(0.3)
 
 
@@ -435,6 +454,38 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         keys("-M", "ctrl", "w", "-m", "ctrl")
         plain("add-on 1")
         print("PASS Escape, a click outside and a change of tab or focus close the popup")
+
+        def shows_page(x, y):
+            return near(pixels("menu")(x, y), (0x57, 0x41, 0x77))
+        click(300, 400, right=True)
+        wait("add-on menu", lambda: not shows_page(310, 410), 5)
+        keys("-k", "Escape")
+        wait("closed menu", lambda: shows_page(310, 410), 5)
+        title("add-on 1")
+        click(300, 400, right=True)
+        click(320, 412)
+        title("typed entry")
+        print("PASS a right click offers the add-on's menu entry, which works")
+
+        plain("add-on 1")
+        keys("-M", "ctrl", "-M", "shift", "l", "-m", "shift", "-m", "ctrl")
+        title("typed fill")
+        manage()
+        wait("add-on window", lambda: not shows_page(400, 300), 5)
+        keys("-k", "Escape")
+        wait("closed add-on window", lambda: shows_page(400, 300), 5)
+        title("typed fill")
+        print("PASS an add-on's shortcut works, but cannot take over one of Foxcult's")
+
+        visit("/keys")
+        time.sleep(1.5)
+        keys("-M", "ctrl", "a", "-m", "ctrl", "new", "-M", "ctrl", "b", "-m", "ctrl")
+        title("true false 66 new")
+        click(300, 400, right=True)
+        title("own menu")
+        assert shows_page(310, 410), "add-on menu over the page's own"
+        plain("add-on 1")
+        print("PASS pages get Ctrl with its letter, and can show a menu of their own")
 
         for choice, answer in ((584, "false"), (498, "true")):
             click(300, 300)
