@@ -292,6 +292,61 @@ Window {
         anchors { left: parent.left; right: sidebar.left; top: navigation.bottom; bottom: parent.bottom }
         focus: true
         onLeavePromptChanged: "request" in leavePrompt ? leave.open() : leave.close()
+        onAddOnMenu: entries => {
+            while (menu.count) {
+                const child = menu.menuAt(0)
+                if (child) menu.removeMenu(child)
+                else menu.removeItem(menu.itemAt(0))
+            }
+            menu.fill(entries)
+            menu.popup()
+        }
+    }
+
+    // Entries that add-ons put in the page's context menu.
+    component AddOnEntry: MenuItem {
+        id: addOnEntry
+        contentItem: Label {
+            leftPadding: addOnEntry.checkable ? addOnEntry.indicator.width + 6 : 0
+            rightPadding: addOnEntry.subMenu ? 20 : 0
+            text: addOnEntry.text
+            textFormat: Text.PlainText
+            opacity: addOnEntry.enabled ? 1 : 0.4
+            elide: Text.ElideRight
+            verticalAlignment: Text.AlignVCenter
+        }
+    }
+    component AddOnMenu: Menu {
+        id: addOnMenu
+        delegate: AddOnEntry {}
+        // Objects without a parent are garbage-collected, and addMenu() does not give them one.
+        function fill(entries) {
+            for (const { entry, kind, text, enabled, checkable, checked, entries: inner } of entries) {
+                if (kind === "menuseparator") {
+                    addItem(separators.createObject(addOnMenu))
+                } else if (kind === "menu") {
+                    const child = submenus.createObject(addOnMenu, { title: text, enabled })
+                    child.fill(inner)
+                    addMenu(child)
+                } else {
+                    const item = items.createObject(addOnMenu, { text, enabled, checkable, checked })
+                    item.triggered.connect(() => page.commandAddOns({ command: "chooseMenu", entry }))
+                    addItem(item)
+                }
+            }
+        }
+    }
+    Component { id: items; AddOnEntry {} }
+    Component { id: separators; MenuSeparator {} }
+    Component { id: submenus; AddOnMenu {} }
+    AddOnMenu {
+        id: menu
+        modal: true
+        dim: false
+        onClosed: {
+            host.focusPage()
+            page.commandAddOns({ command: "closeMenu" })
+        }
     }
 
     // A page with unsaved input asks before its tab closes or moves on.

@@ -288,3 +288,15 @@ index 2cad054..8ecbb9e 100644
  
    return NS_OK;
  }
+diff --git a/embedding/embedlite/embedshared/nsWindow.cpp b/embedding/embedlite/embedshared/nsWindow.cpp
+--- a/embedding/embedlite/embedshared/nsWindow.cpp
++++ b/embedding/embedlite/embedshared/nsWindow.cpp
+@@ -155,7 +155,7 @@
+ {
+   aEvent.mModifiers =
+     Modifiers(aModifiers) | ChromeKeyModifiers(aCharCode);
+-  aEvent.mKeyCode = aCharCode ? 0 : aDomKeyCode;
++  aEvent.mKeyCode = aDomKeyCode;
+   aEvent.mCharCode = aCharCode;
+   aEvent.mLocation = eKeyLocationStandard;
+   aEvent.mRefPoint = LayoutDeviceIntPoint(0, 0);

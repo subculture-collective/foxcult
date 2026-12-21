@@ -6,6 +6,26 @@
     "manifest": ["browser_action", "action"],
     "paths": [["browserAction"], ["action"]]
   },
+  "commands": {
+    "url": "chrome://foxcult/content/ext-commands.js",
+    "schema": "chrome://foxcult/content/commands.json",
+    "scopes": ["addon_parent"],
+    "events": ["uninstall"],
+    "manifest": ["commands"],
+    "paths": [["commands"]]
+  },
+  "menusChild": {
+    "schema": "chrome://foxcult/content/menus_child.json",
+    "scopes": ["addon_child", "content_child"]
+  },
+  "menusInternal": {
+    "url": "chrome://foxcult/content/ext-menus.js",
+    "schema": "chrome://foxcult/content/menus.json",
+    "scopes": ["addon_parent"],
+    "events": ["startup"],
+    "permissions": ["menus", "contextMenus"],
+    "paths": [["contextMenus"], ["menus"], ["menusInternal"]]
+  },
   "tabs": {
     "url": "chrome://foxcult/content/ext-tabs.js",
     "schema": "chrome://foxcult/content/tabs.json",

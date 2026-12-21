@@ -54,6 +54,8 @@ Q_SIGNALS:
     void addOnsChanged();
     void buttonsChanged();
     void popupChanged();
+    // A right click for which add-ons have menu entries.
+    void addOnMenu(const QVariantList &entries);
 
 protected:
     QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override;
