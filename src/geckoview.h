@@ -3,6 +3,7 @@
 #include <atomic>
 
 #include <QQuickItem>
+#include <QSet>
 #include <QVariantList>
 
 #include "mozilla/embedlite/EmbedLiteApp.h"
@@ -105,6 +106,7 @@ private:
     QVariantMap m_addOns;
     QVariantMap m_buttons;
     QVariantList m_questions;
+    QSet<int> m_declined; // Questions answered for the user, by number.
     QString m_popup;
     quint64 m_selected = 0;
     quint64 m_persistent = 0;

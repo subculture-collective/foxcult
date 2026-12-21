@@ -6,85 +6,118 @@ import { commands, tell } from "chrome://foxcult/content/Extensions.sys.mjs";
 import { setTimeout } from "resource://gre/modules/Timer.sys.mjs";
 
 const { ALLOW_ACTION, DENY_ACTION } = Ci.nsIPermissionManager;
+// A page cannot pile up more questions than this in its tab.
+const MOST = 5;
 
-// By number. Each has its tab, its browser and the answers that wait for it.
+// By number. Each has its tab, its browser and the replies that wait for its answer.
 const questions = new Map();
 let last = 0;
+// What each tab's page was refused without Remember. Like Firefox, it is not asked again until
+// the page moves on.
+const refused = new WeakMap();
 
 function publish() {
-  for (const [number, question] of questions) {
-    if (!question.browser.isConnected) {
-      forget(number, false); // Its tab has closed.
-    }
-  }
   tell("questions", {
     questions: Array.from(questions, ([number, { tab, kind, site, url }]) =>
       ({ number, tab, kind, site, url })),
   });
 }
 
-function forget(number, ...answer) {
+// answer is { yes, remember }, or nothing when the question went away unanswered.
+function forget(number, answer) {
   const question = questions.get(number);
+  if (!question) {
+    return false;
+  }
   questions.delete(number);
-  question?.answers.forEach(reply => reply(...answer));
+  if (answer && !answer.yes && !answer.remember && question.kind !== "stuck") {
+    refused.get(question.browser)?.add(question.key);
+  }
+  for (const reply of question.replies) {
+    try {
+      reply(answer ?? {});
+    } catch (error) {
+      console.error(error); // Gecko refuses answers for a request whose tab has gone.
+    }
+  }
+  return true;
 }
 
-// A page that moves on takes its questions with it, unanswered.
+function drop(matches) {
+  let dropped = false;
+  for (const [number, question] of questions) {
+    if (matches(question)) {
+      dropped = forget(number) || dropped;
+    }
+  }
+  if (dropped) {
+    publish();
+  }
+}
+
+// A page that moves on takes its questions and refusals with it, and so does a closed tab.
 const watching = new WeakMap();
+const windows = new WeakSet();
 function watch(browser) {
   if (watching.has(browser)) {
     return;
+  }
+  const window = browser.documentGlobal;
+  if (!windows.has(window)) {
+    windows.add(window);
+    new window.MutationObserver(() => drop(question => !question.browser.isConnected))
+      .observe(window.document.documentElement, { childList: true, subtree: true });
   }
   const listener = {
     QueryInterface: ChromeUtils.generateQI(["nsIWebProgressListener", "nsISupportsWeakReference"]),
     onLocationChange(progress, request, location, flags) {
       if (progress.isTopLevel && !(flags & Ci.nsIWebProgressListener.LOCATION_CHANGE_SAME_DOCUMENT)) {
+        refused.get(browser).clear();
         drop(question => question.browser === browser);
       }
     },
   };
   watching.set(browser, listener); // The browser only keeps a weak reference.
+  refused.set(browser, new Set());
   browser.addProgressListener(listener, Ci.nsIWebProgress.NOTIFY_LOCATION);
 }
 
-function drop(matches) {
-  for (const [number, question] of questions) {
-    if (matches(question)) {
-      forget(number, false);
-    }
-  }
-  publish();
-}
-
-// reply(yes, remember) gets the answer. A page that asks the same again waits for the same answer.
-function ask(browser, { url = "", ...details }, reply) {
-  details.url = url;
+// reply({ yes, remember }) gets the answer. A page that asks the same again waits for the same
+// answer. Returns the question's number, or 0 if the answer was no straight away.
+function ask(browser, { kind, site, url = "" }, reply) {
   const tab = Number(browser?.getAttribute("embedlite-tab"));
+  // Closed tabs and pages that are not tabs, such as an add-on's own, cannot be asked.
   if (!tab || !browser.isConnected) {
-    reply(false);
+    reply({});
     return 0;
   }
-  for (const [number, question] of questions) {
-    if (question.browser === browser && ["kind", "site", "url"].every(
-      key => question[key] === details[key])) {
-      question.answers.push(reply);
-      return number;
-    }
-  }
   watch(browser);
-  questions.set(++last, { ...details, tab, browser, answers: [reply] });
+  const key = `${kind} ${site} ${url.split(":")[0]}`;
+  const mine = Array.from(questions).filter(([, question]) => question.browser === browser);
+  const same = mine.find(([, question]) => question.kind === kind && question.site === site &&
+                                          question.url === url);
+  if (same) {
+    same[1].replies.push(reply);
+    return same[0];
+  }
+  if (refused.get(browser).has(key) || mine.length >= MOST) {
+    reply({});
+    return 0;
+  }
+  questions.set(++last, { kind, site, url, key, tab, browser, replies: [reply] });
   publish();
   return last;
 }
 
 commands.answerQuestion = async ({ number, yes, remember }) => {
-  forget(number, !!yes, !!remember);
-  publish();
+  if (forget(number, { yes: !!yes, remember: !!remember })) {
+    publish();
+  }
 };
 
-function siteOf(uri) {
+function siteOf(principal) {
   try {
-    return uri.displayHostPort;
+    return principal?.isContentPrincipal ? principal.URI.displayHostPort : "";
   } catch {
     return "";
   }
@@ -98,9 +131,12 @@ class PermissionPrompt {
   prompt(request) {
     const types = request.types.QueryInterface(Ci.nsIArray);
     const type = types.length === 1 ? types.queryElementAt(0, Ci.nsIContentPermissionType).type : "";
-    const { principal } = request;
-    const site = principal.isContentPrincipal ? siteOf(principal.URI) : "";
-    if (!PERMISSIONS[type] || !site) {
+    // A frame asks on behalf of the page around it, which keeps the answer.
+    const principal = PERMISSIONS[type] ? request.getDelegatePrincipal(type) : null;
+    const site = siteOf(principal);
+    // Like Firefox, notifications are asked about only after a click or a key.
+    if (!site || request.isRequestDelegatedToUnsafeThirdParty ||
+        type === "desktop-notification" && !request.hasValidTransientUserGestureActivation) {
       request.cancel();
       return;
     }
@@ -109,7 +145,7 @@ class PermissionPrompt {
       known === ALLOW_ACTION ? request.allow() : request.cancel();
       return;
     }
-    ask(request.element, { kind: PERMISSIONS[type], site }, (yes, remember) => {
+    ask(request.element, { kind: PERMISSIONS[type], site }, ({ yes, remember }) => {
       if (remember && !principal.privateBrowsingId) {
         Services.perms.addFromPrincipal(principal, type, yes ? ALLOW_ACTION : DENY_ACTION);
       }
@@ -124,7 +160,7 @@ class ProgramChooser {
   QueryInterface = ChromeUtils.generateQI(["nsIContentDispatchChooser"]);
 
   async handleURI(handler, uri, principal, context) {
-    const site = principal?.isContentPrincipal ? siteOf(principal.URI) : "";
+    const site = siteOf(principal);
     if (!site || !context?.topFrameElement) {
       return; // Only pages ask. Nothing else in Foxcult opens these links.
     }
@@ -137,7 +173,7 @@ class ProgramChooser {
       }
       return;
     }
-    ask(context.topFrameElement, { kind: "program", site, url: uri.spec }, (yes, remember) => {
+    ask(context.topFrameElement, { kind: "program", site, url: uri.spec }, ({ yes, remember }) => {
       if (remember && !principal.privateBrowsingId) {
         Services.perms.addFromPrincipal(principal, permission, yes ? ALLOW_ACTION : DENY_ACTION);
       }
@@ -148,17 +184,24 @@ class ProgramChooser {
   }
 }
 
-// Each hang Gecko reports, and its question while one is shown.
+// Each hang Gecko reports, with the number of its question or, while the user waits, a token.
 const hangs = new Map();
 const WAIT = 10000;
 
 function askAboutHang(report) {
-  const browser = report.scriptBrowser;
-  if (!browser?.isConnected) {
+  let browser;
+  try {
+    browser = report.scriptBrowser;
+  } catch {} // The process has gone.
+  let site = "";
+  try {
+    site = browser.currentURI.displayHostPort;
+  } catch {} // A page without a host, or no browser.
+  if (!browser?.isConnected || !Number(browser.getAttribute("embedlite-tab"))) {
     hangs.delete(report);
     return;
   }
-  hangs.set(report, ask(browser, { kind: "stuck", site: siteOf(browser.currentURI) }, stop => {
+  hangs.set(report, ask(browser, { kind: "stuck", site }, ({ yes: stop }) => {
     if (!hangs.has(report)) {
       return; // The script finished.
     }
@@ -168,9 +211,9 @@ function askAboutHang(report) {
       return;
     }
     // Gecko reports a hang once. Ask again if the script is still running later.
-    report.userCanceled();
-    hangs.set(report, 0);
-    setTimeout(() => hangs.get(report) === 0 && askAboutHang(report), WAIT);
+    const waiting = {};
+    hangs.set(report, waiting);
+    setTimeout(() => hangs.get(report) === waiting && askAboutHang(report), WAIT);
   }));
 }
 
@@ -185,8 +228,7 @@ Services.obs.addObserver(subject => {
   const report = subject.QueryInterface(Ci.nsIHangReport);
   const number = hangs.get(report);
   hangs.delete(report);
-  if (number) {
-    questions.delete(number);
+  if (typeof number === "number" && questions.delete(number)) {
     publish();
   }
 }, "clear-hang-report");

@@ -204,10 +204,15 @@ void GeckoView::addOnEvent(const QVariantMap &event)
         for (const QVariant &item : event["questions"].toList()) {
             auto question = item.toMap();
             if (question["kind"] == "program") {
-                question["program"] = programFor(question["url"].toString());
+                const int number = question["number"].toInt();
+                if (!m_declined.contains(number))
+                    question["program"] = programFor(question["url"].toString());
                 if (question["program"].toString().isEmpty()) {
                     // Nothing on this computer opens such links, so there is nothing to ask.
-                    commandAddOns({{"command", "answerQuestion"}, {"number", question["number"]}});
+                    if (!m_declined.contains(number)) {
+                        m_declined.insert(number);
+                        commandAddOns({{"command", "answerQuestion"}, {"number", number}});
+                    }
                     continue;
                 }
             }

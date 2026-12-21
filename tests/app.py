@@ -60,7 +60,8 @@ PAGES = {
               "`location ${['', 'refused', 'unknown', 'unknown'][error.code]}`, {timeout: 2000})</script>",
     # A timer shows whether the page's scripts still run.
     "/stuck": "<title>stuck</title><body style='background:#574177'><script>let ticks = 0;"
-              "setInterval(() => document.title = `tick ${++ticks}`, 300);"
+              "const load = sessionStorage.loads = Number(sessionStorage.loads ?? 0) + 1;"
+              "setInterval(() => document.title = `load ${load} tick ${++ticks}`, 300);"
               "onclick = () => { while (true); }</script>",
 }
 AGENTS = set()
@@ -368,8 +369,12 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         pixels("program")
         answer(NO)
         asked(False)
+        click(300, 300)  # A page that was refused is not asked again until it reloads.
         time.sleep(2)
+        asked(False, 0.1)
         assert not opened.exists(), opened.read_text()
+        keys("-k", "F5")
+        time.sleep(1.5)
         click(300, 300)
         asked()
         answer(REMEMBER, YES)
@@ -394,11 +399,16 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         answer(NO)
         title("true 1 default")
         click(300, 300)
+        title("true 2 default")
+        asked(False, 0.1)
+        keys("-k", "F5")
+        title("ask")
+        click(300, 300)
         asked()
         answer(REMEMBER, YES)
-        title("true 2 granted")
+        title("true 1 granted")
         click(300, 300)
-        title("true 3 granted")
+        title("true 2 granted")
         asked(False, 0.1)
         visit("/where")
         title("where")
@@ -416,7 +426,7 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         print("PASS location and notifications wait for an answer, which can be remembered")
 
         visit("/stuck")
-        titled(r"tick \d+ — Foxcult")
+        titled(r"load 1 tick \d+ — Foxcult")
         click(300, 300)
         time.sleep(11)
         click(300, 300)  # Gecko asks once someone tries to use the page.
@@ -427,8 +437,11 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         asked(timeout=15)  # Still stuck, so it asks again.
         answer(YES)
         asked(False)
+        stopped = windows()[0]["name"]
+        time.sleep(1)
+        assert windows()[0]["name"] == stopped, "the stopped page still runs"
         keys("-k", "F5")
-        titled(r"tick [3-9] — Foxcult")
+        titled(r"load 2 tick [3-9] — Foxcult")
         print("PASS a stuck page can be stopped, and works again after a reload")
 
         visit("/agent")

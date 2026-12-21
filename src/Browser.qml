@@ -332,15 +332,30 @@ Window {
         border.color: "#56637a"
         MouseArea { anchors.fill: parent }
         Timer { id: settle; interval: 1000 }
-        Label {
+        // Also for a question that appeared while Foxcult was in the background.
+        Connections {
+            target: host
+            function onActiveChanged() { if (host.active) settle.restart() }
+        }
+        Column {
             anchors { left: parent.left; leftMargin: 10; right: choices.left; rightMargin: 8
                       verticalCenter: parent.verticalCenter }
-            text: `${ask.asked?.site || "This page"} ${ask.words[0]}`
-            textFormat: Text.PlainText
-            color: "#f1f5fa"
-            wrapMode: Text.Wrap
-            maximumLineCount: 2
-            elide: Text.ElideRight
+            // A long name loses its start, so the part that says whose site it is stays.
+            Label {
+                width: parent.width
+                text: ask.asked?.site || "This page"
+                textFormat: Text.PlainText
+                color: "#f1f5fa"
+                font.bold: true
+                elide: Text.ElideLeft
+            }
+            Label {
+                width: parent.width
+                text: ask.words[0]
+                textFormat: Text.PlainText
+                color: "#f1f5fa"
+                elide: Text.ElideRight
+            }
         }
         Row {
             id: choices

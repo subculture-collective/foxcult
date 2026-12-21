@@ -201,7 +201,8 @@ ignores them: anything it is told to install is installed without a question.
 prompt and its chooser for links to other programs, which send phone-browser messages that
 Foxcult's window does not receive. EmbedLite's prompt also keeps a question nobody answered, and then
 never asks that site again until a restart. Foxcult's questions wait with their tab and go away when
-the page moves on. The host finds the desktop's default program for a link with GIO and starts it,
+the page moves on. As in Firefox, a frame's request is kept for the page around it, notifications
+need a click or a key first, and a tab holds at most five questions. The host finds the desktop's default program for a link with GIO and starts it,
 because Gecko's Qt port cannot. The module also asks about Gecko's hang reports, which need
 `dom.use_watchdog`. **Stop page** blocks the page's scripts until it reloads, as **Stop It** does
 in Firefox.

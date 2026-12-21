@@ -51,7 +51,8 @@ files are not shared yet.
 A page that wants your location, wants to show notifications or wants to open a link in another
 program asks above the page. The question names the site, and for a link the program. It waits with
 its tab until you answer, and goes away when the page moves on. Tick **Remember** to keep the answer
-for that site. A page whose script has run for 10 seconds offers **Stop page** once you try to use
+for that site. Without it, a page you refused is not asked again until it reloads. Notifications
+are asked about only after you click or type in the page. A page whose script has run for 10 seconds offers **Stop page** once you try to use
 it. That stops the page's scripts until you reload it.
 
 ## Add-ons
