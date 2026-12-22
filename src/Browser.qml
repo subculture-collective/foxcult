@@ -51,9 +51,13 @@ Window {
     // Whether a page fills the window, which then fills the screen. Anything of Foxcult's own that
     // needs the user ends that.
     readonly property bool interrupted: address.activeFocus
-        || [ask, chooser, crashed, findBar, leave, question, download, downloads, addOns, answers,
-            linkPicker, offer, removal, spaceEditor, essentialEditor, groupEditor]
+        || asking || (selected?.crashed ?? false)
+        || [chooser, findBar, leave, question, download, downloads, addOns, answers, linkPicker,
+            offer, removal, spaceEditor, essentialEditor, groupEditor]
             .some(item => item.visible)
+    // The question bar is for any question but the one for files, which the chooser asks.
+    readonly property bool asking: page.questions.some(
+        question => question.tab === tabId && question.kind !== "file")
     readonly property bool filled: page.fullscreen.tab === tabId && !interrupted
     readonly property bool refused: interrupted && page.fullscreen.tab !== undefined
     onRefusedChanged: if (refused) Qt.callLater(page.leaveFullscreen)
@@ -91,6 +95,13 @@ Window {
     // one that the user asked for. The first one at launch and the one after the only tab closed
     // count as asked for. In a tab that a page opened, such as a sign-in, the page gets the keys.
     property bool opening: true
+    // What the user presses in a half is for that half's tab, so it is selected first.
+    property var pressed
+    function use(tab, action) {
+        if (tab === tabId) return action?.()
+        pressed = { tab, action }
+        page.selectTab(tab)
+    }
     function openSpace(container) {
         const tab = page.lastUsed(container)
         if (tab) page.selectTab(tab)
@@ -137,6 +148,8 @@ Window {
         if (!tabId) opening = true
         // Let both the tab ID and URL settle before moving focus.
         Qt.callLater(focusNewTab)
+        if (pressed?.tab === tabId) pressed.action?.()
+        pressed = undefined
     }
     // The page's menu goes when its tab moves on.
     readonly property bool loading: selected?.loading ?? false
@@ -182,6 +195,14 @@ Window {
     Shortcut { sequence: "Alt+Left"; onActivated: page.back(host.tabId) }
     Shortcut { sequence: "Alt+Right"; onActivated: page.forward(host.tabId) }
     Shortcut { sequences: ["Ctrl+R", "F5"]; onActivated: page.reload(host.tabId) }
+    // The other half of a split. Pages get F6 without one.
+    Shortcut {
+        sequence: "F6"
+        enabled: host.split !== undefined
+        autoRepeat: false
+        onActivated: page.selectTab(host.split.left === host.tabId ? host.split.right
+                                                                  : host.split.left)
+    }
 
     Row {
         id: navigation
@@ -961,16 +982,21 @@ Window {
         onPageMenu: clicked => menu.show(clicked)
     }
 
-    // The part of the page area that the selected tab has.
-    Item {
-        id: pane
-        readonly property bool second: host.split?.right === host.tabId
+    // The part of the page area that one half has, or all of it without a split.
+    component Half: Item {
+        property bool second
         readonly property real edge: Math.round(page.width * (host.split?.ratio ?? 1))
         readonly property real gap: host.split ? divider.width / 2 : 0
         x: page.x + (second ? edge + gap : 0)
         y: page.y + gap
         width: second ? page.width - edge - gap : edge - gap
         height: page.height - gap
+    }
+
+    // The selected tab's part.
+    Half {
+        id: pane
+        second: host.split?.right === host.tabId
     }
 
     // Marks the selected half.
@@ -1245,114 +1271,164 @@ Window {
         }
     }
 
-    // The selected tab's page process stopped. Gecko starts a new one when the page reloads.
-    Rectangle {
-        id: crashed
-        anchors.fill: pane
-        visible: host.selected?.crashed ?? false
-        color: theme.window
-        // Keep the pointer off the stopped page.
-        MouseArea {
-            anchors.fill: parent
-            hoverEnabled: true
-            onWheel: wheel => wheel.accepted = true
-        }
-        Column {
-            anchors.centerIn: parent
-            spacing: 12
-            Label {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: "This page stopped working."
-                font.pixelSize: 18
-            }
-            Button {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: "Reload"
-                focusPolicy: Qt.NoFocus
-                onClicked: { host.focusPage(); page.reload(host.tabId) }
-            }
+    // A mouse's back and forward buttons are for the half under the pointer.
+    MouseArea {
+        anchors.fill: page
+        acceptedButtons: Qt.BackButton | Qt.ForwardButton
+        onPressed: mouse => {
+            const split = host.split
+            const tab = !split ? host.tabId
+                : mouse.x < page.width * split.ratio ? split.left : split.right
+            const back = mouse.button === Qt.BackButton
+            host.use(tab, () => back ? page.back(tab) : page.forward(tab))
         }
     }
 
-    // The selected tab's first question. Others wait with their tabs.
-    Rectangle {
-        id: ask
-        // The chooser asks for files.
-        readonly property var asked: page.questions.find(
-            question => question.tab === host.tabId && question.kind !== "file")
-        readonly property int number: asked?.number ?? 0
-        readonly property var words: ({
-            location: ["wants to know your location.", "Allow", "Block"],
-            notifications: ["wants to show notifications.", "Allow", "Block"],
-            window: [`wants to open ${asked?.host || "a window"}.`, "Open", "Block"],
-            program: [`wants to open a ${(asked?.url ?? "").split(":")[0]}: link with `
-                      + `${asked?.program}.`, "Open", "Cancel"],
-            stuck: ["is not responding.", "Stop page", "Wait"],
-        })[asked?.kind] ?? ["", "", ""]
-        function answer(yes) {
-            page.commandAddOns({ command: "answerQuestion", number, yes,
-                                 remember: remember.visible && remember.checked })
-            host.focusPage()
-        }
-        // A click meant for the page must not answer a question that just appeared.
-        onNumberChanged: {
-            remember.checked = false
-            settle.restart()
-        }
-        visible: number > 0
-        anchors { left: pane.left; right: pane.right; top: pane.top }
-        height: 56
-        color: theme.bar
-        border.color: theme.line
-        MouseArea { anchors.fill: parent }
-        Timer { id: settle; interval: 1000 }
-        // Also for a question that appeared while Foxcult was in the background.
-        Connections {
-            target: host
-            function onActiveChanged() { if (host.active) settle.restart() }
-        }
-        Column {
-            anchors { left: parent.left; leftMargin: 10; right: choices.left; rightMargin: 8
-                      verticalCenter: parent.verticalCenter }
-            // A long name loses its start, so the part that says whose site it is stays.
-            Label {
+    // What each half that shows needs from the user, on that half: a stopped page, or a question.
+    Repeater {
+        model: host.split ? 2 : 1
+        Half {
+            id: half
+            required property int index
+            second: index === 1
+            readonly property var tab: !host.split ? host.selected : page.tabs.find(
+                tab => tab.id === (second ? host.split.right : host.split.left))
+            readonly property real tabId: tab?.id ?? 0
+
+            // Its page process stopped. Gecko starts a new one when the page reloads.
+            Rectangle {
+                anchors.fill: parent
+                visible: half.tab?.crashed ?? false
+                color: theme.window
+                // Keep the pointer off the stopped page.
+                MouseArea {
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onPressed: host.use(half.tabId)
+                    onWheel: wheel => wheel.accepted = true
+                }
+                Column {
+                    anchors.centerIn: parent
+                    width: parent.width - 20
+                    spacing: 12
+                    Label {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        text: "This page stopped working."
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 18
+                    }
+                    Button {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: "Reload"
+                        focusPolicy: Qt.NoFocus
+                        onClicked: {
+                            const tab = half.tabId
+                            host.focusPage()
+                            host.use(tab, () => page.reload(tab))
+                        }
+                    }
+                }
+            }
+
+            // The tab's first question. Others wait with their tabs.
+            Rectangle {
+                id: ask
+                // The chooser asks for the selected tab's files.
+                readonly property var asked: page.questions.find(question =>
+                    question.tab === half.tabId
+                    && (question.kind !== "file" || half.tabId !== host.tabId))
+                readonly property int number: asked?.number ?? 0
+                readonly property bool file: asked?.kind === "file"
+                readonly property var words: ({
+                    location: ["wants to know your location.", "Allow", "Block"],
+                    notifications: ["wants to show notifications.", "Allow", "Block"],
+                    window: [`wants to open ${asked?.host || "a window"}.`, "Open", "Block"],
+                    program: [`wants to open a ${(asked?.url ?? "").split(":")[0]}: link with `
+                              + `${asked?.program}.`, "Open", "Cancel"],
+                    stuck: ["is not responding.", "Stop page", "Wait"],
+                    file: [asked?.multiple ? "wants files." : "wants a file.", "Choose…", "Cancel"],
+                })[asked?.kind] ?? ["", "", ""]
+                // A narrow half has the answers below the question.
+                readonly property bool narrow: width < 480
+                function answer(yes) {
+                    const command = { command: "answerQuestion", number, yes,
+                                      remember: remember.visible && remember.checked }
+                    // Choosing files waits for the chooser, which the selected tab gets.
+                    const choose = file && yes
+                    host.focusPage()
+                    host.use(half.tabId, () => { if (!choose) page.commandAddOns(command) })
+                }
+                // A click meant for the page must not answer a question that just appeared.
+                onNumberChanged: {
+                    remember.checked = false
+                    settle.restart()
+                }
+                visible: number > 0
                 width: parent.width
-                text: ask.asked?.site || "This page"
-                textFormat: Text.PlainText
-                font.bold: true
-                elide: Text.ElideLeft
-            }
-            Label {
-                width: parent.width
-                text: ask.words[0]
-                textFormat: Text.PlainText
-                // It ends with the name of the site that the window is from.
-                elide: ask.asked?.kind === "window" ? Text.ElideMiddle : Text.ElideRight
-            }
-        }
-        Row {
-            id: choices
-            anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
-            spacing: 8
-            CheckBox {
-                id: remember
-                visible: ask.asked?.kind !== "stuck"
-                width: 110
-                text: "Remember"
-                focusPolicy: Qt.NoFocus
-            }
-            Button {
-                width: 84
-                text: ask.words[2]
-                focusPolicy: Qt.NoFocus
-                onClicked: ask.answer(false)
-            }
-            Button {
-                width: 84
-                enabled: !settle.running
-                text: ask.words[1]
-                focusPolicy: Qt.NoFocus
-                onClicked: ask.answer(true)
+                height: narrow ? Math.min(parent.height, wording.height + choices.height + 16) : 56
+                clip: true
+                color: theme.bar
+                border.color: theme.line
+                MouseArea {
+                    anchors.fill: parent
+                    onPressed: host.use(half.tabId)
+                }
+                Timer { id: settle; interval: 1000; running: true }
+                // Also for a question that appeared while Foxcult was in the background.
+                Connections {
+                    target: host
+                    function onActiveChanged() { if (host.active) settle.restart() }
+                }
+                Column {
+                    id: wording
+                    x: 10
+                    y: ask.narrow ? 6 : (ask.height - height) / 2
+                    width: ask.width - (ask.narrow ? 20 : choices.width + 26)
+                    // A long name loses its start, so the part that says whose site it is stays.
+                    Label {
+                        width: parent.width
+                        text: ask.asked?.site || "This page"
+                        textFormat: Text.PlainText
+                        font.bold: true
+                        elide: Text.ElideLeft
+                    }
+                    Label {
+                        width: parent.width
+                        text: ask.words[0]
+                        textFormat: Text.PlainText
+                        wrapMode: ask.narrow ? Text.Wrap : Text.NoWrap
+                        // It ends with the name of the site that the window is from.
+                        elide: ask.asked?.kind === "window" ? Text.ElideMiddle : Text.ElideRight
+                    }
+                }
+                Flow {
+                    id: choices
+                    x: ask.narrow ? 8 : ask.width - width - 8
+                    y: ask.narrow ? wording.y + wording.height + 4 : (ask.height - height) / 2
+                    width: ask.narrow ? ask.width - 12 : (remember.visible ? 118 : 0) + 176
+                    spacing: ask.narrow ? 4 : 8
+                    CheckBox {
+                        id: remember
+                        visible: !["stuck", "file"].includes(ask.asked?.kind)
+                        width: 110
+                        text: "Remember"
+                        focusPolicy: Qt.NoFocus
+                    }
+                    Button {
+                        width: ask.narrow ? 76 : 84
+                        text: ask.words[2]
+                        focusPolicy: Qt.NoFocus
+                        onClicked: ask.answer(false)
+                    }
+                    Button {
+                        width: ask.narrow ? 76 : 84
+                        enabled: !settle.running
+                        text: ask.words[1]
+                        focusPolicy: Qt.NoFocus
+                        onClicked: ask.answer(true)
+                    }
+                }
             }
         }
     }
@@ -1649,21 +1725,44 @@ Window {
         }
     }
 
+    // The half whose page asks to be left.
+    Half {
+        id: leaving
+        second: host.split?.right === page.leavePrompt.tab
+    }
+
     // A page with unsaved input asks before its tab closes or moves on.
     Dialog {
         id: leave
         palette: host.palette
+        // Over its own half, which may be the other one, or else over the window.
+        parent: host.split && [host.split.left, host.split.right].includes(page.leavePrompt.tab)
+            ? leaving : host.contentItem
         anchors.centerIn: parent
-        width: Math.min(420, parent.width - 40)
+        width: Math.min(420, parent.width - 12)
         modal: true
         focus: true
         closePolicy: Popup.CloseOnEscape
         title: "Leave this page?"
-        Label {
+        // Two halves can be on the same site, but the name still tells whose text this is.
+        readonly property var asking: page.tabs.find(tab => tab.id === page.leavePrompt.tab)
+        Column {
             width: parent.width
-            text: page.leavePrompt.text ?? ""
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
+            spacing: 8
+            // A long name loses its start, so the part that says whose site it is stays.
+            Label {
+                width: parent.width
+                text: leave.asking?.url.split(/[\/?#]/)[2] ?? "This page"
+                textFormat: Text.PlainText
+                font.bold: true
+                elide: Text.ElideLeft
+            }
+            Label {
+                width: parent.width
+                text: page.leavePrompt.text ?? ""
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+            }
         }
         footer: DialogButtonBox {
             Button {

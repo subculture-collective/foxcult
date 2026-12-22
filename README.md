@@ -131,7 +131,11 @@ link's new tab joins the group of the tab it came from. Pinned tabs are never in
 goes away with its last tab. Groups are saved with the tabs.
 
 **Show beside current tab**, in the same menu, puts that tab at the right of the one you are on. Both
-pages stay live. A blue line marks the half you are using: click in the other half to use that one.
+pages stay live. A blue line marks the half you are using: click in the other half, or press F6, to
+use that one. Typing, shortcuts and the buttons at the top act on that half, and a mouse's back and
+forward buttons on the half under the pointer, which they select. A question from either page, or its
+stopped-page notice, shows on that page's own half, and using it selects the half. **Leave this
+page?** appears over the half that asks. Either half can fill the screen, and Escape brings both back.
 Drag the divider to resize them. The pair shows whenever you select either tab, and **End split
 view** in the menu of either one takes it apart. When you close one half, the other takes the whole
 width. In a narrow window only the selected tab shows. Pairs are not saved with the tabs.
@@ -194,6 +198,7 @@ If a page's process stops, the page says so. **Reload** starts it again, without
 | Move the tab up or down | Ctrl+Shift+PageUp, Ctrl+Shift+PageDown |
 | Enter an address or a search | Ctrl+L |
 | Return to the page | Escape |
+| Use the other half of a split view | F6 |
 | Back, Forward | Alt+Left, Alt+Right |
 | Reload | Ctrl+R or F5 |
 | Find in page | Ctrl+F |
@@ -307,11 +312,11 @@ CTest checks the launcher, the profile rules and the handover to a running Foxcu
 engine. `tests/app.py` runs the real browser in a private headless Sway with its own home, and tests
 sound with a private PipeWire that has no real sound card. It needs Sway, wtype, grim, wl-clipboard,
 PipeWire, WirePlumber, pipewire-pulse, libpulse, qtengine, dbus and xdg-utils. It takes about two
-minutes, because Gecko checks for add-on updates at most twice a minute. Its twenty-four parts run
+minutes, because Gecko checks for add-on updates at most twice a minute. Its twenty-five parts run
 at the same time: `sessions`, `arranging`, `closing`, `ordering`, `grouping`, `splitting`,
-`filling`, `linking`, `sending`, `interrupting`, `showing`, `essentials`, `assigning`, `pages`,
-`finding`, `addons`, `updates`, `saving`, `starting`, `menus`, `clicking`, `installing`, `theming`
-and `signing`. Name one to run only that part, as in `tests/app.py build "" pages`.
+`halves`, `filling`, `linking`, `sending`, `interrupting`, `showing`, `essentials`, `assigning`,
+`pages`, `finding`, `addons`, `updates`, `saving`, `starting`, `menus`, `clicking`, `installing`,
+`theming` and `signing`. Name one to run only that part, as in `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.
