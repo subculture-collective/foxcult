@@ -267,7 +267,9 @@ at a time, and keeps the answer as Gecko's `popup` permission.
 `Address.sys.mjs` resolves what the user types in the address field with Gecko's address fixup
 and default search engine, as Firefox's address bar does. EmbedLite leaves the search service
 out of `Services`, so the module imports it. Only `http` and `https` results go back to the host,
-which loads them only if the tab the user typed in is still selected.
+which loads them only if the tab the user typed in is still selected. While the user types, the same
+module searches Gecko's history database for pages, with the matching and ranking of Firefox's
+address bar. New text ends a search that still runs. The host adds open tabs and Essentials itself.
 
 `Session.sys.mjs` sends the host each tab's Back and Forward history whenever the tab moves on or
 its title changes. EmbedLite keeps that history only for a restored tab that has not loaded yet.

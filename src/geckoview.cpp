@@ -64,6 +64,8 @@ void GeckoView::start(const QByteArray &engine, const QByteArray &profile)
     Q_EMIT reopenChanged();
     m_startPage = m_launched.value("startPage").toBool(true);
     Q_EMIT startPageChanged();
+    m_suggestHistory = m_launched.value("suggestHistory").toBool(true);
+    Q_EMIT suggestHistoryChanged();
     m_sidebar = m_launched.value("sidebar").toBool(true);
     Q_EMIT sidebarChanged();
     const QJsonValue spaces = m_launched.value("spaces");
@@ -948,6 +950,8 @@ void GeckoView::addOnEvent(const QVariantMap &event)
         markTab(event["tab"].toULongLong(), {{"muted", event["muted"]}});
     } else if (type == "address") {
         Q_EMIT addressResolved(event);
+    } else if (type == "historyFound") {
+        Q_EMIT historyFound(event);
     } else if (type == "found") {
         Q_EMIT found(event);
     } else if (type == "answers") {
@@ -1128,6 +1132,7 @@ void GeckoView::saveSession()
     }
     session["reopen"] = m_reopen;
     session["startPage"] = m_startPage;
+    session["suggestHistory"] = m_suggestHistory;
     session["sidebar"] = m_sidebar;
     session["spaces"] = QJsonArray::fromVariantList(m_spaces);
     session["groups"] = QJsonArray::fromVariantList(m_groups);
@@ -1157,6 +1162,15 @@ void GeckoView::setStartPage(bool startPage)
         return;
     m_startPage = startPage;
     Q_EMIT startPageChanged();
+    saveSession();
+}
+
+void GeckoView::setSuggestHistory(bool suggestHistory)
+{
+    if (suggestHistory == m_suggestHistory)
+        return;
+    m_suggestHistory = suggestHistory;
+    Q_EMIT suggestHistoryChanged();
     saveSession();
 }
 
