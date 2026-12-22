@@ -803,10 +803,13 @@ def closing():
         assert not LOGINS, LOGINS
         space("Personal")
         title("plain")
+        LOGINS.clear()
         undo()
         title("who user=Personal")
-        print("PASS Ctrl+Shift+T reopens the tabs closed in this Space only, the last one first and "
-              "with its history")
+        time.sleep(1)
+        assert LOGINS == ["user=Personal"], LOGINS
+        print("PASS Ctrl+Shift+T reopens the tabs closed in this Space only, the last one first, with "
+              "its history and loading its page once")
 
         # Two tabs titled plain. Going back tells them apart.
         new_tab()
