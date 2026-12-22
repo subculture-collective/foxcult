@@ -277,12 +277,13 @@ def tab(number):
 
 
 def tab_menu(number, item):
-    """Right-click a tab and choose Duplicate tab (0), Close tab (1) or Reopen closed tab (2)."""
+    """Right-click a tab and choose Duplicate tab (0), Open a copy in (1), Close tab (2) or Reopen
+    closed tab (3)."""
     x, y = tab(number)
     click(x, y, right=True)
     time.sleep(0.5)
     pixels(f"tab-menu-{item}")
-    click(x, y + 16 + 31 * item)
+    click(x, y + 15 + 29 * item)
 
 
 def back():
@@ -753,20 +754,47 @@ def closing():
         click(*tab(2))
         title("plain")
         print("PASS a duplicate has the same history and Space as its tab, which stays as it was")
-        tab_menu(0, 1)
+        tab_menu(0, 2)
         time.sleep(1)
         title("plain")
-        tab_menu(0, 2)
+        tab_menu(0, 3)
         time.sleep(1.5)
         back()
         title("login user=Personal")
         print("PASS a tab's menu closes that tab without selecting it, and reopens it")
+
+        LOGINS.clear()
+        tab_menu(0, 1)
+        time.sleep(0.5)
+        keys("-k", "Escape")
+        keys("-k", "Escape")
+        space("Unassigned")
+        title("")
+        tab_menu(0, 1)  # A blank tab has no address to copy.
+        time.sleep(0.5)
+        click(500, tab(0)[1] + 44)
+        keys("-k", "Escape")
+        time.sleep(1)
+        title("")
+        assert not LOGINS, LOGINS
+        space("Personal")
+        title("login user=Personal")
+        tab_menu(0, 1)
+        time.sleep(0.5)
+        click(500, tab(0)[1] + 44)  # Work
+        title("who user=Work")
+        assert LOGINS == ["user=Work"], LOGINS
+        space("Personal")
+        title("login user=Personal")
+        click(*tab(0))
+        title("who user=Personal")
+        print("PASS a copy of a page in another Space uses that Space's login, and the page stays")
         close_window(browser)
     saved = json.loads((profile / "session.json").read_text())["tabs"]
     pages = [(tab["container"], tab["history"][tab["index"]]["url"].removeprefix(site))
              for tab in saved]
     assert sorted(pages) == sorted([
-        (2, "/login?user=Work"), (2, "/who"), (1, "/who"), (1, "/plain"), (1, "/who"),
+        (2, "/login?user=Work"), (2, "/who"), (2, "/who"), (1, "/who"), (1, "/plain"), (1, "/who"),
         (1, "/login?user=Personal")]), pages
 
 

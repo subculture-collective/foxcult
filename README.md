@@ -42,6 +42,10 @@ the current Space. A duplicate or reopened tab stays in its Space, keeps its Bac
 history and loads its page again, without what you had typed there. Foxcult remembers the last 100
 closed tabs until you close it, and only `http` and `https` pages.
 
+**Open a copy in**, in the same menu, opens the tab's address in another Space, with that Space's
+logins. Only the address goes along, and your tab stays as it is. A Space whose container is missing
+is not offered.
+
 **+ New Space** asks for a name and a colour, makes a container for the Space and opens its first
 tab there. **Edit**, beside the current Space, renames or recolours it, moves it up or down, or
 archives it. The container stays, and so do the logins.

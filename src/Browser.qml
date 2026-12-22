@@ -351,7 +351,7 @@ Window {
                     anchors.fill: parent
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: mouse => {
-                        if (mouse.button === Qt.RightButton) tabMenu.show(row.modelData.id)
+                        if (mouse.button === Qt.RightButton) tabMenu.show(row.modelData)
                         else page.selectTab(row.modelData.id)
                     }
                 }
@@ -370,9 +370,11 @@ Window {
         Menu {
             id: tabMenu
             property var tab
+            property string url
             property bool closed: false
-            function show(id) {
-                tab = id
+            function show(row) {
+                tab = row.id
+                url = row.url
                 closed = page.hasClosed(host.space.container)
                 popup()
             }
@@ -381,6 +383,21 @@ Window {
                 text: "Duplicate tab"
                 enabled: !host.space.missing
                 onTriggered: page.duplicateTab(tabMenu.tab)
+            }
+            // Only the address goes along: the copy loads it with the other Space's logins.
+            Menu {
+                title: "Open a copy in"
+                enabled: /^https?:/.test(tabMenu.url) && copies.count > 0
+                Repeater {
+                    id: copies
+                    model: host.spaces.filter(space => !space.missing && !space.archived
+                                                       && space.container !== host.space.container)
+                    MenuItem {
+                        required property var modelData
+                        text: modelData.name
+                        onTriggered: page.newTab(modelData.container, tabMenu.url)
+                    }
+                }
             }
             MenuItem {
                 text: "Close tab"
