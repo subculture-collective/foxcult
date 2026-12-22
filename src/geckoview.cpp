@@ -5,7 +5,9 @@
 #include <vector>
 
 #include <QClipboard>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -108,6 +110,24 @@ bool GeckoView::stop()
 {
     if (!m_runtime)
         QMetaObject::invokeMethod(qApp, &QCoreApplication::quit, Qt::QueuedConnection);
+    // Unfinished downloads are removed while Gecko still runs, so that none looks complete. A
+    // download that does not stop is left after five seconds.
+    const bool unfinished = std::any_of(m_downloads.cbegin(), m_downloads.cend(),
+        [](const QVariant &download) {
+            const QString state = download.toMap()["state"].toString();
+            return state != "done" && state != "failed";
+        });
+    if (!m_stopping && unfinished && m_window) {
+        if (!m_removingDownloads) {
+            m_removingDownloads = true;
+            commandAddOns({{"command", "removeUnfinished"}});
+            QTimer::singleShot(5000, this, [this] {
+                m_downloads.clear();
+                stop();
+            });
+        }
+        return false;
+    }
     if (!m_stopping) {
         // The tabs close while Gecko stops, so save them first.
         m_saving.stop();
@@ -513,6 +533,30 @@ QByteArray GeckoView::webAddress(const QString &address)
     return url.toEncoded();
 }
 
+bool GeckoView::isFile(const QString &path)
+{
+    return QFileInfo(path).isFile();
+}
+
+bool GeckoView::isFolder(const QString &path)
+{
+    return QDir::isAbsolutePath(path) && QFileInfo(path).isDir();
+}
+
+QStringList GeckoView::entries(const QString &folder)
+{
+    QStringList names;
+    for (const QFileInfo &entry : QDir(folder).entryInfoList(
+             QDir::AllEntries | QDir::NoDotAndDotDot, QDir::DirsFirst | QDir::IgnoreCase))
+        names << entry.fileName() + (entry.isDir() ? QStringLiteral("/") : QString());
+    return names;
+}
+
+void GeckoView::showInFolder(const QString &path)
+{
+    showFile(path);
+}
+
 bool GeckoView::load(quint64 tab, const QString &address)
 {
     const QByteArray url = webAddress(address);
@@ -761,6 +805,13 @@ void GeckoView::addOnEvent(const QVariantMap &event)
             m_questions.append(question);
         }
         Q_EMIT questionsChanged();
+    } else if (type == "downloads") {
+        m_downloads = event["downloads"].toList();
+        Q_EMIT downloadsChanged();
+    } else if (type == "downloadsRemoved") {
+        m_downloads.clear();
+        if (m_removingDownloads)
+            stop();
     } else if (type == "history") {
         m_history[event["tab"].toULongLong()] = QJsonObject::fromVariantMap(event);
         if (!m_saving.isActive())
