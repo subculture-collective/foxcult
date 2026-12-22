@@ -1438,12 +1438,13 @@ def send(*arguments, **environment):
     assert run.returncode == 0, run
 
 
-def browsers():
+def browsers(program=None):
     """The Foxcult processes that use this part's home."""
+    program = program or BUILD / "foxcult-browser"
     found = []
     for process in Path("/proc").glob("[0-9]*"):
         try:
-            if (os.readlink(process / "exe") == str(BUILD / "foxcult-browser")
+            if (os.readlink(process / "exe") == str(program)
                     and f"HOME={session.env['HOME']}\0".encode()
                     in (process / "environ").read_bytes()):
                 found.append(int(process.name))
@@ -3712,10 +3713,83 @@ def clicking():
         close_window(browser)
 
 
+def installing():
+    """Install for one user, start from the desktop entry and opt in to opening links."""
+    prefix = data / "installed"
+    entry = prefix / "share/applications/foxcult.desktop"
+    installed = prefix / "lib/foxcult/foxcult-browser"
+    # A desktop with another browser and no default, where a mere candidate could take over.
+    system = data / "system/applications"
+    system.mkdir(parents=True)
+    (data / "config").mkdir(exist_ok=True)  # xdg-mime does not make it.
+    (system / "other.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=Other\nExec=true %u\n"
+        "MimeType=x-scheme-handler/http;x-scheme-handler/https;\n")
+    home = {"HOME": str(data / "home"), "XDG_DATA_HOME": str(prefix / "share"),
+            "XDG_CONFIG_HOME": str(data / "config"), "TMPDIR": str(data / "tmp")}
+    desktop = {**home, "XDG_DATA_DIRS": str(data / "system"), "XDG_CONFIG_DIRS": str(data / "none"),
+               "XDG_CURRENT_DESKTOP": ""}
+
+    def run(*command, environment=desktop):
+        return subprocess.run(command, env={**os.environ, **environment}, check=True, text=True,
+                              stdout=subprocess.PIPE, timeout=60).stdout.strip()
+
+    def handlers():
+        return [(run("xdg-mime", "query", "default", f"x-scheme-handler/{scheme}"),
+                 run("gio", "mime", f"x-scheme-handler/{scheme}").splitlines()[0])
+                for scheme in ("http", "https")]
+
+    def opens_with(name):
+        run("xdg-mime", "default", name, "x-scheme-handler/http", "x-scheme-handler/https")
+        assert all(listed == name and name in shown for listed, shown in handlers()), handlers()
+
+    before = handlers()
+    assert [name for name, _ in before] == ["other.desktop"] * 2, before
+    run("cmake", "--install", str(BUILD), "--prefix", str(prefix))
+    if shutil.which("desktop-file-validate"):
+        run("desktop-file-validate", str(entry))
+    assert handlers() == before, handlers()
+    print("PASS installing leaves the default browser alone, even where none is set")
+
+    gecko = re.search(r"^FOXCULT_GECKO:\w+=(.+)$", (BUILD / "CMakeCache.txt").read_text(), re.M)[1]
+    with session.session(command=["gio", "launch", entry], app_id="foxcult", shots=SHOTS,
+                         environment=home):
+        try:
+            first_tab()
+            pid, = browsers(installed)
+            mapped = Path(f"/proc/{pid}/maps").read_text()
+            assert str(prefix / "lib/foxcult/engine/libxul.so") in mapped, mapped
+            assert str(BUILD) not in mapped and str(Path(gecko).resolve()) not in mapped, mapped
+            print("PASS the desktop entry starts one installed Foxcult with its own engine")
+
+            run("gio", "launch", str(entry), f"{site}/who?n=entry", environment=session.env)
+            answer_picker("-k", "Return")
+            title("who")
+            requested(1)
+            opens_with("foxcult.desktop")
+            run("gio", "open", f"{site}/who?n=default",
+                environment={**session.env, **desktop})
+            answer_picker("-k", "Return")
+            requested(2)
+            assert [name for name, _ in asked_for()] == ["entry", "default"], asked_for()
+            time.sleep(1)  # Neither is asked about again.
+            assert len(windows()) == 1 and browsers(installed) == [pid], windows()
+            pixels("installed")
+            print("PASS a link through the entry, and one opened with the default browser, each "
+                  "reach the running Foxcult once")
+            opens_with(before[0][0])
+            print("PASS opting in can be undone")
+            session.sway('[app_id="foxcult"] kill')
+            wait("shutdown", lambda: not browsers(installed))
+        finally:
+            for left in browsers(installed):
+                os.kill(left, signal.SIGKILL)
+
+
 # Each part has its own home, server and compositor, so they run at the same time.
 PARTS = [sessions, arranging, closing, ordering, grouping, linking, sending, interrupting, showing,
          essentials, assigning, pages, finding, addons, updates, saving, starting, splitting, filling,
-         menus, clicking]
+         menus, clicking, installing]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

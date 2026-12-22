@@ -26,6 +26,57 @@ cmake --build build --parallel
 together. If the engine is missing, incomplete or newer than the Foxcult build, a window
 says what is wrong and which commands repair it.
 
+## Install
+
+```sh
+cmake --install build --prefix ~/.local
+```
+
+This puts Foxcult in your launcher, with its own copy of the engine (about 300 MB) in
+`~/.local/lib/foxcult`, so it no longer needs the build folder. `~/.local/bin/foxcult` starts it from
+a terminal. After a rebuild, close Foxcult and install again.
+
+### Open links with Foxcult
+
+Installing does not change which browser opens links, so Foxcult is not listed where your desktop
+offers browsers to choose from. To choose it, first note which browser opens links now. The two lines
+of output are usually the same:
+
+```sh
+XDG_CURRENT_DESKTOP= xdg-mime query default x-scheme-handler/http
+XDG_CURRENT_DESKTOP= xdg-mime query default x-scheme-handler/https
+```
+
+Then give both kinds of link to Foxcult:
+
+```sh
+XDG_CURRENT_DESKTOP= xdg-mime default foxcult.desktop x-scheme-handler/http x-scheme-handler/https
+```
+
+To go back, run the same command with the name you noted, such as `zen.desktop`, in place of
+`foxcult.desktop`. If the query printed nothing, delete the two `foxcult.desktop` lines from
+`~/.config/mimeapps.list` instead.
+
+Do not use `xdg-settings set default-web-browser`. It also gives HTML files to Foxcult, which cannot
+open them.
+
+On Omarchy the commands above also change what Super+Shift+B opens. Keep the empty
+`XDG_CURRENT_DESKTOP=`: without it the query answers `omarchy-browser.desktop`, which only passes
+links on. `omarchy default browser` cannot choose Foxcult, but it can take you back to a browser it
+lists, such as `omarchy default browser zen`. Super+Shift+Alt+B, the private window, does nothing with
+Foxcult.
+
+### Remove
+
+Go back to your former browser if you chose Foxcult, close it, then delete what was installed:
+
+```sh
+rm -r ~/.local/lib/foxcult ~/.local/bin/foxcult ~/.local/share/applications/foxcult.desktop \
+  ~/.local/share/icons/hicolor/scalable/apps/foxcult.svg
+```
+
+Your logins, history and tabs stay in `~/.local/share/foxcult`.
+
 ## Use
 
 The sidebar on the right lists your Spaces. Each Space has its own Gecko container, so you can be
@@ -244,12 +295,12 @@ tests/app.py build [SCREENSHOT_DIRECTORY [PART]]
 CTest checks the launcher, the profile rules and the handover to a running Foxcult without an
 engine. `tests/app.py` runs the real browser in a private headless Sway with its own home, and tests
 sound with a private PipeWire that has no real sound card. It needs Sway, wtype, grim, wl-clipboard,
-PipeWire, WirePlumber, pipewire-pulse, libpulse and qtengine. It takes about two minutes, because
-Gecko checks for add-on updates at most twice a minute. Its twenty-one parts run at the same time:
-`sessions`, `arranging`, `closing`, `ordering`, `grouping`, `splitting`, `filling`, `linking`,
+PipeWire, WirePlumber, pipewire-pulse, libpulse, qtengine and xdg-utils. It takes about two minutes,
+because Gecko checks for add-on updates at most twice a minute. Its twenty-two parts run at the same
+time: `sessions`, `arranging`, `closing`, `ordering`, `grouping`, `splitting`, `filling`, `linking`,
 `sending`, `interrupting`, `showing`, `essentials`, `assigning`, `pages`, `finding`, `addons`,
-`updates`, `saving`, `starting`, `menus` and `clicking`. Name one to run only that part, as in
-`tests/app.py build "" pages`.
+`updates`, `saving`, `starting`, `menus`, `clicking` and `installing`. Name one to run only that
+part, as in `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.

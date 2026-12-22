@@ -55,3 +55,11 @@ chmod +x "$browser"
 status=0
 MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1 "$launcher" --disposable || status=$?
 test "$status" = 42
+
+# An installed Foxcult uses the engine beside it, and says how to install it again.
+installed=$test_dir/fake/prefix/lib/foxcult
+mkdir -p "$installed"
+cp "$launcher" "$installed/foxcult"
+launcher=$installed/foxcult
+explains "missing or incomplete: $installed/engine/libxul.so"
+grep -qF "cmake --install" "$output"
