@@ -123,6 +123,49 @@ void GeckoView::closeTab(quint64 tab)
         m_window->GetChromeTabSession()->CloseTab(tab);
 }
 
+void GeckoView::reopenTab(int container)
+{
+    if (!m_selected || !opens(container))
+        return;
+    for (qsizetype i = m_closed.size() - 1; i >= 0; --i) {
+        if (m_closed[i]["container"].toInt() != container)
+            continue;
+        // A blank tab that is alone in the Space, as after its last tab closed, makes way.
+        const quint64 alone = lastUsed(container, m_selected) ? 0 : m_selected;
+        const bool blank = std::any_of(m_tabs.cbegin(), m_tabs.cend(), [&](const QVariant &item) {
+            const QVariantMap tab = item.toMap();
+            return tab["id"].toULongLong() == alone && tab["url"].toString() == "about:blank";
+        });
+        if (restoreTabs({m_closed.takeAt(i)}, 0) && blank)
+            closeTab(alone);
+        return;
+    }
+}
+
+bool GeckoView::hasClosed(int container) const
+{
+    return std::any_of(m_closed.begin(), m_closed.end(), [container](const QJsonObject &tab) {
+        return tab["container"].toInt() == container;
+    });
+}
+
+void GeckoView::duplicateTab(quint64 id)
+{
+    const auto found = std::find_if(m_tabs.cbegin(), m_tabs.cend(), [id](const QVariant &item) {
+        return item.toMap()["id"].toULongLong() == id;
+    });
+    if (!m_selected || found == m_tabs.cend())
+        return;
+    const QVariantMap tab = found->toMap();
+    const int container = tab["container"].toInt();
+    if (!opens(container))
+        return;
+    if (const QJsonObject saved = savedTab(tab); !saved.isEmpty())
+        restoreTabs({saved}, 0);
+    else
+        newTab(container);
+}
+
 bool GeckoView::load(quint64 tab, const QString &address)
 {
     // Gecko leaves characters such as | and { unescaped, which QUrl's strict mode refuses.
@@ -440,6 +483,7 @@ void GeckoView::Initialized()
 // restoreSession() can add.
 constexpr qsizetype MOST_TABS = 255;
 constexpr qsizetype LONGEST_ADDRESS = 1024 * 1024;
+constexpr qsizetype MOST_CLOSED = 100;
 
 // The part of a tab's history that can be reopened: http and https pages, in a Space or in no
 // container. Empty if the tab's current page cannot be reopened.
@@ -467,7 +511,62 @@ QJsonObject GeckoView::reopenable(const QJsonObject &tab) const
             {"used", tab["used"].toDouble()}};
 }
 
-// Reopens the tabs saved at the last launch. Gecko loads each one when it is first selected.
+// What it takes to reopen a listed tab. Empty if its page cannot be reopened.
+QJsonObject GeckoView::savedTab(const QVariantMap &tab) const
+{
+    const QString url = tab["url"].toString();
+    QJsonObject history = m_history.value(tab["id"].toULongLong());
+    if (history.isEmpty()) {
+        // A restored tab has no history of its own until it loads and Gecko tells it,
+        // unless it has moved on since.
+        const QJsonObject restored = m_restored.value(tab["persistent"].toULongLong());
+        const QString current = restored["history"][restored["index"].toInt()]["url"].toString();
+        if (!restored.isEmpty()
+            && (tab["discarded"].toBool() || url == current || !url.startsWith("http")))
+            history = restored;
+        else
+            history = {{"index", 0}, {"history", QJsonArray{QJsonObject{
+                           {"url", url}, {"title", tab["title"].toString()}}}}};
+    }
+    history["container"] = tab["container"].toInt();
+    history["used"] = m_used.value(tab["id"].toULongLong());
+    return reopenable(history);
+}
+
+// Adds tabs with their history and selects one. Gecko loads each one when it is first selected.
+bool GeckoView::restoreTabs(const QList<QJsonObject> &tabs, int selected)
+{
+    // EmbedLite borrows these strings until RestoreTabs() returns.
+    QList<QByteArray> urls;
+    QList<QString> titles;
+    for (const QJsonObject &tab : tabs) {
+        for (const QJsonValue entry : tab["history"].toArray()) {
+            urls.append(entry["url"].toString().toUtf8());
+            titles.append(entry["title"].toString());
+        }
+    }
+    std::vector<EmbedLiteChromeHistoryEntry> entries;
+    for (qsizetype i = 0; i < urls.size(); ++i)
+        entries.push_back({std::as_const(urls)[i].constData(),
+                           reinterpret_cast<const char16_t *>(std::as_const(titles)[i].utf16())});
+    std::vector<EmbedLiteChromeRestoredTab> restored;
+    const quint64 before = m_persistent;
+    size_t first = 0;
+    for (const QJsonObject &tab : tabs) {
+        const auto count = static_cast<uint32_t>(tab["history"].toArray().size());
+        restored.push_back({++m_persistent, &entries[first], count, tab["index"].toInt(),
+                            static_cast<uint32_t>(tab["container"].toInt())});
+        m_restored[m_persistent] = tab;
+        first += count;
+    }
+    // Once the window is ready, Gecko checks the tabs straight away and can refuse them.
+    if (m_window->GetChromeTabSession()->RestoreTabs(restored.data(), restored.size(), selected))
+        return true;
+    m_restored.removeIf([before](auto item) { return item.key() > before; });
+    return false;
+}
+
+// Reopens the tabs saved at the last launch.
 bool GeckoView::restoreSession()
 {
     QList<QJsonObject> tabs;
@@ -478,6 +577,7 @@ bool GeckoView::restoreSession()
         if (tab.isEmpty())
             continue;
         tabs.append(tab);
+        m_clock = qMax(m_clock, tab["used"].toDouble());
         const auto rank = [this](const QJsonObject &tab) {
             return std::pair(!archived(tab["container"].toInt()), tab["used"].toDouble());
         };
@@ -492,34 +592,9 @@ bool GeckoView::restoreSession()
         tabs.append(QJsonObject{{"container", 0}, {"index", 0},
                                 {"history", QJsonArray{QJsonObject{{"url", "about:blank"}}}}});
     }
-    // EmbedLite borrows these strings until RestoreTabs() returns.
-    QList<QByteArray> urls;
-    QList<QString> titles;
-    for (const QJsonObject &tab : std::as_const(tabs)) {
-        for (const QJsonValue entry : tab["history"].toArray()) {
-            urls.append(entry["url"].toString().toUtf8());
-            titles.append(entry["title"].toString());
-        }
-    }
-    std::vector<EmbedLiteChromeHistoryEntry> entries;
-    for (qsizetype i = 0; i < urls.size(); ++i)
-        entries.push_back({std::as_const(urls)[i].constData(),
-                           reinterpret_cast<const char16_t *>(std::as_const(titles)[i].utf16())});
-    std::vector<EmbedLiteChromeRestoredTab> restored;
-    size_t first = 0;
-    for (const QJsonObject &tab : std::as_const(tabs)) {
-        const auto count = static_cast<uint32_t>(tab["history"].toArray().size());
-        restored.push_back({++m_persistent, &entries[first], count, tab["index"].toInt(),
-                            static_cast<uint32_t>(tab["container"].toInt())});
-        m_restored[m_persistent] = tab;
-        m_clock = qMax(m_clock, tab["used"].toDouble());
-        first += count;
-    }
-    // Once the window is ready, Gecko checks the tabs straight away and can refuse them.
-    if (m_window->GetChromeTabSession()->RestoreTabs(restored.data(), restored.size(), selected))
+    if (restoreTabs(tabs, selected))
         return true;
     qWarning("Gecko refused the saved tabs in %s", qUtf8Printable(m_sessionPath));
-    m_restored.clear();
     return false;
 }
 
@@ -535,27 +610,9 @@ void GeckoView::saveSession()
         for (const QVariant &item : std::as_const(m_tabs)) {
             if (tabs.size() == MOST_TABS)
                 break;
-            const QVariantMap tab = item.toMap();
-            const QString url = tab["url"].toString();
-            QJsonObject history = m_history.value(tab["id"].toULongLong());
-            if (history.isEmpty()) {
-                // A restored tab has no history of its own until it loads and Gecko tells it,
-                // unless it has moved on since.
-                const QJsonObject restored = m_restored.value(tab["persistent"].toULongLong());
-                const QString current = restored["history"][restored["index"].toInt()]["url"]
-                                            .toString();
-                if (!restored.isEmpty()
-                    && (tab["discarded"].toBool() || url == current || !url.startsWith("http")))
-                    history = restored;
-                else
-                    history = {{"index", 0}, {"history", QJsonArray{QJsonObject{
-                                   {"url", url}, {"title", tab["title"].toString()}}}}};
-            }
-            history["container"] = tab["container"].toInt();
-            history["used"] = m_used.value(tab["id"].toULongLong());
-            history = reopenable(history);
-            if (!history.isEmpty())
-                tabs.append(history);
+            const QJsonObject tab = savedTab(item.toMap());
+            if (!tab.isEmpty())
+                tabs.append(tab);
         }
         session = {{"tabs", tabs}};
     }
@@ -613,7 +670,7 @@ void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChrome
 {
     const bool switched = selected != m_selected;
     m_selected = selected;
-    m_tabs.clear();
+    const QVariantList before = std::exchange(m_tabs, {});
     QSet<quint64> open;
     bool prompting = false;
     for (uint32_t i = 0; i < count; ++i) {
@@ -633,6 +690,16 @@ void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChrome
             {"url", QString::fromUtf8(tabs[i].location)},
             {"container", tabs[i].userContextId}, {"active", active},
             {"canGoBack", tabs[i].canGoBack}, {"canGoForward", tabs[i].canGoForward}});
+    }
+    for (const QVariant &item : before) {
+        const QVariantMap tab = item.toMap();
+        // Gecko empties the tab list as it stops.
+        if (m_stopping || open.contains(tab["id"].toULongLong()))
+            continue;
+        if (const QJsonObject saved = savedTab(tab); !saved.isEmpty())
+            m_closed.append(saved);
+        if (m_closed.size() > MOST_CLOSED)
+            m_closed.removeFirst();
     }
     const auto closed = [&open](auto item) { return !open.contains(item.key()); };
     m_history.removeIf(closed);

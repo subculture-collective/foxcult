@@ -67,6 +67,10 @@ public:
     Q_INVOKABLE void moveSpace(int container, int step);
     Q_INVOKABLE void archiveSpace(int container, bool archived);
     Q_INVOKABLE void repairSpace(int container);
+    // Opens the tab last closed in a container again, with its history.
+    Q_INVOKABLE void reopenTab(int container);
+    Q_INVOKABLE bool hasClosed(int container) const;
+    Q_INVOKABLE void duplicateTab(quint64 tab);
     bool reopen() const { return m_reopen; }
     void setReopen(bool reopen);
 
@@ -121,6 +125,8 @@ private:
     void changeSpace(qsizetype at, const QString &key, const QVariant &value);
     void chooseNext();
     QJsonObject reopenable(const QJsonObject &tab) const;
+    QJsonObject savedTab(const QVariantMap &tab) const;
+    bool restoreTabs(const QList<QJsonObject> &tabs, int selected);
     bool restoreSession();
     void saveSession();
     void stopDelivery();
@@ -154,6 +160,7 @@ private:
     // that was restored but has not loaded yet, by its persistent ID.
     QHash<quint64, QJsonObject> m_history;
     QHash<quint64, QJsonObject> m_restored;
+    QList<QJsonObject> m_closed; // Tabs closed since the launch, the last one at the end.
     QVariantList m_spaces;
     // When each tab was last selected, by tab ID, on a clock that ticks once per selection.
     QHash<quint64, double> m_used;

@@ -66,6 +66,11 @@ Window {
         onActivated: page.closeTab(host.tabId)
     }
     Shortcut {
+        sequence: "Ctrl+Shift+T"
+        autoRepeat: false
+        onActivated: page.reopenTab(host.space.container)
+    }
+    Shortcut {
         sequence: "Ctrl+L"
         onActivated: {
             address.forceActiveFocus()
@@ -344,7 +349,11 @@ Window {
                 }
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: page.selectTab(row.modelData.id)
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: mouse => {
+                        if (mouse.button === Qt.RightButton) tabMenu.show(row.modelData.id)
+                        else page.selectTab(row.modelData.id)
+                    }
                 }
                 ToolButton {
                     id: close
@@ -355,6 +364,32 @@ Window {
                     focusPolicy: Qt.NoFocus
                     onClicked: page.closeTab(row.modelData.id)
                 }
+            }
+        }
+        // Not in the rows, which are made again whenever a tab changes.
+        Menu {
+            id: tabMenu
+            property var tab
+            property bool closed: false
+            function show(id) {
+                tab = id
+                closed = page.hasClosed(host.space.container)
+                popup()
+            }
+            onClosed: host.focusPage()
+            MenuItem {
+                text: "Duplicate tab"
+                enabled: !host.space.missing
+                onTriggered: page.duplicateTab(tabMenu.tab)
+            }
+            MenuItem {
+                text: "Close tab"
+                onTriggered: page.closeTab(tabMenu.tab)
+            }
+            MenuItem {
+                text: "Reopen closed tab"
+                enabled: tabMenu.closed && !host.space.missing
+                onTriggered: page.reopenTab(host.space.container)
             }
         }
         CheckBox {

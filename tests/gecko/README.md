@@ -179,6 +179,8 @@ Ctrl+Shift+L and its menu entry each filled the login.
 
 - `NewTab` and `RestoreTabs` take a container ID, and a replaced browser keeps it. Each tab
   reports its container.
+- `RestoreTabs` also works after the launch, where it adds tabs after the open ones. The host reopens
+  and duplicates tabs with it.
 - `SetNextTab` says which tab follows the selected one when it closes, or in which container a blank
   one opens. EmbedLite's own choice can be in another container.
 - Tabs join the `browsers` message group. Without it Gecko skips content scripts.

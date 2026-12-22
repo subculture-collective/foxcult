@@ -37,6 +37,11 @@ stays in its Space. History is shared.
 When you close a tab, Foxcult goes to the tab you used before it in the same Space. Closing a
 Space's last tab leaves a blank one there.
 
+Right-click a tab in the sidebar to duplicate or close it, or to reopen the tab you last closed in
+the current Space. A duplicate or reopened tab stays in its Space, keeps its Back and Forward
+history and loads its page again, without what you had typed there. Foxcult remembers the last 100
+closed tabs until you close it, and only `http` and `https` pages.
+
 **+ New Space** asks for a name and a colour, makes a container for the Space and opens its first
 tab there. **Edit**, beside the current Space, renames or recolours it, moves it up or down, or
 archives it. The container stays, and so do the logins.
@@ -65,6 +70,7 @@ If a page's process stops, the page says so. **Reload** starts it again, without
 | --- | --- |
 | New tab in the current Space | Ctrl+T |
 | Close the tab | Ctrl+W |
+| Reopen the tab last closed in the current Space | Ctrl+Shift+T |
 | Enter an address or a search | Ctrl+L |
 | Return to the page | Escape |
 | Back, Forward | Alt+Left, Alt+Right |
@@ -130,9 +136,9 @@ tests/app.py build [SCREENSHOT_DIRECTORY [PART]]
 
 CTest checks the launcher and the profile rules without an engine. `tests/app.py` runs the
 real browser in a private headless Sway with its own home. It needs Sway, wtype, grim and wl-clipboard, and
-takes about two minutes, because Gecko checks for add-on updates at most twice a minute. Its five
-parts run at the same time: `sessions`, `arranging`, `pages`, `addons` and `updates`. Name one to run only that
-part, as in `tests/app.py build "" pages`.
+takes about two minutes, because Gecko checks for add-on updates at most twice a minute. Its six
+parts run at the same time: `sessions`, `arranging`, `closing`, `pages`, `addons` and `updates`.
+Name one to run only that part, as in `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.
