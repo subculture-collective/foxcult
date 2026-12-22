@@ -244,7 +244,7 @@ Window {
             onClicked: host.openTab(host.space.container)
         }
         ListView {
-            anchors { top: create.bottom; bottom: manage.top; left: parent.left; right: parent.right }
+            anchors { top: create.bottom; bottom: reopen.top; left: parent.left; right: parent.right }
             clip: true
             model: page.tabs.filter(tab => host.spaceOf(tab).name === host.space.name)
             delegate: Rectangle {
@@ -285,6 +285,16 @@ Window {
                     onClicked: page.closeTab(row.modelData.id)
                 }
             }
+        }
+        CheckBox {
+            id: reopen
+            anchors.bottom: manage.top
+            width: parent.width
+            text: "Reopen tabs at launch"
+            palette.windowText: "#f1f5fa"
+            focusPolicy: Qt.NoFocus
+            checked: page.reopen
+            onToggled: page.reopen = checked
         }
         Button {
             id: manage

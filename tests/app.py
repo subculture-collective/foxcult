@@ -481,22 +481,41 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         close_window(browser)
         print("PASS closing the window stops the engine with status 0")
 
+    profile = data / "share/foxcult/profile"
+    saved = json.loads((profile / "session.json").read_text())
     with foxcult() as browser:
-        title("", 60)
-        time.sleep(2)
-        for name in ("Work", "Personal"):
+        title("who", 60)
+        # Each Space selects its first tab, which loads only now.
+        for name, first, before in (("Work", "link", "login user=Work"),
+                                    ("Personal", "login user=Personal", None)):
             space(name)
-            title("")
+            title(first)
+            if before:
+                keys("-M", "alt", "-k", "Left", "-m", "alt")
+                title(before)
             visit("/who")
             title(f"who user={name}")
+        print("PASS a relaunch reopens the tabs in order, in their Spaces and with their history")
+        click(700, 480)  # Reopen tabs at launch
         close_window(browser)
-    profile = data / "share/foxcult/profile"
+    after = json.loads((profile / "session.json").read_text())
+    assert after["reopen"] is False
+    # Only the two tabs that moved on have changed, and their history is the engine's.
+    assert [tab["container"] for tab in after["tabs"]] == [tab["container"] for tab in saved["tabs"]]
+    firsts = {next(i for i, tab in enumerate(saved["tabs"]) if tab["container"] == container): name
+              for container, name in ((2, "Work"), (1, "Personal"))}
+    for number, (old, new) in enumerate(zip(saved["tabs"], after["tabs"])):
+        pages = [entry["url"] for entry in new["history"]], new["index"]
+        if name := firsts.get(number):
+            assert pages == ([f"{site}/login?user={name}", f"{site}/who"], 1), new
+        else:
+            assert pages == ([entry["url"] for entry in old["history"]], old["index"]), (old, new)
     assert profile.stat().st_mode & 0o777 == 0o700
     shutil.copytree(profile / ".mozilla", data / "copy")
     with sqlite3.connect(data / "copy/places.sqlite") as database:
         history = {url for url, in database.execute("SELECT url FROM moz_places")}
     assert {f"{site}/login?user=Work", f"{site}/login?user=Personal"} <= history, history
-    print("PASS a relaunch opens once and keeps both logins and the history")
+    print("PASS a relaunch keeps both logins and the history")
 
     with foxcult() as browser:
         title("", 60)
@@ -526,6 +545,13 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
     with foxcult() as browser:
         title("", 60)
         time.sleep(2)
+        space("Work")
+        title("")
+        visit("/who")
+        title("who user=Work")
+        keys("-M", "ctrl", "w", "-m", "ctrl")
+        title("")
+        print("PASS with Reopen tabs off, a launch opens one blank tab and keeps the logins")
         go(f"localhost:{server.server_port}/plain")
         title("plain")
         go("foxcult.test/who")  # Through the proxy.
