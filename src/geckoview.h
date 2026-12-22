@@ -38,6 +38,8 @@ class GeckoView : public QQuickItem,
     // The drop-down list or picker that a page has open, from extensions/Choices.sys.mjs: its
     // number, tab, kind, place in the page area and what it offers. The number is 0 without one.
     Q_PROPERTY(QVariantMap choice MEMBER m_choice NOTIFY choiceChanged)
+    // What pages show and wait for, from extensions/Dialogs.sys.mjs.
+    Q_PROPERTY(QVariantList dialogs MEMBER m_dialogs NOTIFY dialogsChanged)
     // This launch's downloads, from extensions/Downloads.sys.mjs. One that is asking waits for
     // the user to say where to save it.
     Q_PROPERTY(QVariantList downloads MEMBER m_downloads NOTIFY downloadsChanged)
@@ -158,6 +160,7 @@ Q_SIGNALS:
     void popupChanged();
     void questionsChanged();
     void choiceChanged();
+    void dialogsChanged();
     void downloadsChanged();
     // A right click in a page: what was clicked and the entries of add-ons, from
     // extensions/Menu.sys.mjs.
@@ -253,6 +256,7 @@ private:
     QVariantMap m_buttons;
     QVariantList m_questions;
     QVariantMap m_choice;
+    QVariantList m_dialogs;
     QVariantList m_downloads;
     QSet<int> m_declined; // Questions answered for the user, by number.
     QString m_popup;

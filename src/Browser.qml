@@ -8,6 +8,9 @@ Window {
     readonly property var selected: page.tabs.find(tab => tab.active)
     readonly property real tabId: selected?.id ?? 0
     readonly property string loaded: selected?.url ?? ""
+    // For the address field: the page's address, or that of a new page that first wants a login.
+    readonly property string place: page.dialogs.find(dialog => dialog.tab === tabId)?.address || loaded
+    onPlaceChanged: if (!address.editing) address.reset()
     // Tabs outside every Space's container are Unassigned.
     readonly property var spaces: [...page.spaces, { name: "Unassigned", container: 0 }]
     readonly property var space: spaceOf(selected)
@@ -51,18 +54,18 @@ Window {
     // Whether a page fills the window, which then fills the screen. Anything of Foxcult's own that
     // needs the user ends that.
     readonly property bool interrupted: address.activeFocus
-        || asking || warned || (selected?.crashed ?? false)
+        || asking || cover !== null || (selected?.crashed ?? false)
         || [chooser, findBar, leave, question, download, downloads, addOns, answers, linkPicker,
             offer, removal, spaceEditor, essentialEditor, groupEditor]
             .some(item => item.visible)
     // The question bar is for any question but the one for files, which the chooser asks.
     readonly property bool asking: page.questions.some(
         question => question.tab === tabId && question.kind !== "file")
-    // The selected tab's warning about its connection, which has the keyboard instead of the page.
-    readonly property Item warning: (halves.count ? halves.itemAt(pane.second ? 1 : 0) : null)?.warning
-                                    ?? null
-    readonly property bool warned: warning !== null
-    onWarningChanged: if (!address.activeFocus && !findText.activeFocus) Qt.callLater(focusPage)
+    // What covers the selected tab's page and has the keyboard instead of it: a dialog of the page, or
+    // the warning about its connection.
+    readonly property Item cover: (halves.count ? halves.itemAt(pane.second ? 1 : 0) : null)?.cover
+                                  ?? null
+    onCoverChanged: if (!address.activeFocus && !findText.activeFocus) Qt.callLater(focusPage)
     readonly property bool filled: page.fullscreen.tab === tabId && !interrupted
     readonly property bool refused: interrupted && page.fullscreen.tab !== undefined
     onRefusedChanged: if (refused) Qt.callLater(page.leaveFullscreen)
@@ -95,7 +98,7 @@ Window {
     }
     // Not from under a dialog, which Qt gives the focus back when one above it closes.
     function focusPage() {
-        if (!covered()) (chooser.visible ? chooser : warning ?? page).forceActiveFocus()
+        if (!covered()) (chooser.visible ? chooser : cover ?? page).forceActiveFocus()
     }
     function bytes(count) { return Qt.locale().formattedDataSize(count) }
     // A new tab has no address at first. The address field takes the focus straight away only in
@@ -252,7 +255,7 @@ Window {
             function reset() {
                 editing = invalid = false
                 pending = ""
-                text = host.loaded === "about:blank" ? "" : host.loaded
+                text = host.place === "about:blank" ? "" : host.place
                 cursorPosition = 0
                 // The user is about to type over the old address.
                 if (activeFocus) selectAll()
@@ -996,6 +999,8 @@ Window {
         anchors { left: parent.left; right: sidebar.left; top: navigation.bottom
                   bottom: findBar.visible ? findBar.top : parent.bottom }
         focus: true
+        // Qt gives the page the keyboard back when a dialog or menu above it closes.
+        onActiveFocusChanged: if (activeFocus && host.cover) Qt.callLater(host.focusPage)
         onSpaceCreated: container => host.openTab(container)
         onLeavePromptChanged: "request" in leavePrompt ? leave.open() : leave.close()
         onPageMenu: clicked => menu.show(clicked)
@@ -1335,7 +1340,7 @@ Window {
             readonly property var tab: !host.split ? host.selected : page.tabs.find(
                 tab => tab.id === (second ? host.split.right : host.split.left))
             readonly property real tabId: tab?.id ?? 0
-            readonly property Item warning: unsafe.shown ? unsafe : null
+            readonly property Item cover: pageDialog.number ? pageDialog : unsafe.shown ? unsafe : null
 
             // Its page process stopped. Gecko starts a new one when the page reloads.
             Rectangle {
@@ -1496,6 +1501,16 @@ Window {
                 }
             }
 
+            // The tab's page waits for an answer. It does not take the selection from another tab.
+            PageDialog {
+                id: pageDialog
+                anchors.fill: parent
+                asked: page.dialogs.find(dialog => dialog.tab === half.tabId)
+                onActiveFocusChanged: if (activeFocus) host.use(half.tabId)
+                onPressed: host.use(half.tabId)
+                onAnswered: command => host.use(half.tabId, () => page.commandAddOns(command))
+            }
+
             // The tab's first question. Others wait with their tabs.
             Rectangle {
                 id: ask
@@ -1606,8 +1621,8 @@ Window {
         page: page
         area: pane
         tab: host.tabId
-        // Not under a question or a warning, whose buttons the list must not hide.
-        readonly property bool hidden: host.asking || host.warned
+        // Not under a question, a dialog or a warning, whose buttons the list must not hide.
+        readonly property bool hidden: host.asking || host.cover !== null
         onHiddenChanged: if (hidden) close()
         onOpenChanged: if (open && hidden) close()
         onCommand: command => page.commandAddOns(command)

@@ -232,8 +232,9 @@ menu to leave it out.
 
 A page can fill the whole screen after you click or press a key in it, for example with a video's
 own button. A notice names the site. Escape always leaves, and the page does not see that key.
-Another tab, a question from Foxcult and moving on to another page end it too. The screen stays on
-while a video with sound plays in a tab that you can see, or while such a page asks for it.
+Another tab, a question from Foxcult, a page's dialog and moving on to another page end it too. The
+screen stays on while a video with sound plays in a tab that you can see, or while such a page asks
+for it.
 
 The **☰** button opens a menu with Foxcult's tools and settings.
 
@@ -298,6 +299,16 @@ asked again until it reloads. Notifications are asked about only after you click
 A page whose script has run for 10 seconds offers **Stop page** once you try to use it. That stops
 the page's scripts until you reload it.
 
+A page's message, question or text prompt shows over that page, with the site's name first. Enter
+accepts and Escape cancels. So does a login that a site asks for over HTTP, which takes a name and
+password, and the question before a form is sent again when you reload its result. If a new page
+wants a login before it opens, the address field already shows its address. The dialog waits with
+its tab: other tabs, Spaces and the other half of a split view keep working. Closing the tab,
+reloading it or going elsewhere removes it. It ignores clicks and Enter or Escape for a moment, so
+that what you meant for the page does not answer it. A page that asks again and again can be told to
+stop, which lasts in that tab until you close it. Foxcult does not save the passwords of these
+logins, and each Space signs in for itself. A picture from another site cannot ask for one.
+
 ## Add-ons
 
 Open **Add-ons** in the **☰** menu and choose **Find add-ons** to go to Mozilla's
@@ -339,12 +350,12 @@ CTest checks the launcher, the profile rules and the handover to a running Foxcu
 engine. `tests/app.py` runs the real browser in a private headless Sway with its own home, and tests
 sound with a private PipeWire that has no real sound card. It needs Sway, wtype, grim, wl-clipboard,
 PipeWire, WirePlumber, pipewire-pulse, libpulse, qtengine, dbus, xdg-utils, openssl and nss. It takes
-about two minutes, because Gecko checks for add-on updates at most twice a minute. Its twenty-eight parts run
+about two minutes, because Gecko checks for add-on updates at most twice a minute. Its twenty-nine parts run
 at the same time: `sessions`, `arranging`, `closing`, `ordering`, `grouping`, `splitting`,
 `halves`, `filling`, `linking`, `sending`, `interrupting`, `showing`, `essentials`, `assigning`,
 `pages`, `suggesting`, `finding`, `addons`, `updates`, `saving`, `starting`, `menus`, `clicking`,
-`installing`, `theming`, `signing`, `warning` and `choosing`. Name one to run only that part, as in
-`tests/app.py build "" pages`.
+`installing`, `theming`, `signing`, `warning`, `choosing` and `dialogs`. Name one to run only that part,
+as in `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.

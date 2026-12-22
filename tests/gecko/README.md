@@ -239,6 +239,14 @@ because Gecko's Qt port cannot. The module also asks about Gecko's hang reports,
 `dom.use_watchdog`. **Stop page** blocks the page's scripts until it reloads, as **Stop It** does
 in Firefox.
 
+`Dialogs.sys.mjs` shows what a page then waits for. EmbedLite registers its own `Prompt` actor for
+`alert()`, `confirm()`, `prompt()` and resending a form, and its own prompt for HTTP logins. Both send
+phone-browser messages that Foxcult's window does not receive, so the module replaces them.
+`PromptChild.sys.mjs` is the actor's side in the page's process. Gecko decides when a page's dialog
+offers to stop further ones. Logins are asked for here and not by Gecko's login manager, so that
+nothing is saved. Requests for one site and realm in a tab share a dialog, and after two refusals it
+offers to stop asking. Gecko's defaults keep pictures from other sites from asking.
+
 `Downloads.sys.mjs` replaces EmbedLite's download dialog, which saves to the phone's folders
 without asking. Gecko writes to a temporary file until the user answers. It forgets that file if a
 cancel arrives as the last bytes are written, so the module removes it as well. When Foxcult closes, the

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Drive Foxcult in a private headless Sway: app.py BUILD_DIRECTORY [SCREENSHOT_DIRECTORY [PART]]"""
 import asyncio
+import base64
 import contextlib
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -284,6 +285,32 @@ PAGES["/framed-fields"] = (
     "onmessage = event => document.title = event.data;"
     "document.write(`<iframe style='position:absolute;left:100px;top:100px;width:300px;height:300px;"
     "border:0' src='http://localhost:${location.port}/fields'></iframe>`)</script>")
+# Says what each key makes it ask, and what the answer was. It asks on its own once the test says so.
+PAGES["/talk"] = (
+    "<title>talk</title><body style='margin:0;background:#574177'><script>"
+    "const name = location.search.slice(1) || 'talk', say = text => document.title = `${name} ${text}`;"
+    "onkeydown = event => { if (event.key === 'a') { alert('<b>A message</b>'); say('alerted') }"
+    "if (event.key === 'c') say(`confirm ${confirm('Sure?')}`);"
+    "if (event.key === 'p') say(`prompt ${prompt('Name?', 'fox')}`);"
+    "if (event.key === 's') { for (let count = 0; count < 9; count++) alert(count); say('stopped') }"
+    "if (event.key === 'f') document.documentElement.requestFullscreen();"
+    "if (event.key === 'k') say('typed') };"
+    "if (location.search) { document.title = name; const wait = setInterval(async () => {"
+    "if (await (await fetch('/asks?' + name)).text()) {"
+    "clearInterval(wait); say(`confirm ${confirm('Later?')}`) } }, 200) }</script>")
+# Holds a frame from another site, which asks.
+PAGES["/talker"] = ("<title>talker</title><body style='margin:0;background:#574177'><script>"
+                    "document.write(`<iframe src='http://localhost:${location.port}/talk?frame'>"
+                    "</iframe>`)</script>")
+# A picture from another site that wants a login.
+PAGES["/pictures"] = ("<title>pictures</title><body style='background:#574177'><script>"
+                      "const picture = new Image(); picture.onerror = () => document.title = 'no picture';"
+                      "picture.src = `http://localhost:${location.port}/locked?picture`</script>")
+# A page whose three requests want one login.
+PAGES["/several"] = ("<title>several</title><body style='background:#574177'><script>"
+                     "for (const number of [1, 2, 3]) fetch(`/locked?several${number}`)</script>")
+PASSWORD = "open sesame 7"
+LOCKED = []  # The address of each request for /locked, and whether it had the right login.
 
 
 def png(size, color):
@@ -477,6 +504,19 @@ class Server(BaseHTTPRequestHandler):
                 self.send(*FILES[url.path])
             else:
                 self.send_error(404)
+            return
+        if url.path == "/locked":
+            right = self.headers["Authorization"] == "Basic " + base64.b64encode(
+                f"fox:{PASSWORD}".encode()).decode()
+            LOCKED.append((self.path, right))
+            self.send_response(200 if right else 401)
+            if not right:
+                self.send_header("WWW-Authenticate", 'Basic realm="<b>The den</b>"')
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(b"<title>signed in</title><body style='background:#574177'>" if right
+                             else b"<title>denied</title><body style='background:#574177'>")
             return
         if url.path == "/who":
             ASKED.append((self.path, self.headers["Cookie"], self.headers["Referer"],
@@ -4448,7 +4488,7 @@ def signing():
 
 def theming():
     # Qt gives a new palette only to the dialogs and menus that are open.
-    for file in ("Browser.qml", "Chooser.qml", "Choices.qml"):
+    for file in ("Browser.qml", "Chooser.qml", "Choices.qml", "PageDialog.qml"):
         for popup in re.findall(r"^ *(?:Dialog|\w*Menu) \{\n.*\n.*\n",
                                 (Path(__file__).parents[1] / "src" / file).read_text(), re.M):
             assert " palette: " in popup, f"does not follow the theme:\n{popup}"
@@ -4646,6 +4686,13 @@ def warning():
             click(76, y)
         warned()
         assert not SECURED, SECURED
+        visit("/locked")  # Its login lies over the warning, and takes the keys.
+        paged()
+        pixels("login")
+        time.sleep(1.2)
+        keys("-k", "Escape")
+        title("denied")
+        warned(False)
         visit("/plain")
         title("plain")
         go("https://odd.test/who")
@@ -5122,9 +5169,259 @@ def choosing():
     print("PASS lists show at their fields at 2x scale")
 
 
+def paged(shown=True):
+    """Whether the selected tab's page, without a split, shows a dialog over it."""
+    def check():
+        # The left edge of the dialog's border. Behind a blank tab, nothing else gives it away.
+        return near(pixels("paged")(90, 280), mix(START, TEXT, 0.3)) == shown
+    wait(f"a page's dialog {'shown' if shown else 'gone'}", check, 15)
+
+
+def dialogs():
+    def ask(key):
+        keys(key)
+        paged()
+        time.sleep(1.2)  # A dialog takes no answer at first.
+    def answer_key(*pressed):
+        time.sleep(1.2)
+        keys(*pressed)
+    def press(x, y):
+        time.sleep(1.2)
+        click(x, y)
+    def sent(count):
+        wait(f"{count} forms", lambda: len(FORMS) == count, 10)
+    def beside(shown):
+        """Whether the right half of a split view, and only it, shows a dialog."""
+        def check():
+            at = pixels("beside")
+            return near(at(316, 280), START) == shown and not near(at(16, 280), START)
+        wait(f"a dialog {'on' if shown else 'gone from'} the right half", check, 15)
+
+    for folder in (profile.parent, profile, profile / ".mozilla"):
+        folder.mkdir(mode=0o700)
+    # Gecko offers to stop a page from the second of its dialogs on if they follow quickly. Make
+    # that not depend on how fast this test is.
+    (profile / ".mozilla/user.js").write_text('user_pref("dom.successive_dialog_time_limit", 600);\n')
+    # Where the answers are. A page's first dialog has no box to stop more of them.
+    OK, CANCEL, BOX = (459, 335), (371, 335), (113, 300)
+    SIGN_IN, NO_LOGIN, NO_LOGIN_BOXED, LOGIN_BOX = (459, 362), (371, 362), (371, 378), (113, 345)
+    RESEND = (459, 321)
+    with foxcult() as browser:
+        first_tab()
+        visit("/talk")
+        title("talk")
+        keys("a")
+        paged()
+        keys("-k", "Return")  # Too soon: this key was meant for the page.
+        time.sleep(0.3)
+        paged()
+        title("talk")
+        answer_key("-k", "Return")
+        title("talk alerted")
+        paged(False)
+        ask("c")
+        keys("-k", "Escape")
+        title("talk confirm false")
+        ask("c")
+        click(*OK)
+        title("talk confirm true")
+        ask("c")
+        click(*CANCEL)
+        title("talk confirm false")
+        ask("p")
+        keys("wolf", "-k", "Return")  # The default is selected.
+        title("talk prompt wolf")
+        ask("p")
+        keys("-k", "Return")
+        title("talk prompt fox")
+        ask("p")
+        keys("-k", "Escape")
+        title("talk prompt null")
+        print("PASS alert, confirm and prompt are answered by keyboard and by mouse")
+
+        ask("s")
+        keys("-k", "Return")
+        time.sleep(1.2)
+        paged()  # The next one.
+        click(*BOX)
+        click(*OK)
+        title("talk stopped")
+        paged(False)
+        keys("c")
+        title("talk confirm false")
+        print("PASS a page that asks again and again can be stopped")
+
+        close_tab()  # The page stays stopped in its tab, as in Firefox.
+        title("")
+        visit("/talk?one")
+        title("one")
+        new_tab()
+        visit("/talk?two")
+        title("two")
+        ASKS.add("one")
+        time.sleep(1.5)
+        paged(False)
+        title("two")
+        keys("k")
+        title("two typed")
+        click(*tab(0))
+        paged()
+        press(459, 317)
+        title("one confirm true")
+        print("PASS a tab behind waits with its question, and the tab in front keeps the keys")
+
+        tab_menu(1, 4)  # Show beside current tab
+        titled("two typed — Foxcult")
+        click(150, 100)
+        titled("one confirm true — Foxcult")
+        ASKS.add("two")
+        beside(True)
+        pixels("split-dialog")
+        keys("k")  # To the left half, which is in use.
+        title("one typed")
+        press(550, 317)
+        title("two confirm true")
+        beside(False)
+        print("PASS the other half of a split view asks on its own side and gets its answer")
+        tab_menu(1, 4)  # End split view
+        close_tab()
+
+        visit("/talk?full")
+        title("full")
+        keys("f")
+        wait("the whole screen", lambda: near(pixels("talk-filled")(900, 600), (0x57, 0x41, 0x77)), 10)
+        ASKS.add("full")
+        paged()  # In the window again, so the dialog is where it would be there.
+        press(*OK)
+        title("full confirm true")
+        print("PASS a page that fills the screen leaves it for a dialog")
+
+        visit("/talker")
+        title("talker")
+        ASKS.add("frame")
+        paged()
+        pixels("frame-dialog")  # It names the frame's own site.
+        visit("/plain")
+        title("plain")
+        paged(False)
+        visit("/talk")
+        title("talk")
+        ask("a")
+        keys("-k", "F5")
+        paged(False)
+        title("talk")
+        ask("a")
+        kill_pages(browser)
+        paged(False)
+        click(300, 296)  # Reload, on the notice that the page stopped working.
+        title("talk")
+        ask("a")
+        close_tab()
+        title("")
+        paged(False)
+        label = "a" * 60
+        go(site.replace("127.0.0.1", f"accounts.bank.example.{label}.{label}.evil.localhost") + "/talk")
+        title("talk")
+        ask("a")
+        pixels("long-site")  # The end that says whose site it is stays.
+        keys("-k", "Return")
+        title("talk alerted")
+        print("PASS leaving, reloading, closing and a stopped page each end the dialog")
+
+        visit("/plain")
+        title("plain")
+        visit("/locked")
+        paged()
+        # The page before is hidden, and the address is that of the new one.
+        assert near(pixels("login")(20, 500), START)
+        keys("-M", "ctrl", "lc", "-m", "ctrl")
+        wait("the new address", lambda: subprocess.run(
+            ["wl-paste", "-n"], env=session.env, timeout=10, capture_output=True, text=True
+            ).stdout == f"{site}/locked", 5)
+        keys("-k", "Escape")  # The dialog has the keys again.
+        answer_key("-k", "Escape")
+        title("denied")
+        keys("-k", "F5")
+        paged()
+        time.sleep(1.2)
+        keys("fox", "-k", "Tab", PASSWORD, "-k", "Return")
+        title("signed in")
+        print("PASS a login asks for the name and password, and Cancel shows the site's own page")
+
+        space("Work")
+        title("")
+        visit("/locked?work")
+        paged()  # The other Space's login is not used here.
+        time.sleep(1.2)
+        keys("fox", "-k", "Tab", PASSWORD)
+        click(*SIGN_IN)
+        title("signed in")
+        assert [right for path, right in LOCKED if path == "/locked?work"] == [False, True], LOCKED
+        space("Personal")
+        title("")
+        visit("/locked?personal")
+        for _ in range(2):
+            paged()
+            press(*NO_LOGIN)
+            title("denied")
+            keys("-k", "F5")
+        paged()
+        press(*LOGIN_BOX)
+        click(*NO_LOGIN_BOXED)
+        title("denied")
+        asked_before = len(LOCKED)
+        keys("-k", "F5")
+        wait("the reload", lambda: len(LOCKED) > asked_before, 10)
+        time.sleep(1.5)
+        paged(False)
+        title("denied")
+        print("PASS two Spaces do not share a login, and a site can be stopped from asking")
+
+        new_tab()  # The other one no longer asks.
+        visit("/several")
+        paged()
+        wait("three requests", lambda: sum(path.startswith("/locked?several") for path, _ in LOCKED) == 3,
+             10)
+        press(*NO_LOGIN)
+        paged(False)  # One dialog for all of them.
+
+        visit("/pictures")
+        title("no picture")
+        paged(False)
+        assert ("/locked?picture", False) in LOCKED, LOCKED
+        print("PASS another site's picture cannot ask for a login")
+
+        visit("/form")
+        title("form")
+        click(300, 300)
+        title("result")
+        sent(1)
+        keys("-k", "F5")
+        paged()
+        answer_key("-k", "Escape")
+        paged(False)
+        sent(1)
+        keys("-k", "F5")
+        paged()
+        press(*RESEND)
+        sent(2)
+        assert FORMS[0] == FORMS[1], FORMS
+        print("PASS reloading a form's result asks before it sends the form again")
+
+        visit("/talk")
+        title("talk")
+        ask("a")
+        close_window(browser)
+    kept = [path for path in data.rglob("*")
+            if path.is_file() and PASSWORD.encode() in path.read_bytes()]
+    assert not kept, kept
+    print("PASS Foxcult closes with a dialog open, and keeps no password")
+
+
 PARTS = [sessions, arranging, closing, ordering, grouping, linking, sending, interrupting, showing,
          essentials, assigning, pages, suggesting, finding, addons, updates, saving, starting,
-         splitting, halves, filling, menus, clicking, installing, theming, signing, warning, choosing]
+         splitting, halves, filling, menus, clicking, installing, theming, signing, warning, choosing,
+         dialogs]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

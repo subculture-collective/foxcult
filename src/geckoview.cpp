@@ -900,6 +900,9 @@ void GeckoView::addOnEvent(const QVariantMap &event)
             m_questions.append(question);
         }
         Q_EMIT questionsChanged();
+    } else if (type == "dialogs") {
+        m_dialogs = event["dialogs"].toList();
+        Q_EMIT dialogsChanged();
     } else if (type == "downloads") {
         m_downloads = event["downloads"].toList();
         Q_EMIT downloadsChanged();
