@@ -138,7 +138,25 @@ stopped-page notice, shows on that page's own half, and using it selects the hal
 page?** appears over the half that asks. Either half can fill the screen, and Escape brings both back.
 Drag the divider to resize them. The pair shows whenever you select either tab, and **End split
 view** in the menu of either one takes it apart. When you close one half, the other takes the whole
-width. In a narrow window only the selected tab shows. Pairs are not saved with the tabs.
+width. In a narrow window only the selected tab shows. Pairs are saved with the tabs, so they are
+still there at the next launch.
+
+A layout remembers how a Space's tabs are arranged. Right-click the Space in the sidebar, choose
+**Save layout…** and give it a name. It keeps the tabs' addresses and titles in order, which are
+pinned, their groups and which are collapsed, the split pairs with the place of their dividers, and
+the tab you are on. Blank tabs are left out. A Space can have several layouts, and saving under a
+name that it already has replaces that one. **Delete layout**, in the same menu, removes one.
+
+**Restore** in that menu goes to the Space and arranges it like that again. The layout's tabs come
+first, in its order, and the Space's other tabs follow as they are; a pinned one stays with the
+pinned tabs, and one in a layout's group stays in the group. Restoring closes no tab, and other
+Spaces are not touched. A page that is still open is used as it is, without loading it again. A page
+that is gone opens again and loads when you first select it, without its Back and Forward history. If
+a tab has gone to another address since, it stays there and the saved page opens in a new tab, so
+you lose nothing that you typed or read. If Foxcult cannot open a page, for example because its
+address is not `http` or `https`, it says which one after restoring the rest. Layouts stay with their
+Space when you archive or repair it. A Space whose container is missing cannot restore one, and
+**Unassigned** has none.
 
 **Add to Essentials**, in the same menu, puts the site's icon in a row above the Spaces. Click the
 icon to go to its tab in the current Space, or to open one there with that Space's login. A tab
@@ -335,8 +353,8 @@ has them in a submenu under its name.
 Foxcult keeps logins, history and settings in `$XDG_DATA_HOME/foxcult/profile`, normally
 `~/.local/share/foxcult/profile`. The directory must be private to your user. Foxcult
 refuses linked paths and a directory with another program’s files. While the profile is in use, a
-second launch hands its address to the first. Your Spaces, Essentials, shortcuts and the tabs to
-reopen are saved there in `session.json`.
+second launch hands its address to the first. Your Spaces with their layouts, your Essentials, the
+shortcuts and the tabs to reopen are saved there in `session.json`.
 
 `./build/foxcult --disposable` uses a temporary profile and deletes it on exit.
 
@@ -351,12 +369,12 @@ CTest checks the launcher, the profile rules and the handover to a running Foxcu
 engine. `tests/app.py` runs the real browser in a private headless Sway with its own home, and tests
 sound with a private PipeWire that has no real sound card. It needs Sway, wtype, grim, wl-clipboard,
 PipeWire, WirePlumber, pipewire-pulse, libpulse, qtengine, dbus, xdg-utils, openssl and nss. It takes
-about two minutes, because Gecko checks for add-on updates at most twice a minute. Its thirty parts run
+about two minutes, because Gecko checks for add-on updates at most twice a minute. Its thirty-one parts run
 at the same time: `sessions`, `arranging`, `closing`, `ordering`, `grouping`, `splitting`,
 `halves`, `filling`, `linking`, `sending`, `interrupting`, `showing`, `essentials`, `assigning`,
 `pages`, `suggesting`, `finding`, `addons`, `updates`, `saving`, `starting`, `menus`, `clicking`,
-`installing`, `theming`, `signing`, `warning`, `choosing`, `rebinding` and `explaining`. Name one to run
-only that part, as in `tests/app.py build "" pages`.
+`installing`, `theming`, `signing`, `warning`, `choosing`, `rebinding`, `explaining` and `layouts`. Name
+one to run only that part, as in `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.

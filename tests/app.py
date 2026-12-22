@@ -5499,10 +5499,209 @@ def explaining():
         print("PASS titles show in another site's frame and in either half of a split view")
 
 
+def layouts():
+    file = profile / "session.json"
+    def tabs(container=2):
+        """A Space's saved tabs in order: address, group's name, pinned and key."""
+        saved = json.loads(file.read_text())
+        names = {group["id"]: group["name"] for group in saved["groups"]}
+        return [(tab["history"][tab["index"]]["url"].removeprefix(site), names.get(tab["group"], ""),
+                 tab["pinned"], tab["key"]) for tab in saved["tabs"] if tab["container"] == container]
+    def arranged():
+        """What a layout remembers of Work, beyond its tabs."""
+        saved = json.loads(file.read_text())
+        keys_of = [tab["key"] for tab in saved["tabs"] if tab["container"] == 2]
+        return (tabs(), [(group["name"], group["collapsed"]) for group in saved["groups"]],
+                [(keys_of.index(split["left"]), keys_of.index(split["right"]),
+                  round(split["ratio"], 1)) for split in saved["splits"]])
+    def names():
+        work = next(space for space in spaces() if space["container"] == 2)
+        return [layout["name"] for layout in work["layouts"]]
+    def sidebar():
+        """The rows of the current Space in the sidebar."""
+        session.pointer.move(300, 100)
+        at = pixels("sidebar")
+        return [at(x, y) for x in range(604, 800, 2) for y in range(196, 520, 2)]
+    def shown(picture):
+        # Text is not always smoothed to the same shade twice.
+        wait("the saved sidebar", lambda: all(map(near, sidebar(), picture)), 20)
+    def halves():
+        def split():
+            at = pixels("layout")
+            return near(at(392, 400), ONE) and near(at(408, 400), TWO)
+        wait("the split with its divider moved", split, 20)
+    def space_menu(item):
+        """Right-click the Work Space and choose Save layout (0) or what follows it."""
+        click(700, below(58), right=True)
+        time.sleep(0.5)
+        pixels("space-menu")
+        click(700, below(58) + 15 + 29 * item)
+    def save(name):
+        space_menu(0)
+        dialog()
+        keys(name, "-k", "Return")
+        dialog(False)
+        wait("saved layout", lambda: name in names())
+    def quiet(since=2):
+        time.sleep(since)
+        assert not REQUESTS, f"a page loaded: {REQUESTS}"
+
+    with foxcult() as browser:
+        first_tab()
+        space("Personal")
+        title("")
+        visit("/note?personal")
+        title("personal")
+        space("Work")
+        title("")
+        visit("/note?mail")
+        title("mail")
+        for path in ("/tall?one", "/tall?two", "/note?same", "/note?same"):
+            new_tab()
+            visit(path)
+            title(f"{path[6:]} 0" if path.startswith("/tall") else path[6:])
+        tab_menu(0, 2)  # Pin mail.
+        tab_menu(4, 3)  # Group
+        time.sleep(0.5)
+        click(500, menu_item(4, 3))  # New group
+        dialog()
+        keys("Reading", "-k", "Return")
+        dialog(False)
+        GROUPS.append(4)
+        click(*tab(1))
+        title("one 0")
+        click(*group(0))
+        tab_menu(2, 4)  # Show beside current tab
+        title("two 0")
+        session.pointer.move(300, 300)
+        session.pointer.event(2, "II", 0x110, 1)
+        for x in 330, 370, 400:
+            session.pointer.move(x, 300)
+        session.pointer.event(2, "II", 0x110, 0)
+        click(*tab(1))
+        title("one 0")
+        halves()
+        time.sleep(1)
+        picture = sidebar()
+        save("Morning")
+        wanted = arranged()
+        assert [tab[:3] for tab in wanted[0]] == [
+            ("/note?mail", "", True), ("/tall?one", "", False), ("/tall?two", "", False),
+            ("/note?same", "", False), ("/note?same", "Reading", False)], wanted
+        assert wanted[1:] == ([("Reading", True)], [(1, 2, 0.7)]), wanted
+        assert len({tab[3] for tab in wanted[0]}) == 5, wanted
+        personal = tabs(1)
+
+        def disarrange():
+            tab_menu(1, 4)  # End split view
+            tab_menu(0, 2)  # Unpin mail.
+            click(*tab(1))
+            title("one 0")
+            step("Next")
+            x, y = group(0)
+            click(x, y, right=True)
+            time.sleep(0.5)
+            click(x, y + 15 + 29)  # Ungroup tabs
+            GROUPS.clear()
+        disarrange()
+        click(*tab(4))
+        title("same")
+        close_tab()
+        click(*tab(2))
+        title("one 0")
+        save("Messy")  # It also writes what the Space now holds.
+        assert len(tabs()) == 4 and arranged() != wanted, arranged()
+        assert names() == ["Morning", "Messy"], names()
+        REQUESTS.clear()
+        space_menu(1)  # Restore Morning
+        GROUPS.append(4)
+        wait("restored layout", lambda: arranged() == wanted, 20)
+        halves()
+        title("one 0")
+        shown(picture)
+        quiet()
+        print("PASS a layout brings back order, pins, groups, the split and the active tab, and the "
+              "closed page unloaded, with its key")
+        space_menu(1)
+        quiet()
+        assert arranged() == wanted and tabs(1) == personal, arranged()
+        shown(picture)
+        print("PASS restoring again changes and loads nothing, and Personal stays as it was")
+        close_window(browser)
+
+    with foxcult() as browser:
+        title("one 0", 60)
+        halves()
+        shown(picture)
+        print("PASS a split view and its divider survive a restart, with both pages loaded")
+        disarrange()
+        space_menu(1)
+        GROUPS.append(4)
+        wait("restored layout", lambda: arranged() == wanted, 20)
+        halves()
+        shown(picture)
+        assert tabs(1) == personal, tabs(1)
+        print("PASS after a restart a layout finds its tabs by their keys, also two with one address")
+        click(*tab(0))
+        title("mail")
+        visit("/note?elsewhere")
+        title("elsewhere")
+        click(*tab(1))
+        title("one 0")
+        REQUESTS.clear()
+        space_menu(1)
+        wait("the saved page beside the one gone elsewhere", lambda: [tab[:3] for tab in tabs()] == [
+            ("/note?mail", "", True), ("/note?elsewhere", "", True),
+            *[tab[:3] for tab in wanted[0][1:]]], 20)
+        quiet()
+        assert [tab[3] for tab in tabs()][1] == wanted[0][0][3], tabs()
+        print("PASS a tab that has gone elsewhere stays, and the layout's page opens beside it")
+        click(700, 58, right=True)
+        time.sleep(0.5)
+        click(700, 58 + 15 + 29 * 3)  # Delete layout
+        time.sleep(0.5)
+        pixels("delete-menu")
+        click(500, 58 + 15 + 29 * 4)  # Messy
+        wait("deleted layout", lambda: names() == ["Morning"])
+        print("PASS a layout can be deleted")
+        close_window(browser)
+
+    saved = json.loads(file.read_text())
+    broken = {"name": "Broken", "active": "no", "groups": 7,
+              "splits": [{"left": 9, "right": "one"}, None, {"left": 0, "right": 1}, {"left": 1, "right": 0}],
+              "tabs": [{"url": "file:///etc/hostname", "title": "<b>Local</b> file", "key": 5},
+                       {"url": f"{site}/note?extra", "title": "extra", "essential": "extra"}, "tab"]}
+    saved["essentials"] = [{"id": "extra", "name": "Extra", "url": f"{site}/note?extra", "container": -1}]
+    ESSENTIALS.append("Extra")
+    for item in saved["spaces"]:
+        item["layouts"] = (item["layouts"] + [3, None, {"name": 4}, {"name": "Empty", "tabs": "no"},
+                                              broken]) if item["container"] == 2 else "nonsense"
+    saved["splits"] += [1, {"left": 2}, {"left": "gone", "right": "gone", "ratio": "half"}]
+    file.write_text(json.dumps(saved))
+    with foxcult() as browser:
+        title("one 0", 60)
+        halves()
+        space_menu(2)  # Restore Broken
+        dialog()
+        pixels("not-opened")
+        title("extra")
+        keys("-k", "Escape")
+        dialog(False)
+        assert ("/note?extra", None) in REQUESTS, REQUESTS
+        save("Again")
+        saved = json.loads(file.read_text())
+        layout = next(space for space in saved["spaces"] if space["container"] == 2)["layouts"][-1]
+        for tabs_of in saved["tabs"], layout["tabs"]:
+            assert [tab["essential"] for tab in tabs_of].count("extra") == 1, tabs_of
+        print("PASS damaged layouts do not stop Foxcult, and a page that cannot open is reported "
+              "while the rest is restored")
+        close_window(browser)
+
+
 PARTS = [sessions, arranging, closing, ordering, grouping, linking, sending, interrupting, showing,
          essentials, assigning, pages, suggesting, finding, addons, updates, saving, starting,
          splitting, halves, filling, menus, clicking, installing, theming, signing, warning, choosing,
-         rebinding, explaining]
+         rebinding, explaining, layouts]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

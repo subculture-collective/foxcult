@@ -2,6 +2,8 @@
 
 #include <atomic>
 
+#include <utility>
+
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -124,6 +126,11 @@ public:
     // Both tabs stay open.
     Q_INVOKABLE void endSplit(quint64 tab);
     Q_INVOKABLE void leaveFullscreen();
+    // A layout is how one Space's tabs are arranged, under a name. The same name replaces it.
+    Q_INVOKABLE void saveLayout(int container, const QString &name);
+    // Arranges the Space's tabs like that again, and opens the pages that are missing.
+    Q_INVOKABLE void restoreLayout(int container, const QString &name);
+    Q_INVOKABLE void deleteLayout(int container, const QString &name);
     // Puts a tab in a group of its Space, or in none.
     Q_INVOKABLE void groupTab(quint64 tab, const QString &group);
     Q_INVOKABLE void createGroup(const QString &name, quint64 tab);
@@ -190,6 +197,8 @@ Q_SIGNALS:
     void found(const QVariantMap &result);
     // The answers that a site keeps, for a listAnswers command.
     void answersListed(const QVariantMap &answers);
+    // The titles of a restored layout's pages that could not be opened.
+    void pagesNotRestored(const QStringList &titles);
 
 protected:
     QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override;
@@ -227,6 +236,13 @@ private:
     void setGroup(quint64 tab, const QString &group);
     void changeGroup(const QString &id, const QString &key, const QVariant &value);
     void arrange();
+    static QVariantList layoutsFrom(const QJsonValue &saved);
+    std::pair<QString, QString> pageOf(const QVariantMap &tab) const;
+    void arrangeLayout();
+    void addSplit(quint64 left, quint64 right, double ratio);
+    bool loadBeside(quint64 tab);
+    bool restoreSplits();
+    QJsonArray savedSplits() const;
     qsizetype essentialAt(const QString &id) const;
     quint64 essentialTab(const QString &id, int container) const;
     void setEssentialTab(quint64 tab, const QString &id);
@@ -289,6 +305,19 @@ private:
     QVariantList m_splits;
     QVariantMap m_fullscreen;
     QHash<quint64, QString> m_grouped; // Each grouped tab's group, by tab ID.
+    // Each tab's key by tab ID. It stays the tab's own across launches.
+    QHash<quint64, QString> m_keys;
+    QJsonArray m_savedSplits; // Of the last launch, until Gecko lists their tabs.
+    // The layout that is being restored, until Gecko lists the pages that it opened.
+    struct Restoring {
+        int container = 0;
+        QVariantMap layout;
+        QList<quint64> ids; // Each of its tabs' ID, or 0.
+        QHash<quint64, qsizetype> opening; // Where each new tab goes, by its persistent ID.
+        QStringList failed;
+        quint64 blank = 0; // The persistent ID of the tab that Gecko loads in their stead.
+    };
+    Restoring m_restoring;
     QVariantList m_essentials;
     QHash<quint64, QString> m_essentialTabs; // The Essential that a tab belongs to, by tab ID.
     bool m_openingEssential = false; // Until Gecko lists the new tab.

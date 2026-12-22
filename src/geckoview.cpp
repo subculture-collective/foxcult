@@ -43,6 +43,10 @@ GeckoView::GeckoView()
     m_saving.setInterval(15000);
     connect(&m_saving, &QTimer::timeout, this, &GeckoView::saveSession);
     connect(this, &GeckoView::splitsChanged, this, &GeckoView::chooseNext);
+    connect(this, &GeckoView::splitsChanged, this, [this] {
+        if (!m_saving.isActive() && !m_stopping)
+            m_saving.start();
+    });
 }
 
 // Icons come from extensions/Tabs.sys.mjs as this. Qt would load any other address.
@@ -88,12 +92,16 @@ void GeckoView::start(const QByteArray &engine, const QByteArray &profile)
     if (spaces.isArray()) {
         for (const QJsonValue item : spaces.toArray()) {
             const int container = item["container"].toInt();
-            if (container > 0 && spaceAt(container) < 0)
-                m_spaces.append(QVariantMap{{"container", container},
-                                            {"name", item["name"].toString()},
-                                            {"color", item["color"].toString()},
-                                            {"missing", item["missing"].toBool()},
-                                            {"archived", item["archived"].toBool()}});
+            if (container <= 0 || spaceAt(container) >= 0)
+                continue;
+            QVariantMap space{{"container", container},
+                              {"name", item["name"].toString()},
+                              {"color", item["color"].toString()},
+                              {"missing", item["missing"].toBool()},
+                              {"archived", item["archived"].toBool()}};
+            if (const QVariantList layouts = layoutsFrom(item["layouts"]); !layouts.isEmpty())
+                space["layouts"] = layouts;
+            m_spaces.append(space);
         }
     } else {
         // Gecko's own Work and Personal containers, which Foxcult used before Spaces had names.
@@ -271,9 +279,10 @@ void GeckoView::duplicateTab(quint64 id)
     const int container = tab["container"].toInt();
     if (!opens(container))
         return;
-    if (const QJsonObject saved = savedTab(tab); !saved.isEmpty())
+    if (QJsonObject saved = savedTab(tab); !saved.isEmpty()) {
+        saved.remove("key"); // It is another tab.
         restoreTabs({saved}, 0);
-    else
+    } else
         newTab(container);
 }
 
@@ -761,6 +770,7 @@ void GeckoView::repairSpace(int container)
     const qsizetype at = spaceAt(container);
     if (at >= 0 && m_spaces[at].toMap()["missing"].toBool()) {
         QVariantMap command = m_spaces[at].toMap();
+        command.remove("layouts");
         command["command"] = "repairSpace";
         commandAddOns(command);
     }
@@ -1058,7 +1068,8 @@ QJsonObject GeckoView::reopenable(const QJsonObject &tab) const
         return {};
     return {{"container", container}, {"index", index}, {"history", kept},
             {"used", tab["used"].toDouble()}, {"pinned", tab["pinned"].toBool()},
-            {"essential", tab["essential"].toString()}, {"group", tab["group"].toString()}};
+            {"essential", tab["essential"].toString()}, {"group", tab["group"].toString()},
+            {"key", tab["key"].toString()}};
 }
 
 // What it takes to reopen a listed tab. Empty if its page cannot be reopened.
@@ -1083,6 +1094,7 @@ QJsonObject GeckoView::savedTab(const QVariantMap &tab) const
     history["pinned"] = tab["pinned"].toBool();
     history["essential"] = tab["essential"].toString();
     history["group"] = tab["group"].toString();
+    history["key"] = m_keys.value(tab["id"].toULongLong());
     return reopenable(history);
 }
 
@@ -1124,6 +1136,7 @@ bool GeckoView::restoreSession()
 {
     QList<QJsonObject> tabs;
     int selected = 0;
+    m_savedSplits = m_launched["splits"].toArray();
     const QJsonArray saved = m_launched["tabs"].toArray();
     for (qsizetype i = 0; i < saved.size() && tabs.size() < MOST_TABS; ++i) {
         const QJsonObject tab = reopenable(saved[i].toObject());
@@ -1167,7 +1180,7 @@ void GeckoView::saveSession()
             if (!tab.isEmpty())
                 tabs.append(tab);
         }
-        session = {{"tabs", tabs}};
+        session = {{"tabs", tabs}, {"splits", savedSplits()}};
     }
     session["reopen"] = m_reopen;
     session["startPage"] = m_startPage;
@@ -1280,6 +1293,11 @@ void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChrome
         if (!order.contains(tabs[i].id)) {
             const QJsonObject restored = m_restored.value(tabs[i].persistentId);
             m_used[tabs[i].id] = restored["used"].toDouble();
+            // Only one tab has a key.
+            QString key = restored["key"].toString();
+            if (key.isEmpty() || m_keys.key(key))
+                key = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            m_keys[tabs[i].id] = key;
             if (tabs[i].openerId)
                 m_marks[tabs[i].id]["opened"] = true; // By a page.
             if (restored["pinned"].toBool())
@@ -1339,6 +1357,7 @@ void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChrome
     m_marks.removeIf(closed);
     m_essentialTabs.removeIf(closed);
     m_grouped.removeIf(closed);
+    m_keys.removeIf(closed);
     m_pinned.removeIf([&open](quint64 id) { return !open.contains(id); });
     if (switched && selected)
         m_used[selected] = ++m_clock;
@@ -1346,10 +1365,19 @@ void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChrome
         return !open.contains(split.toMap()["left"].toULongLong())
             || !open.contains(split.toMap()["right"].toULongLong());
     });
+    const bool paired = restoreSplits();
     Q_EMIT tabsChanged();
-    if (ended)
+    if (ended || paired)
         Q_EMIT splitsChanged();
     chooseNext();
+    if ((switched || paired) && loadBeside(selected))
+        m_window->GetChromeTabSession()->SelectTab(selected);
+    // Leave Gecko's call before asking it for anything more.
+    if (!m_restoring.layout.isEmpty() && std::any_of(m_tabs.cbegin(), m_tabs.cend(),
+            [this](const QVariant &tab) {
+                return tab.toMap()["persistent"].toULongLong() == m_restoring.blank;
+            }))
+        QMetaObject::invokeMethod(this, &GeckoView::arrangeLayout, Qt::QueuedConnection);
     m_listed |= count > 0;
     if (!m_saving.isActive() && !m_stopping)
         m_saving.start();
