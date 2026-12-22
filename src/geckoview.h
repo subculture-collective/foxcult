@@ -69,12 +69,19 @@ class GeckoView : public QQuickItem,
     Q_PROPERTY(QVariantMap fullscreen MEMBER m_fullscreen NOTIFY fullscreenChanged)
     // The address that Foxcult was started with, until the user picks a Space for it or cancels.
     Q_PROPERTY(QString link READ link NOTIFY linkChanged)
+    // Links from other programs to a rule's host open in its Space without asking. Each rule has a
+    // host, as linkHost() gives it, and a container.
+    Q_PROPERTY(QVariantList rules READ rules NOTIFY rulesChanged)
+    // Whether Gecko has said which Spaces' containers are gone.
+    Q_PROPERTY(bool containersKnown READ containersKnown NOTIFY spacesChanged)
 
 public:
     GeckoView();
 
     // An http or https address in the form that Gecko loads, or nothing if it is not one.
     Q_INVOKABLE static QByteArray webAddress(const QString &address);
+    // The host that Gecko loads for an address, which rules match exactly and the user sees.
+    Q_INVOKABLE static QString linkHost(const QString &address);
     // A pressed key as a shortcut's name, such as Ctrl+Shift+T, or nothing for a modifier alone.
     Q_INVOKABLE static QString shortcutName(int key, int modifiers);
     // For the file chooser.
@@ -97,6 +104,11 @@ public:
     // Far more than anyone opens at once, so that nothing can fill the memory with them.
     bool hasRoom() const { return m_links.size() < 100; }
     QString link() const { return m_links.value(0); }
+    QVariantList rules() const { return m_rules; }
+    bool containersKnown() const { return m_containersKnown; }
+    // The host has one rule at most, so this replaces it.
+    Q_INVOKABLE void setRule(const QString &host, int container);
+    Q_INVOKABLE void removeRule(const QString &host);
     Q_INVOKABLE void selectTab(quint64 tab);
     Q_INVOKABLE void closeTab(quint64 tab);
     // The tab last used in a Space, or 0. Container 0 is Unassigned.
@@ -182,6 +194,7 @@ Q_SIGNALS:
     void sidebarChanged();
     void shortcutsChanged();
     void linkChanged();
+    void rulesChanged();
     void spacesChanged();
     void essentialsChanged();
     void groupsChanged();
@@ -234,6 +247,8 @@ private:
     qsizetype tabAt(quint64 tab) const;
     void markTab(quint64 tab, const QVariantMap &marks);
     qsizetype spaceAt(int container) const;
+    qsizetype ruleAt(const QString &host) const;
+    bool keepRule(const QString &host, int container);
     qsizetype groupAt(const QString &id) const;
     void setGroup(quint64 tab, const QString &group);
     void changeGroup(const QString &id, const QString &key, const QVariant &value);
@@ -290,6 +305,8 @@ private:
     QByteArray m_saved;
     QTimer m_saving;
     QStringList m_links; // Addresses that wait for a Space, first come first.
+    QVariantList m_rules;
+    bool m_containersKnown = false;
     bool m_reopen = true;
     bool m_startPage = true;
     bool m_suggestHistory = true;
