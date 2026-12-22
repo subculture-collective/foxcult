@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -496,6 +497,19 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
             visit("/who")
             title(f"who user={name}")
         print("PASS a relaunch reopens the tabs in order, in their Spaces and with their history")
+        def saved_personal():  # Foxcult saves the tabs every 15 seconds.
+            tabs = json.loads((profile / "session.json").read_text())["tabs"]
+            personal = next(tab for tab in tabs if tab["container"] == 1)
+            return personal["history"][personal["index"]]["url"] == f"{site}/who"
+        wait("saved tabs", saved_personal)
+        children = descendants(browser.pid)
+        browser.kill()
+        browser.wait()
+        wait("engine gone", lambda: not [pid for pid in children if Path(f"/proc/{pid}").exists()])
+    with foxcult() as browser:
+        title("who user=Personal", 60)
+        print("PASS after Foxcult is killed, nothing of it keeps running and the next launch reopens "
+              "the tabs")
         click(700, 480)  # Reopen tabs at launch
         close_window(browser)
     after = json.loads((profile / "session.json").read_text())
@@ -585,6 +599,19 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         titled("(plain|who) — Foxcult")
         print("PASS the address field opens addresses without a scheme, searches for anything else "
               "and refuses other schemes; Escape and a new tab drop the draft")
+
+        visit("/size")  # A title of its own, so the page has loaded.
+        title("600x480 at 1x")
+        for pid in descendants(browser.pid):
+            try:
+                if b"tab" in Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0"):
+                    os.kill(pid, signal.SIGKILL)
+            except (FileNotFoundError, ProcessLookupError):
+                pass
+        wait("crash notice", lambda: near(pixels("crashed")(300, 100), (0x1A, 0x1B, 0x26)), 10)
+        click(300, 300)  # Reload
+        wait("page again", lambda: near(pixels("reloaded")(300, 100), (0x57, 0x41, 0x77)), 10)
+        print("PASS a page whose process stops says so, and Reload brings it back")
         visit("/addon")
         title("get")
         click(300, 300)

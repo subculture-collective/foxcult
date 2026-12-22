@@ -36,7 +36,11 @@ opens a new tab stays in its Space. History is shared.
 Foxcult reopens your tabs at launch, in order and each in its Space, with the selected tab
 selected. Each tab keeps its Back and Forward history and loads when you first select it. Clear
 **Reopen tabs at launch** at the bottom of the sidebar to start with one blank tab instead. Your
-history and logins stay either way. Only `http` and `https` pages are reopened.
+history and logins stay either way. Only `http` and `https` pages are reopened. Foxcult saves the
+tabs every 15 seconds and when you close it, so after a crash the next launch reopens them as they
+were at most 15 seconds before.
+
+If a page's process stops, the page says so. **Reload** starts it again, without its Back history.
 
 | Action | Shortcut |
 | --- | --- |

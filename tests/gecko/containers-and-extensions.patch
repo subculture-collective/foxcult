@@ -1,5 +1,5 @@
 diff --git a/embedding/embedlite/EmbedLiteChromeTabSession.h b/embedding/embedlite/EmbedLiteChromeTabSession.h
-index 9c28717..458311c 100644
+index 9c28717..6d5b348 100644
 --- a/embedding/embedlite/EmbedLiteChromeTabSession.h
 +++ b/embedding/embedlite/EmbedLiteChromeTabSession.h
 @@ -26,6 +26,7 @@ struct EmbedLiteChromeRestoredTab
@@ -10,15 +10,17 @@ index 9c28717..458311c 100644
  };
  
  struct EmbedLiteChromeTabSnapshot
-@@ -45,6 +46,7 @@ struct EmbedLiteChromeTabSnapshot
+@@ -45,6 +46,9 @@ struct EmbedLiteChromeTabSnapshot
    int64_t current;
    int64_t total;
    bool mediaPlaying = false;
 +  uint32_t userContextId = 0;
++  // The page's process stopped. Reloading the tab starts a new one.
++  bool crashed = false;
  };
  
  struct EmbedLiteChromeBeforeUnloadPrompt
-@@ -94,8 +96,10 @@ public:
+@@ -94,8 +98,10 @@ public:
    virtual bool RestoreTabs(const EmbedLiteChromeRestoredTab* aTabs,
                             uint32_t aTabCount,
                             int32_t aSelectedTabIndex) = 0;
@@ -31,7 +33,7 @@ index 9c28717..458311c 100644
                              uint64_t aPersistentId) = 0;
    virtual bool SelectTab(uint64_t aTabId) = 0;
 diff --git a/embedding/embedlite/EmbedLiteChromeTypes.ipdlh b/embedding/embedlite/EmbedLiteChromeTypes.ipdlh
-index a0fc83d..d488c9f 100644
+index a0fc83d..d8580c3 100644
 --- a/embedding/embedlite/EmbedLiteChromeTypes.ipdlh
 +++ b/embedding/embedlite/EmbedLiteChromeTypes.ipdlh
 @@ -14,12 +14,14 @@ struct EmbedLiteChromeTabRestoreData {
@@ -49,6 +51,14 @@ index a0fc83d..d488c9f 100644
    uint64_t locationRevision;
    nsCString location;
    nsString title;
+@@ -32,6 +34,7 @@ struct EmbedLiteChromeTabData {
+   int64_t current;
+   int64_t total;
+   bool mediaPlaying;
++  bool crashed;
+ };
+ 
+ struct EmbedLiteChromeSessionData {
 diff --git a/embedding/embedlite/content/browser.js b/embedding/embedlite/content/browser.js
 index de035f5..15ed093 100644
 --- a/embedding/embedlite/content/browser.js
@@ -68,7 +78,7 @@ index de035f5..15ed093 100644
      "chrome://embedlitechrome/content/find-parent.sys.mjs");
    const { getPdfjsActor } = ChromeUtils.importESModule(
 diff --git a/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.cpp b/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.cpp
-index f81de6c..59c80ce 100644
+index f81de6c..0ad08ed 100644
 --- a/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.cpp
 +++ b/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.cpp
 @@ -1228,6 +1228,8 @@ nsresult EmbedLiteChromeSessionChild::CreateBrowserForTab(
@@ -168,6 +178,14 @@ index f81de6c..59c80ce 100644
      data.locationRevision() = tab->locationRevision;
      data.location() = tab->location;
      data.title() = tab->title;
+@@ -3175,6 +3189,7 @@ void EmbedLiteChromeSessionChild::SendTabSnapshot()
+     data.closing() = tab->closing;
+     data.discarded() = tab->discarded;
+     data.mediaPlaying() = tab->mediaPlaying;
++    data.crashed() = tab->crashed;
+     data.canGoBack() = tab->canGoBack;
+     data.canGoForward() = tab->canGoForward;
+     data.progress() = tab->progress;
 diff --git a/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.h b/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.h
 index 789f845..440ed61 100644
 --- a/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.h
@@ -240,7 +258,7 @@ index 1fc9c64..45506c0 100644
    void SelectTab(uint64_t aTabId);
    void CloseTab(uint64_t aTabId);
 diff --git a/embedding/embedlite/embedshared/EmbedLiteWindowParent.cpp b/embedding/embedlite/embedshared/EmbedLiteWindowParent.cpp
-index 5ce5162..75f6ce4 100644
+index 5ce5162..8f51235 100644
 --- a/embedding/embedlite/embedshared/EmbedLiteWindowParent.cpp
 +++ b/embedding/embedlite/embedshared/EmbedLiteWindowParent.cpp
 @@ -778,6 +778,7 @@ bool EmbedLiteWindowParent::RestoreTabs(
@@ -269,12 +287,13 @@ index 5ce5162..75f6ce4 100644
    return true;
  }
  
-@@ -919,7 +922,7 @@ void EmbedLiteWindowParent::ReplayTabSnapshot()
+@@ -919,7 +922,8 @@ void EmbedLiteWindowParent::ReplayTabSnapshot()
        tab.id(), tab.openerId(), tab.persistentId(), tab.locationRevision(),
        tab.location().get(), tab.title().get(), tab.loading(), tab.closing(),
        tab.discarded(), tab.canGoBack(), tab.canGoForward(), tab.progress(),
 -      tab.current(), tab.total(), tab.mediaPlaying()});
-+      tab.current(), tab.total(), tab.mediaPlaying(), tab.userContextId()});
++      tab.current(), tab.total(), tab.mediaPlaying(), tab.userContextId(),
++      tab.crashed()});
    }
    mChromeTabSessionListener->OnTabsChanged(
      mTabSnapshot.revision(), mTabSnapshot.selectedTabId(), tabs.Elements(),

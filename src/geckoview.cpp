@@ -444,6 +444,7 @@ void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChrome
             {"id", QVariant::fromValue<quint64>(tabs[i].id)},
             {"persistent", QVariant::fromValue<quint64>(tabs[i].persistentId)},
             {"discarded", tabs[i].discarded},
+            {"crashed", tabs[i].crashed},
             {"title", QString::fromUtf16(tabs[i].title)},
             {"url", QString::fromUtf8(tabs[i].location)},
             {"container", tabs[i].userContextId}, {"active", active},
