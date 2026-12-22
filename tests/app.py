@@ -5309,7 +5309,6 @@ def explaining():
         click(x, y)
 
     def rest(x, y, **where):
-        session.pointer.move(x + 1, y)  # A page hears nothing of the pointer's entering.
         session.pointer.move(x, y)
         return shown(**where)
 
@@ -5443,9 +5442,7 @@ def explaining():
         rest(100, 55)
         session.pointer.move(700, 300)  # To the sidebar.
         gone("title")
-        session.pointer.move(400, 300)
-        session.pointer.move(410, 300)  # Off the link, which the page has to see.
-        rest(100, 55)
+        rest(110, 55)  # Gecko takes the place where it last saw the pointer for no move.
         click(100, 55, right=True)
         gone("title")
         time.sleep(1.5)
@@ -5698,10 +5695,90 @@ def layouts():
         close_window(browser)
 
 
+# The box says whether the pointer is in it, and the page follows a drag that starts in the box.
+PAGES["/hover"] = (
+    "<title>hover</title><style>body { margin: 0; background: #574177; height: 100vh } #box { "
+    "position: absolute; left: 0; top: 100px; width: 200px; height: 100px; background: #21564c } "
+    "#box:hover { background: #2e9e4f }</style><div id=box></div><script>"
+    "const say = text => { document.title = text; parent.postMessage(text, '*') };"
+    "box.onmouseenter = () => say('in'); box.onmouseleave = () => say('out');"
+    "document.documentElement.onmouseleave = () => say('left');"
+    "onmousemove = event => event.buttons && say(event.clientX >= innerWidth ? 'beyond' : 'drag')</script>")
+PAGES["/framed-hover"] = (
+    "<title>framing</title><body style='margin:0;background:#574177'><script>"
+    "onmessage = event => document.title = event.data;"
+    "document.write(`<iframe style='position:absolute;left:0;top:0;width:300px;height:300px;border:0' "
+    "src='http://localhost:${location.port}/hover'></iframe>`)</script>")
+
+
+def hovering():
+    BOX, OVER = (0x21, 0x56, 0x4c), (0x2e, 0x9e, 0x4f)
+
+    def box(color, x=100):
+        wait(f"box in {color}", lambda: near(pixels("box")(x, 190), color), 10)
+
+    def button(down):
+        session.pointer.event(2, "II", 0x110, down)
+
+    with foxcult() as browser:
+        first_tab()
+        for path in "/hover", "/framed-hover":
+            session.pointer.move(700, 400)
+            visit(path)
+            box(BOX)
+            time.sleep(1)  # A new frame takes a moment to get the pointer.
+            for outside in (700, 400), (100, 20):  # The sidebar and the toolbar
+                session.pointer.move(100, 190)
+                title("in", 10)
+                box(OVER)
+                session.pointer.move(*outside)
+                title("left", 10)
+                box(BOX)
+        session.pointer.move(100, 190)
+        title("in", 10)
+        tool(5)  # Downloads, over the page
+        title("left", 10)
+        dialog()
+        keys("-k", "Escape")
+        dialog(False)
+        print("PASS a page hears at once of the pointer coming and leaving, also in another site's frame")
+
+        session.pointer.move(700, 400)
+        visit("/hover")
+        box(BOX)
+        session.pointer.move(100, 190)
+        title("in", 10)
+        button(1)
+        session.pointer.move(300, 190)
+        title("drag", 10)
+        session.pointer.move(700, 190)
+        title("beyond", 10)
+        button(0)
+        session.pointer.move(700, 200)
+        title("left", 10)
+        print("PASS a drag goes on outside the page until the button is up")
+
+        new_tab()
+        visit("/plain")
+        title("plain")
+        tab_menu(0, 4)  # Show beside current tab
+        box(BOX, 400)
+        session.pointer.move(400, 190)
+        box(OVER, 400)
+        session.pointer.move(100, 190)
+        box(BOX, 400)
+        session.pointer.move(400, 190)
+        box(OVER, 400)
+        session.pointer.move(700, 400)
+        box(BOX, 400)
+        print("PASS the pointer is in one half of a split view at a time, or in none")
+        close_window(browser)
+
+
 PARTS = [sessions, arranging, closing, ordering, grouping, linking, sending, interrupting, showing,
          essentials, assigning, pages, suggesting, finding, addons, updates, saving, starting,
          splitting, halves, filling, menus, clicking, installing, theming, signing, warning, choosing,
-         rebinding, explaining, layouts]
+         rebinding, explaining, layouts, hovering]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
