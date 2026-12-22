@@ -65,6 +65,13 @@ PAGES = {
               "onclick = () => navigator.geolocation.getCurrentPosition("
               "() => document.title = 'location found', error => document.title = "
               "`location ${['', 'refused', 'unknown', 'unknown'][error.code]}`, {timeout: 2000})</script>",
+    "/words": "<title>words</title><body style='background:#574177'><p id=one>Fox</p><p id=two>a fox"
+              "</p><p id=three style='margin-top:2000px'>foxes</p><script>document.onselectionchange = () => {"
+              "const found = getSelection(); if (!found.isCollapsed) document.title = "
+              "`${found} in ${found.anchorNode.parentNode.id}` };"
+              "onkeydown = event => { if (event.key === 'k') document.title = 'typed k' }</script>",
+    "/zoom": "<body style='background:#574177'><script>(onresize = () => document.title = "
+             "`${Math.round(devicePixelRatio * 100)} ${innerHeight}`)()</script>",
     # A timer shows whether the page's scripts still run.
     "/stuck": "<title>stuck</title><body style='background:#574177'><script>let ticks = 0;"
               "const load = sessionStorage.loads = Number(sessionStorage.loads ?? 0) + 1;"
@@ -94,6 +101,13 @@ def png(size, color):
 ICON = (0xC0, 0x30, 0x30)
 LETTER = (0x4A, 0x5B, 0x75)  # The square behind the letter of a site without an icon.
 FILES = {
+    # Without its table of contents, which the viewer rebuilds.
+    "/fox.pdf": ("application/pdf", b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+                 b"2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R"
+                 b"/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</Font<</F 5 0 R>>>>>>endobj\n"
+                 b"4 0 obj<</Length 40>>stream\nBT /F 20 Tf 20 100 Td (a quick fox) Tj ET \nendstream "
+                 b"endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\n"
+                 b"trailer<</Root 1 0 R>>\n%%EOF"),
     "/icon.png": ("image/png", png(32, ICON)),
     "/huge.png": ("image/png", png(2100, ICON)),  # Gecko refuses icons above 2048 pixels.
     "/slow.png": ("image/png", png(32, ICON)),
@@ -393,7 +407,7 @@ def button(when):
     """The test add-on's button, with its icon and the badge that its background page sets."""
     def shown():
         at = pixels("button")
-        return near(at(612, 16), POPUP) and near(at(622, 34), (0x21, 0x56, 0x4C))
+        return near(at(572, 16), POPUP) and near(at(582, 34), (0x21, 0x56, 0x4C))
     wait(f"button {when}", shown, 10)
 
 
@@ -402,8 +416,17 @@ def popup_shown():
 
 
 def open_popup():
-    click(616, 20)
+    click(576, 20)
     wait("popup", popup_shown, 10)
+
+
+def tool(item):
+    """Open the menu and choose Find in page (0), Zoom in (1), Zoom out (2), Reset zoom (3),
+    Site permissions (4), Add-ons (5) or Reopen tabs at launch (6)."""
+    click(780, 20)
+    time.sleep(0.5)
+    pixels("tools")
+    click(700, 55 + 29 * item)
 
 
 def manage():
@@ -659,7 +682,7 @@ def sessions():
         assert set(LOGINS) == {"user=Work"}, LOGINS  # No other Space's tab loaded meanwhile.
         print("PASS closing a Space's tabs goes through them as they were used before the relaunch, and "
               "ends with a blank one there")
-        click(700, 480)  # Reopen tabs at launch
+        tool(6)  # Reopen tabs at launch
         close_window(browser)
     # Only the two tabs that moved on had changed, and their history is the engine's.
     kept = [tab["container"] for tab in saved["tabs"]]
@@ -993,9 +1016,9 @@ def ordering():
     with foxcult() as browser:
         title("login user=11", 60)
         time.sleep(1)
-        click(700, 440 - 56)  # The last row but one.
+        click(700, 492 - 56)  # The last row but one.
         title("login user=10")
-        click(700, 440)
+        click(700, 492)
         title("login user=11")
         print("PASS a long list shows the selected tab and stays where it is when a tab changes")
         # Take the last tab, scroll its row out of view and drop it on the first.
@@ -1003,7 +1026,7 @@ def ordering():
             session.pointer.wheel(-60)
             time.sleep(1)
             session.pointer.move(*tab(0))
-        drag(0, 0, start=(700, 440), meanwhile=scroll)
+        drag(0, 0, start=(700, 492), meanwhile=scroll)
         arranged(*[(f"/login?user={number}", False) for number in (11, *range(11))])
         click(*tab(1))
         title("login user=0")
@@ -1875,6 +1898,147 @@ def pages():
     print("PASS a disposable run at 2x scale leaves nothing behind")
 
 
+def finding():
+    def bar(shown=True):
+        wait(f"find bar {'shown' if shown else 'gone'}",
+             lambda: near(pixels("find")(300, 484), QUESTION) == shown, 10)
+    def red():
+        """Whether the bar says that nothing was found."""
+        at = pixels("not-found")
+        return any(at(x, y)[0] > at(x, y)[1] + 90 for x in range(270, 380) for y in range(485, 515))
+
+    with foxcult() as browser:
+        title("", 60)
+        time.sleep(2)
+        visit("/words")
+        title("words")
+        keys("-M", "ctrl", "f", "-m", "ctrl")
+        bar()
+        keys("fox")
+        title("Fox in one")
+        keys("-k", "Return")
+        title("fox in two")
+        keys("-k", "F3")
+        title("fox in three")
+        pixels("found")
+        keys("-k", "Return")
+        title("Fox in one")
+        keys("-M", "shift", "-k", "Return", "-m", "shift")
+        title("fox in three")
+        assert not red()
+        keys("es")
+        title("foxes in three")
+        keys("x")
+        wait("not found", red, 10)
+        keys("-k", "F5")
+        title("words")
+        wait("no result for the new page", lambda: not red(), 10)
+        bar()
+        keys("-k", "Escape")
+        bar(False)
+        tool(0)
+        bar()
+        keys("a fox")
+        title("a fox in two")
+        new_tab()
+        bar(False)
+        visit("/words")
+        title("words")
+        keys("-M", "ctrl", "f", "-m", "ctrl")
+        bar()
+        click(*tab(0))
+        bar(False)
+        title("a fox in two")
+        keys("k")
+        title("typed k")  # The page has the focus that the bar had.
+        print("PASS Find in page selects each match in turn, says when there is none, and closes "
+              "with Escape or a change of tab")
+
+        visit("/fox.pdf")
+        title("fox.pdf")
+        def marked():
+            at = pixels("pdf")
+            return any(max(at(x, y)) > min(at(x, y)) + 15 for x in range(60, 540, 5)
+                       for y in range(60, 380, 5))  # The page itself is black on white.
+        assert not marked()
+        keys("-M", "ctrl", "f", "-m", "ctrl")
+        keys("fox")
+        wait("match in the PDF", marked, 20)
+        assert not red()
+        keys("zz")
+        wait("not found in the PDF", red, 10)
+        keys("-k", "Escape")
+        print("PASS Find in page searches a PDF")
+
+        other = site.replace("127.0.0.1", "localhost")
+        visit("/zoom")
+        title("100 480")
+        keys("-M", "ctrl", "-k", "equal", "-m", "ctrl")
+        title("109 440")  # 110 %, which Gecko rounds.
+        tool(1)
+        title("120 400")
+        tool(2)
+        title("109 440")  # 110 %, which Gecko rounds.
+        held = subprocess.Popen(["wtype", "-M", "ctrl", "-s", "2500", "-m", "ctrl"], env=session.env)
+        time.sleep(0.8)
+        session.pointer.move(300, 300)
+        session.pointer.wheel(-4)  # 60 pixels, like one step of a real wheel.
+        title("120 400")
+        held.wait()
+        new_tab()
+        visit("/zoom")
+        title("120 400")
+        go(f"{other}/zoom")
+        title("100 480")
+        visit("/zoom")
+        title("120 400")
+        visit("/fox.pdf")
+        title("fox.pdf")
+        edge = lambda x: near(pixels("pdf-zoom")(x, 200), (255, 255, 255))
+        wait("PDF without the site's zoom", lambda: edge(54), 20)  # At 120 % it starts at 60.
+        assert not edge(35)
+        keys("-M", "ctrl", "-k", "equal", "-m", "ctrl")
+        wait("larger PDF", lambda: edge(35), 10)
+        visit("/zoom")
+        title("120 400")
+        close_window(browser)
+    LOGINS.clear()
+    with foxcult() as browser:
+        title("120 400", 60)  # Maybe still the saved title.
+        wait("page", lambda: LOGINS, 20)
+        time.sleep(1.5)
+        title("120 400")
+        keys("-M", "ctrl", "0", "-m", "ctrl")
+        title("100 480")
+        close_tab()
+        title("100 480")
+        print("PASS the zoom belongs to the site, in every tab and after a relaunch")
+
+        visit("/ask")
+        title("ask")
+        click(300, 300)
+        asked()
+        answer(REMEMBER, YES)
+        title("true 1 granted")
+        tool(4)
+        dialog()
+        time.sleep(0.5)
+        pixels("permissions")
+        click(540, 260)  # Forget
+        time.sleep(0.5)
+        pixels("forgotten")
+        keys("-k", "Escape")
+        dialog(False)
+        keys("-k", "F5")
+        title("ask")
+        click(300, 300)
+        asked()
+        answer(NO)
+        title("true 1 default")
+        print("PASS a remembered answer can be forgotten, and the site asks again")
+        close_window(browser)
+
+
 def addons():
     with foxcult() as browser:
         title("", 60)
@@ -1910,7 +2074,7 @@ def addons():
         keys("word", "-k", "Return")
         title("typed word")
         assert popup_shown(), "popup closed by typing"
-        click(616, 20)
+        click(576, 20)
         wait("closed popup", lambda: not popup_shown(), 5)
         print("PASS an add-on's button shows its icon and badge, and opens a popup that takes typing "
               "and reaches the page")
@@ -2071,7 +2235,7 @@ def updates():
 
 # Each part has its own home, server and compositor, so they run at the same time.
 PARTS = [sessions, arranging, closing, ordering, grouping, linking, showing, essentials, assigning,
-         pages, addons, updates]
+         pages, finding, addons, updates]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

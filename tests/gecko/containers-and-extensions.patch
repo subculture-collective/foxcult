@@ -93,7 +93,7 @@ index de035f5..15ed093 100644
      "chrome://embedlitechrome/content/find-parent.sys.mjs");
    const { getPdfjsActor } = ChromeUtils.importESModule(
 diff --git a/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.cpp b/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.cpp
-index f81de6c..a166c9c 100644
+index f81de6c..341e931 100644
 --- a/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.cpp
 +++ b/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.cpp
 @@ -1228,6 +1228,8 @@ nsresult EmbedLiteChromeSessionChild::CreateBrowserForTab(
@@ -239,7 +239,16 @@ index f81de6c..a166c9c 100644
    if (NS_FAILED(rv) || !tab) {
      return false;
    }
-@@ -2870,6 +2904,14 @@ bool EmbedLiteChromeSessionChild::CloseTab(uint64_t aTabId)
+@@ -2763,6 +2797,8 @@ bool EmbedLiteChromeSessionChild::SendWheelEvent(
+   event.mDeltaX = aDeltaX;
+   event.mDeltaY = aDeltaY;
+   event.mDeltaMode = aDeltaMode;
++  // Let Gecko count whole lines, by which it zooms with Ctrl held.
++  event.mIsNoLineOrPageDelta = true;
+   event.mModifiers = static_cast<Modifiers>(aModifiers);
+   return window->DispatchChromeInputEvent(&event);
+ }
+@@ -2870,6 +2906,14 @@ bool EmbedLiteChromeSessionChild::CloseTab(uint64_t aTabId)
    return true;
  }
  
@@ -254,7 +263,7 @@ index f81de6c..a166c9c 100644
  void EmbedLiteChromeSessionChild::SendTabCloseResult(
      uint64_t aTabId, bool aClosed)
  {
-@@ -2887,6 +2929,10 @@ void EmbedLiteChromeSessionChild::SendTabCloseResult(
+@@ -2887,6 +2931,10 @@ void EmbedLiteChromeSessionChild::SendTabCloseResult(
  bool EmbedLiteChromeSessionChild::RemoveTab(uint64_t aTabId)
  {
    RefPtr<EmbedLiteChromeSessionChild> self(this);
@@ -265,7 +274,7 @@ index f81de6c..a166c9c 100644
    TabRecord* tab = FindTab(aTabId);
    if (!tab) {
      return false;
-@@ -2898,12 +2944,13 @@ bool EmbedLiteChromeSessionChild::RemoveTab(uint64_t aTabId)
+@@ -2898,12 +2946,13 @@ bool EmbedLiteChromeSessionChild::RemoveTab(uint64_t aTabId)
      MOZ_RELEASE_ASSERT(tab->id == mSelectedTabId);
      mSelectedTabId = 0;
    } else if (tab->id == mSelectedTabId) {
@@ -283,7 +292,7 @@ index f81de6c..a166c9c 100644
        if (mTabs[index].get() != tab) {
          continue;
        }
-@@ -2925,7 +2972,8 @@ bool EmbedLiteChromeSessionChild::RemoveTab(uint64_t aTabId)
+@@ -2925,7 +2974,8 @@ bool EmbedLiteChromeSessionChild::RemoveTab(uint64_t aTabId)
      }
      if (!replacement) {
        if (NS_FAILED(CreateTab(
@@ -293,7 +302,7 @@ index f81de6c..a166c9c 100644
            !replacement) {
          tab->closing = false;
          ScheduleTabSnapshot();
-@@ -3168,6 +3216,7 @@ void EmbedLiteChromeSessionChild::SendTabSnapshot()
+@@ -3168,6 +3218,7 @@ void EmbedLiteChromeSessionChild::SendTabSnapshot()
      data.id() = tab->id;
      data.openerId() = tab->openerId;
      data.persistentId() = tab->persistentId;
@@ -301,7 +310,7 @@ index f81de6c..a166c9c 100644
      data.locationRevision() = tab->locationRevision;
      data.location() = tab->location;
      data.title() = tab->title;
-@@ -3175,6 +3224,7 @@ void EmbedLiteChromeSessionChild::SendTabSnapshot()
+@@ -3175,6 +3226,7 @@ void EmbedLiteChromeSessionChild::SendTabSnapshot()
      data.closing() = tab->closing;
      data.discarded() = tab->discarded;
      data.mediaPlaying() = tab->mediaPlaying;

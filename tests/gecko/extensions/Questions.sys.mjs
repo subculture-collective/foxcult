@@ -154,6 +154,40 @@ class PermissionPrompt {
   }
 }
 
+// The answers that a tab's site keeps.
+const PROGRAM = "open-protocol-handler^";
+const remembered = principal => Services.perms.getAllForPrincipal(principal)
+  .filter(({ type, capability }) => (PERMISSIONS[type] || type.startsWith(PROGRAM)) &&
+                                    (capability === ALLOW_ACTION || capability === DENY_ACTION));
+
+function principalOf(tab) {
+  const { contentPrincipal, currentURI } = Services.wm.getMostRecentWindow("embedlite:browser")
+    .document.querySelector(`browser[embedlite-tab="${Number(tab)}"]`);
+  // An error page has no site of its own, only the address that failed.
+  return siteOf(contentPrincipal) ? contentPrincipal : Services.scriptSecurityManager
+    .createContentPrincipal(currentURI, contentPrincipal.originAttributes);
+}
+
+commands.listAnswers = async ({ tab }) => {
+  const principal = principalOf(tab);
+  tell("answers", {
+    tab, site: siteOf(principal),
+    answers: remembered(principal).map(({ type, capability }) => ({
+      type, kind: PERMISSIONS[type] ?? "program", scheme: type.split("^")[1] ?? "",
+      yes: capability === ALLOW_ACTION,
+    })),
+  });
+};
+
+commands.forgetAnswer = async ({ tab, type }) => {
+  for (const permission of remembered(principalOf(tab))) {
+    if (permission.type === type) {
+      Services.perms.removePermission(permission);
+    }
+  }
+  await commands.listAnswers({ tab });
+};
+
 // Gecko asks this before it hands a link to another program. The host finds and starts the
 // program, because Gecko's Qt port cannot.
 class ProgramChooser {
@@ -164,7 +198,7 @@ class ProgramChooser {
     if (!site || !context?.topFrameElement) {
       return; // Only pages ask. Nothing else in Foxcult opens these links.
     }
-    const permission = `open-protocol-handler^${uri.scheme}`;
+    const permission = PROGRAM + uri.scheme;
     const open = () => tell("launch", { url: uri.spec });
     const known = Services.perms.testExactPermissionFromPrincipal(principal, permission);
     if (known === ALLOW_ACTION || known === DENY_ACTION) {

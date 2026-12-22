@@ -45,9 +45,11 @@ Window {
         if (opening && loaded === "" || loaded === "about:blank") address.forceActiveFocus()
         opening = false
     }
+    function zoom(step) { page.commandAddOns({ command: "zoom", tab: tabId, step }) }
     onTabIdChanged: {
         offer.waiting = ""
-        if (address.activeFocus) focusPage()
+        if (address.activeFocus || findText.activeFocus) focusPage()
+        findBar.close()
         address.reset()
         // Let both the tab ID and URL settle before moving focus.
         Qt.callLater(focusNewTab)
@@ -82,6 +84,12 @@ Window {
     Shortcut { sequence: "Ctrl+Shift+PgUp"; onActivated: list.moveSelected(-1) }
     Shortcut { sequence: "Ctrl+Shift+PgDown"; onActivated: list.moveSelected(1) }
     Shortcut { sequence: "Ctrl+Shift+A"; onActivated: addOns.open() }
+    Shortcut { sequence: "Ctrl+F"; onActivated: findBar.open() }
+    Shortcut { sequences: ["F3", "Ctrl+G"]; onActivated: findBar.next(false) }
+    Shortcut { sequences: ["Shift+F3", "Ctrl+Shift+G"]; onActivated: findBar.next(true) }
+    Shortcut { sequences: ["Ctrl++", "Ctrl+="]; onActivated: host.zoom(1) }
+    Shortcut { sequence: "Ctrl+-"; onActivated: host.zoom(-1) }
+    Shortcut { sequence: "Ctrl+0"; onActivated: host.zoom(0) }
     Shortcut { sequence: "Alt+Left"; onActivated: page.back(host.tabId) }
     Shortcut { sequence: "Alt+Right"; onActivated: page.forward(host.tabId) }
     Shortcut { sequences: ["Ctrl+R", "F5"]; onActivated: page.reload(host.tabId) }
@@ -113,7 +121,7 @@ Window {
         }
         TextField {
             id: address
-            width: Math.max(0, navigation.width - 240 - buttons.width - toggle.width)
+            width: Math.max(0, navigation.width - 240 - buttons.width - toggle.width - tools.width)
             height: navigation.height
             property bool editing: false
             property bool invalid: false
@@ -226,6 +234,24 @@ Window {
             focusPolicy: Qt.NoFocus
             checkable: true
             text: (checked ? "Show tabs" : "Hide tabs") + " · " + host.space.name
+        }
+        Button {
+            id: tools
+            width: navigation.height
+            height: navigation.height
+            focusPolicy: Qt.NoFocus
+            text: "☰"
+            Accessible.name: "Menu"
+            onClicked: toolMenu.popup(tools, 0, height)
+            // An add-on's update waits for the user.
+            Rectangle {
+                visible: addOns.updates.length > 0
+                anchors { right: parent.right; top: parent.top; margins: 6 }
+                width: 8
+                height: 8
+                radius: 4
+                color: "#ff9f00"
+            }
         }
     }
 
@@ -490,7 +516,7 @@ Window {
                 shown = undefined // Follow it.
                 move(rows[at], rows[at + step], step > 0)
             }
-            anchors { top: create.bottom; bottom: reopen.top; left: parent.left; right: parent.right }
+            anchors { top: create.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
             clip: true
             delegate: Rectangle {
                 id: row
@@ -737,23 +763,42 @@ Window {
                 onTriggered: page.reopenTab(host.space.container)
             }
         }
-        CheckBox {
-            id: reopen
-            anchors.bottom: manage.top
-            width: parent.width
-            text: "Reopen tabs at launch"
-            palette.windowText: "#f1f5fa"
-            focusPolicy: Qt.NoFocus
-            checked: page.reopen
-            onToggled: page.reopen = checked
+    }
+
+    Menu {
+        id: toolMenu
+        readonly property real zoom: host.selected?.zoom ?? 1
+        onClosed: if (!findBar.visible && !addOns.visible && !answers.visible) host.focusPage()
+        MenuItem {
+            text: "Find in page"
+            onTriggered: findBar.open()
         }
-        Button {
-            id: manage
-            anchors.bottom: parent.bottom
-            width: parent.width
+        MenuItem {
+            text: "Zoom in"
+            onTriggered: host.zoom(1)
+        }
+        MenuItem {
+            text: "Zoom out"
+            onTriggered: host.zoom(-1)
+        }
+        MenuItem {
+            text: toolMenu.zoom ? `Reset zoom (${Math.round(toolMenu.zoom * 100)} %)` : "Reset zoom"
+            onTriggered: host.zoom(0)
+        }
+        MenuItem {
+            text: "Site permissions"
+            enabled: /^https?:/.test(host.loaded)
+            onTriggered: page.commandAddOns({ command: "listAnswers", tab: host.tabId })
+        }
+        MenuItem {
             text: "Add-ons" + (addOns.updates.length ? ` · ${addOns.updates.length} to review` : "")
-            focusPolicy: Qt.NoFocus
-            onClicked: addOns.open()
+            onTriggered: addOns.open()
+        }
+        MenuItem {
+            text: "Reopen tabs at launch"
+            checkable: true
+            checked: page.reopen
+            onTriggered: page.reopen = checked
         }
     }
 
@@ -769,7 +814,8 @@ Window {
         // Something else took the focus, such as the address field or another window.
         readonly property bool popupLeft: popup !== "" && !activeFocus
         onPopupLeftChanged: if (popupLeft) commandAddOns({ command: "closePopup" })
-        anchors { left: parent.left; right: sidebar.left; top: navigation.bottom; bottom: parent.bottom }
+        anchors { left: parent.left; right: sidebar.left; top: navigation.bottom
+                  bottom: findBar.visible ? findBar.top : parent.bottom }
         focus: true
         onSpaceCreated: container => host.openTab(container)
         onLeavePromptChanged: "request" in leavePrompt ? leave.open() : leave.close()
@@ -781,6 +827,99 @@ Window {
             }
             menu.fill(entries)
             menu.popup()
+        }
+    }
+
+    // Searches the selected tab's page. The page gets smaller, so the bar never covers a match.
+    Rectangle {
+        id: findBar
+        property real tab: 0 // The tab it searches, or 0 while it is closed.
+        property var result: ({})
+        function open() {
+            tab = host.tabId
+            findText.forceActiveFocus()
+            findText.selectAll()
+        }
+        function close() {
+            if (!tab) return
+            page.commandAddOns({ command: "stopFinding", tab })
+            tab = 0
+            result = {}
+        }
+        function find(again, backwards) {
+            page.commandAddOns({ command: "find", tab, text: findText.text, again, backwards })
+        }
+        function next(backwards) {
+            if (!tab) open()
+            if (findText.text) find(true, backwards)
+        }
+        readonly property bool loading: host.selected?.loading ?? false
+        onLoadingChanged: if (loading) result = {} // It was about the page before.
+        visible: tab > 0
+        anchors { left: parent.left; right: sidebar.left; bottom: parent.bottom }
+        height: 40
+        color: "#2b3245"
+        Connections {
+            target: page
+            function onFound(result) {
+                if (result.tab === findBar.tab && result.text === findText.text) findBar.result = result
+            }
+        }
+        TextField {
+            id: findText
+            anchors { left: parent.left; leftMargin: 4; verticalCenter: parent.verticalCenter }
+            width: Math.min(260, parent.width - matches.width - findButtons.width - 24)
+            placeholderText: "Find in page"
+            onTextEdited: {
+                findBar.result = {}
+                findBar.find(false, false)
+            }
+            Keys.onEscapePressed: {
+                findBar.close()
+                host.focusPage()
+            }
+            Keys.onPressed: event => {
+                if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
+                event.accepted = true
+                if (text) findBar.find(true, event.modifiers & Qt.ShiftModifier)
+            }
+        }
+        Label {
+            id: matches
+            anchors { left: findText.right; leftMargin: 8; verticalCenter: parent.verticalCenter }
+            width: 110
+            // Gecko stops counting at 1000.
+            text: !findText.text ? "" : findBar.result.missing ? "Not found"
+                : findBar.result.total > 0 ? `${findBar.result.current} of ${findBar.result.total}`
+                : findBar.result.total < 0 ? "Over 1000" : ""
+            color: findBar.result.missing ? "#f88787" : "#f1f5fa"
+        }
+        Row {
+            id: findButtons
+            anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
+            spacing: 4
+            Button {
+                text: "Previous"
+                enabled: findText.text !== ""
+                focusPolicy: Qt.NoFocus
+                onClicked: findBar.find(true, true)
+            }
+            Button {
+                text: "Next"
+                enabled: findText.text !== ""
+                focusPolicy: Qt.NoFocus
+                onClicked: findBar.find(true, false)
+            }
+            Button {
+                text: "×"
+                width: height
+                Accessible.name: "Close"
+                focusPolicy: Qt.NoFocus
+                onClicked: {
+                    findBar.close()
+                    host.focusPage()
+                }
+            }
         }
     }
 
@@ -1356,6 +1495,68 @@ Window {
                 text: groupEditor.group ? "Save" : "Create"
                 enabled: groupName.text.trim() !== ""
                 DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+    }
+
+    // What the user told Foxcult to remember for a site.
+    Dialog {
+        id: answers
+        property var site: ({})
+        Connections {
+            target: page
+            function onAnswersListed(site) {
+                if (site.tab !== host.tabId) return
+                answers.site = site
+                answers.open()
+            }
+        }
+        anchors.centerIn: parent
+        width: Math.min(420, parent.width - 40)
+        modal: true
+        focus: true
+        title: "Site permissions"
+        onClosed: host.focusPage()
+        Column {
+            width: parent.width
+            spacing: 12
+            Label {
+                width: parent.width
+                text: answers.site.answers?.length ? `Foxcult remembers your answers for ${answers.site.site}:`
+                    : `Foxcult remembers no answers for ${answers.site.site}.`
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+            }
+            Repeater {
+                model: answers.site.answers ?? []
+                Row {
+                    id: answer
+                    required property var modelData
+                    width: parent.width
+                    spacing: 8
+                    Label {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - forget.width - 8
+                        text: ({ location: "Know your location", notifications: "Show notifications" }
+                               [answer.modelData.kind]
+                               ?? `Open ${answer.modelData.scheme}: links with another program`)
+                              + (answer.modelData.yes ? ": allowed" : ": blocked")
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                    }
+                    Button {
+                        id: forget
+                        text: "Forget"
+                        onClicked: page.commandAddOns({ command: "forgetAnswer", tab: answers.site.tab,
+                                                        type: answer.modelData.type })
+                    }
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: "Close"
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
             }
         }
     }

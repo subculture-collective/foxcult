@@ -92,7 +92,7 @@ Space created later with the same name gets a new container, without the old log
 
 Foxcult reopens your tabs at launch, in order and each in its Space, with the selected tab
 selected. It also remembers which tab you last used in each Space. Each tab keeps its Back and Forward history and loads when you first select it. Clear
-**Reopen tabs at launch** at the bottom of the sidebar to start with one blank tab instead. Your
+**Reopen tabs at launch** in the **☰** menu to start with one blank tab instead. Your
 history and logins stay either way. Only `http` and `https` pages are reopened. Foxcult saves the
 tabs every 15 seconds and when you close it, so after a crash the next launch reopens them as they
 were at most 15 seconds before.
@@ -109,6 +109,9 @@ If a page's process stops, the page says so. **Reload** starts it again, without
 | Return to the page | Escape |
 | Back, Forward | Alt+Left, Alt+Right |
 | Reload | Ctrl+R or F5 |
+| Find in page | Ctrl+F |
+| Next match, previous match | F3 or Ctrl+G, Shift+F3 or Ctrl+Shift+G |
+| Zoom in, zoom out, 100 % | Ctrl++, Ctrl+-, Ctrl+0 |
 | Add-ons | Ctrl+Shift+A |
 
 **Hide tabs** gives the page the full width.
@@ -118,19 +121,32 @@ The address field opens what you type as an address when it looks like one, such
 language and region, which is Google for US English. The field opens only `http` and `https`
 addresses: `javascript:`, `data:`, `file:` and other schemes show **Not a web address**.
 
+The **☰** button opens a menu with Foxcult's tools and settings.
+
+- **Find in page** opens a bar below the page. It selects the first match as you type and says how
+  many there are. Enter goes to the next one, Shift+Enter to the previous one. In a PDF it marks the
+  matches without counting them.
+- **Zoom in** and **Zoom out** change the size of the page. So does Ctrl with the mouse wheel. Each
+  site keeps its zoom, in every Space. A PDF has its own zoom.
+- **Site permissions** lists the answers that Foxcult remembers for the site. **Forget** makes the
+  site ask again.
+- **Add-ons** opens the [add-on window](#add-ons). An orange dot on the button means that an add-on's
+  update waits for you.
+
 Ctrl+C and Ctrl+V copy and paste text with other programs, such as a terminal. Images and
 files are not shared yet.
 
 A page that wants your location, wants to show notifications or wants to open a link in another
 program asks above the page. The question names the site, and for a link the program. It waits with
 its tab until you answer, and goes away when the page moves on. Tick **Remember** to keep the answer
-for that site. Without it, a page you refused is not asked again until it reloads. Notifications
-are asked about only after you click or type in the page. A page whose script has run for 10 seconds offers **Stop page** once you try to use
-it. That stops the page's scripts until you reload it.
+for that site; **Site permissions** in the menu takes it back. Without it, a page you refused is not
+asked again until it reloads. Notifications are asked about only after you click or type in the page.
+A page whose script has run for 10 seconds offers **Stop page** once you try to use it. That stops
+the page's scripts until you reload it.
 
 ## Add-ons
 
-Open **Add-ons** at the bottom of the sidebar and choose **Find add-ons** to go to Mozilla's
+Open **Add-ons** in the **☰** menu and choose **Find add-ons** to go to Mozilla's
 site. Foxcult shows what an add-on will be able to do and adds it when you click **Add**. Only
 extensions that Mozilla has signed can be added, not themes, dictionaries or languages.
 Every Space uses the same add-ons.
@@ -172,8 +188,8 @@ CTest checks the launcher and the profile rules without an engine. `tests/app.py
 real browser in a private headless Sway with its own home, and tests sound with a private PipeWire
 that has no real sound card. It needs Sway, wtype, grim, wl-clipboard, PipeWire, WirePlumber,
 pipewire-pulse and libpulse. It takes about two minutes, because Gecko checks for add-on updates at
-most twice a minute. Its twelve parts run at the same time: `sessions`, `arranging`, `closing`,
-`ordering`, `grouping`, `linking`, `showing`, `essentials`, `assigning`, `pages`, `addons` and
+most twice a minute. Its thirteen parts run at the same time: `sessions`, `arranging`, `closing`,
+`ordering`, `grouping`, `linking`, `showing`, `essentials`, `assigning`, `pages`, `finding`, `addons` and
 `updates`. Name one to run only that part, as in `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to

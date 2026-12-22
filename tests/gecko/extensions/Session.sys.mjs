@@ -46,6 +46,14 @@ function watch(browser) {
   later(); // It may have loaded already.
 }
 
+const callbacks = [watch];
+// Calls back for each tab's browser and for every later one, maybe more than once.
+export function eachBrowser(callback) {
+  callbacks.push(callback);
+  Services.wm.getMostRecentWindow("embedlite:browser")?.document.querySelectorAll(TABS)
+    .forEach(browser => callback(browser));
+}
+
 const windows = new WeakSet();
 function start(window) {
   if (!window || windows.has(window)) {
@@ -53,12 +61,13 @@ function start(window) {
   }
   windows.add(window);
   const stack = window.document.getElementById("browser-stack");
-  stack.querySelectorAll(TABS).forEach(watch);
+  const added = browser => callbacks.forEach(callback => callback(browser));
+  stack.querySelectorAll(TABS).forEach(added);
   new window.MutationObserver(records => {
     for (const { addedNodes } of records) {
       for (const node of addedNodes) {
         if (node.matches?.(TABS)) {
-          watch(node);
+          added(node);
         }
       }
     }
