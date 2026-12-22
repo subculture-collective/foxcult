@@ -395,6 +395,19 @@ close Foxcult. It is never saved.
 `foxcultctl` ends with 3 if you did not allow it or the grant has ended, and with 4 if Foxcult is not
 running or does not take questions. In the build folder it is `./build/foxcultctl`.
 
+An AI agent that speaks MCP can use the same without a shell. Register `foxcultctl mcp` with it as a
+server that runs on standard input and output, for example:
+
+```json
+{ "mcpServers": { "foxcult": { "command": "foxcultctl", "args": ["mcp"] } } }
+```
+
+It has two tools. `request_access` asks you the question above and waits for your answer, and
+`list_tabs` then lists what you allowed. The grant ends when the client ends the server. A client
+that gives up on a slow answer takes the question away again. If the client passes its servers only
+some environment variables, pass on `XDG_RUNTIME_DIR`, without which Foxcult is not found. The
+question shows the name that the client gives itself, or the one in `foxcultctl --name NAME mcp`.
+
 Programs talk to Foxcult through the socket `$XDG_RUNTIME_DIR/foxcult/agents`, which only your user
 can open, and [agents.h](src/agents.h) describes what they say. This keeps apart programs that go
 through it. It cannot hold back a program that reads Foxcult's profile from your disk, which any

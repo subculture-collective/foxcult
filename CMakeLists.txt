@@ -32,7 +32,7 @@ add_test(NAME profile COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/profile.sh" 
 set_tests_properties(profile PROPERTIES TIMEOUT 60)
 
 # Asks a running Foxcult for the tabs that the user grants.
-add_executable(foxcultctl src/foxcultctl.cpp)
+add_executable(foxcultctl src/foxcultctl.cpp src/mcp.cpp)
 target_link_libraries(foxcultctl PRIVATE Qt6::Network)
 add_executable(agents-test tests/agents.cpp src/agents.cpp)
 target_include_directories(agents-test PRIVATE src)
@@ -40,6 +40,9 @@ target_link_libraries(agents-test PRIVATE Qt6::Network)
 add_test(NAME agents COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/tests/agents.py"
     $<TARGET_FILE:agents-test> $<TARGET_FILE:foxcultctl>)
 set_tests_properties(agents PROPERTIES TIMEOUT 60)
+add_test(NAME mcp COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/tests/mcp.py"
+    $<TARGET_FILE:agents-test> $<TARGET_FILE:foxcultctl>)
+set_tests_properties(mcp PROPERTIES TIMEOUT 60)
 
 # See tests/gecko/README.md for how to prepare and build the engine.
 set(FOXCULT_GECKO "" CACHE PATH "Directory where tests/gecko/window/build.sh built the engine")

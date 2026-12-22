@@ -1,5 +1,6 @@
 // Asks a running Foxcult for the tabs that the user grants, see agents.h.
 #include "agents.h"
+#include "mcp.h"
 
 #include <cerrno>
 #include <csignal>
@@ -22,10 +23,12 @@ constexpr int ABSENT = 4;
 static int usage()
 {
     std::fputs("Usage: foxcultctl [--name NAME] tabs\n"
-               "       foxcultctl [--name NAME] run COMMAND [ARGUMENT…]\n\n"
+               "       foxcultctl [--name NAME] run COMMAND [ARGUMENT…]\n"
+               "       foxcultctl [--name NAME] mcp\n\n"
                "Foxcult asks you which tab or Space the program may see.\n\n"
                "  tabs  prints the granted tabs as JSON.\n"
-               "  run   runs a command, whose own calls of foxcultctl share one grant until it ends.\n",
+               "  run   runs a command, whose own calls of foxcultctl share one grant until it ends.\n"
+               "  mcp   serves the same as MCP tools on standard input and output.\n",
                stderr);
     return USAGE;
 }
@@ -42,7 +45,7 @@ static QJsonObject ask(QLocalSocket &foxcult, const QJsonObject &question)
     foxcult.flush();
     while (!foxcult.canReadLine()) {
         if (!foxcult.waitForReadyRead(-1))
-            return {{"message", "Foxcult has closed the connection."}};
+            return {{"message", CLOSED_TEXT}};
     }
     return QJsonDocument::fromJson(foxcult.readLine()).object();
 }
@@ -81,6 +84,8 @@ int main(int argc, char **argv)
         arguments.remove(0, 2);
     }
     const QString what = arguments.value(0);
+    if (what == "mcp" && arguments.size() == 1)
+        return serveMcp(name);
     const bool runs = what == "run" && arguments.size() > 1;
     if (!runs && (what != "tabs" || arguments.size() > 1))
         return usage();
@@ -90,7 +95,7 @@ int main(int argc, char **argv)
     QLocalSocket foxcult;
     foxcult.connectToServer(agentSocket());
     if (!foxcult.waitForConnected())
-        return fail(ABSENT, "Foxcult is not running, or Agent access is off in its menu.");
+        return fail(ABSENT, ABSENT_TEXT);
     // Inside `run`, whose grant this call shares.
     const QByteArray token = qgetenv("FOXCULT_GRANT");
     const bool joins = !token.isEmpty() && !runs;
