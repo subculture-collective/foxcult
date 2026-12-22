@@ -786,6 +786,9 @@ void GeckoView::chooseNext()
         return;
     const int space = spaceAt(m_container) < 0 ? 0 : m_container;
     quint64 next = lastUsed(space, m_selected);
+    // A window that a page opened gives way to that page, wherever the user went meanwhile.
+    if (const quint64 opener = m_marks.value(m_selected)["opener"].toULongLong(); tabAt(opener) >= 0)
+        next = opener;
     // The other half of a split takes the whole width.
     for (const QVariant &item : std::as_const(m_splits)) {
         const QVariantMap split = item.toMap();
@@ -860,6 +863,14 @@ void GeckoView::addOnEvent(const QVariantMap &event)
         const QImage image = QImage::fromData(QByteArray::fromBase64(png), "PNG");
         if (!image.isNull())
             QGuiApplication::clipboard()->setImage(image);
+    } else if (type == "opener") {
+        markTab(event["tab"].toULongLong(), {{"opener", event["opener"]}});
+        chooseNext();
+    } else if (type == "raise") {
+        // Not over a tab that the user has gone to.
+        const quint64 tab = event["tab"].toULongLong();
+        if (m_marks.value(tab)["opener"].toULongLong() == m_selected)
+            tabs->SelectTab(tab);
     } else if (type == "select") {
         tabs->SelectTab(event["tab"].toULongLong());
     } else if (type == "close") {

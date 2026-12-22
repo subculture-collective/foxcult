@@ -110,6 +110,11 @@ tabs** in the **☰** menu to have blank tabs instead.
 When you close a tab, Foxcult goes to the tab you used before it in the same Space. Closing a
 Space's last tab leaves a blank one there.
 
+A window that a page opens, such as a sign-in with another site, is a tab too. It is in the page's
+Space, and the address field shows whose site it is. When it closes, Foxcult goes back to the page
+that opened it, also if you looked at another tab meanwhile. If you have gone to another tab or
+Space before the window opens, it opens behind.
+
 Right-click a tab in the sidebar to duplicate or close it, or to reopen the tab you last closed in
 the current Space. A duplicate or reopened tab stays in its Space, keeps its Back and Forward
 history and loads its page again, without what you had typed there. Foxcult remembers the last 100
@@ -249,9 +254,9 @@ for the spot comes below these entries. A page that has its own right-click menu
 Ctrl+C and Ctrl+V copy and paste text with other programs, such as a terminal. Pasting pictures or
 files into a page does not work yet.
 
-A page that wants your location, wants to show notifications or wants to open a link in another
-program asks above the page. The question names the site, and for a link the program. It waits with
-its tab until you answer, and goes away when the page moves on. Tick **Remember** to keep the answer
+A page that wants your location, wants to show notifications, wants to open a link in another program
+or opens a window without a click asks above the page. The question names the site, and for a link the
+program. It waits with its tab until you answer, and goes away when the page moves on. Tick **Remember** to keep the answer
 for that site; **Site permissions** in the menu takes it back. Without it, a page you refused is not
 asked again until it reloads. Notifications are asked about only after you click or type in the page.
 A page whose script has run for 10 seconds offers **Stop page** once you try to use it. That stops
@@ -302,11 +307,11 @@ CTest checks the launcher, the profile rules and the handover to a running Foxcu
 engine. `tests/app.py` runs the real browser in a private headless Sway with its own home, and tests
 sound with a private PipeWire that has no real sound card. It needs Sway, wtype, grim, wl-clipboard,
 PipeWire, WirePlumber, pipewire-pulse, libpulse, qtengine, dbus and xdg-utils. It takes about two
-minutes, because Gecko checks for add-on updates at most twice a minute. Its twenty-three parts run
+minutes, because Gecko checks for add-on updates at most twice a minute. Its twenty-four parts run
 at the same time: `sessions`, `arranging`, `closing`, `ordering`, `grouping`, `splitting`,
 `filling`, `linking`, `sending`, `interrupting`, `showing`, `essentials`, `assigning`, `pages`,
-`finding`, `addons`, `updates`, `saving`, `starting`, `menus`, `clicking`, `installing` and
-`theming`. Name one to run only that part, as in `tests/app.py build "" pages`.
+`finding`, `addons`, `updates`, `saving`, `starting`, `menus`, `clicking`, `installing`, `theming`
+and `signing`. Name one to run only that part, as in `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.
