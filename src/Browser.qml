@@ -53,8 +53,8 @@ Window {
     readonly property bool interrupted: address.activeFocus
         || asking || warned || (selected?.crashed ?? false)
         || [chooser, findBar, leave, question, download, downloads, addOns, answers, linkPicker,
-            shortcuts, siteRules, agentRequest, agentAccess, offer, removal, spaceEditor, essentialEditor, groupEditor,
-            layoutEditor, layoutReport]
+            shortcuts, siteRules, agentRequest, agentAccess, offer, removal, spaceEditor,
+            essentialEditor, groupEditor, layoutEditor, layoutReport, commander]
             .some(item => item.visible)
     // Another program has a question, which leaves what the user was typing as it is.
     readonly property bool outsideAsks: linkPicker.visible || agentRequest.visible
@@ -65,7 +65,10 @@ Window {
     readonly property Item warning: (halves.count ? halves.itemAt(pane.second ? 1 : 0) : null)?.warning
                                     ?? null
     readonly property bool warned: warning !== null
-    onWarningChanged: if (!address.activeFocus && !findText.activeFocus) Qt.callLater(focusPage)
+    onWarningChanged: {
+        if (commander.field === page) commander.field = null // It gets the keys instead of the page.
+        if (!address.activeFocus && !findText.activeFocus) Qt.callLater(focusPage)
+    }
     readonly property bool filled: page.fullscreen.tab === tabId && !interrupted
     readonly property bool refused: interrupted && page.fullscreen.tab !== undefined
     onRefusedChanged: if (refused) Qt.callLater(page.leaveFullscreen)
@@ -156,6 +159,7 @@ Window {
     onTabIdChanged: {
         menu.close()
         offer.waiting = ""
+        commander.field = null // It was about the tab before.
         if (address.activeFocus || findText.activeFocus) focusPage()
         findBar.close()
         address.reset()
@@ -179,29 +183,41 @@ Window {
     }
 
     // What the keyboard can do. The user can change the keys, see Shortcuts.qml. Holding a key down
-    // repeats the action, unless it must happen only once.
+    // repeats the action, unless it must happen only once. "not" says why it cannot be done now,
+    // which the palette shows. Pages get the key then only if it "passes".
     readonly property var actions: [
         { id: "newTab", name: "New tab", keys: ["Ctrl+T"], once: true,
+          not: () => space.missing ? missing : "",
           run: () => openTab(space.container) },
         { id: "closeTab", name: "Close tab", keys: ["Ctrl+W"], once: true,
           run: () => page.closeTab(tabId) },
         { id: "reopenTab", name: "Reopen closed tab", keys: ["Ctrl+Shift+T"], once: true,
+          not: () => space.missing ? missing
+              : page.hasClosed(space.container) ? "" : "No closed tab here",
           run: () => page.reopenTab(space.container) },
-        { id: "nextTab", name: "Next tab", keys: ["Ctrl+Tab"], run: () => list.step(1) },
-        { id: "previousTab", name: "Previous tab", keys: ["Ctrl+Shift+Tab"], run: () => list.step(-1) },
+        { id: "nextTab", name: "Next tab", keys: ["Ctrl+Tab"], not: () => list.alone(),
+          run: () => list.step(1) },
+        { id: "previousTab", name: "Previous tab", keys: ["Ctrl+Shift+Tab"], not: () => list.alone(),
+          run: () => list.step(-1) },
         { id: "moveUp", name: "Move tab up", keys: ["Ctrl+Shift+PgUp"],
+          not: () => list.canStep(-1) ? "" : "Cannot go higher",
           run: () => list.moveSelected(-1) },
         { id: "moveDown", name: "Move tab down", keys: ["Ctrl+Shift+PgDown"],
+          not: () => list.canStep(1) ? "" : "Cannot go lower",
           run: () => list.moveSelected(1) },
         { id: "otherHalf", name: "Other half of a split view", keys: ["F6"], once: true,
-          possible: () => split !== undefined, // Pages get the key without one.
+          passes: true, not: () => split ? "" : "No split view",
           run: () => page.selectTab(split.left === tabId ? split.right : split.left) },
         { id: "sidebar", name: "Hide or show the tabs", keys: ["F9"], once: true,
           run: () => page.sidebar = !page.sidebar },
         { id: "address", name: "Enter an address", keys: ["Ctrl+L"],
           run: () => { address.forceActiveFocus(); address.selectAll() } },
-        { id: "back", name: "Back", keys: ["Alt+Left"], run: () => page.back(tabId) },
-        { id: "forward", name: "Forward", keys: ["Alt+Right"], run: () => page.forward(tabId) },
+        { id: "back", name: "Back", keys: ["Alt+Left"],
+          not: () => selected?.canGoBack ? "" : "No page to go back to",
+          run: () => page.back(tabId) },
+        { id: "forward", name: "Forward", keys: ["Alt+Right"],
+          not: () => selected?.canGoForward ? "" : "No page to go forward to",
+          run: () => page.forward(tabId) },
         { id: "reload", name: "Reload", keys: ["Ctrl+R", "F5"], run: () => page.reload(tabId) },
         { id: "find", name: "Find in page", keys: ["Ctrl+F"], run: () => findBar.open() },
         { id: "findNext", name: "Next match", keys: ["F3", "Ctrl+G"], run: () => findBar.next(false) },
@@ -212,13 +228,39 @@ Window {
         { id: "zoomReset", name: "Reset zoom", keys: ["Ctrl+0"], run: () => zoom(0) },
         { id: "downloads", name: "Downloads", keys: ["Ctrl+Shift+Y"], run: () => downloads.open() },
         { id: "addOns", name: "Add-ons", keys: ["Ctrl+Shift+A"], run: () => addOns.open() },
+        { id: "commands", name: "Commands", keys: ["Ctrl+Shift+P"], run: () => commander.open() },
     ]
+    readonly property string missing: "Its container is missing"
+    // What the palette lists: the actions, what only the menu has, and the Spaces.
+    function commands() {
+        const command = (name, run, note = "", reason = "") => ({ name, run, note, reason })
+        const choice = (name, property) => command(name, () => page[property] = !page[property],
+                                                   page[property] ? "On" : "Off")
+        return [
+            ...actions.filter(action => action.id !== "commands").map(action => command(
+                action.name, action.run, shortcuts.keysOf(action).join(" or "), action.not?.())),
+            command("Site permissions",
+                    () => page.commandAddOns({ command: "listAnswers", tab: tabId }), "",
+                    /^https?:/.test(loaded) ? "" : "Not a web page"),
+            command("Keyboard shortcuts", () => shortcuts.open()),
+            command("Site rules", () => siteRules.open()),
+            command("Agent access", () => agentAccess.open()),
+            choice("Reopen tabs at launch", "reopen"),
+            choice("Start page in new tabs", "startPage"),
+            choice("Suggest from history", "suggestHistory"),
+            // A Space without its container can still show the tabs that it has.
+            ...spaces.map(({ name, container, archived, missing: lost }) => command(
+                "Go to " + name, () => openSpace(container), "",
+                container === space.container ? "You are there"
+                    : archived ? "Archived" : lost && !page.lastUsed(container) ? missing : "")),
+        ]
+    }
     Instantiator {
         model: host.actions
         Shortcut {
             required property var modelData
             sequences: shortcuts.keysOf(modelData)
-            enabled: modelData.possible?.() ?? true
+            enabled: !(modelData.passes && modelData.not())
             autoRepeat: !modelData.once
             // Not behind a dialog or menu.
             onActivated: if (!host.covered()) modelData.run()
@@ -278,7 +320,7 @@ Window {
             // A link that arrives leaves half-typed text as it was.
             onActiveFocusChanged: {
                 if (activeFocus) { if (!editing) selectAll() }
-                else if (!host.outsideAsks) reset()
+                else if (!host.outsideAsks && commander.field !== address) reset()
             }
             Keys.onEscapePressed: host.focusPage()
             Keys.onUpPressed: suggestions.step(-1)
@@ -695,9 +737,18 @@ Window {
                 const at = tabs.findIndex(tab => tab.active)
                 if (at >= 0) page.selectTab(tabs[(at + by + tabs.length) % tabs.length].id)
             }
-            function moveSelected(step) {
+            function alone() {
+                return rows.filter(row => row.id).length < 2 ? "No other tab to go to" : ""
+            }
+            function canStep(step) {
                 const at = rows.findIndex(tab => tab.active)
-                if (at < 0 || at + step < 0 || !canMove(rows[at], rows[at + step])) return
+                if (at < 0 || at + step < 0 || !canMove(rows[at], rows[at + step])) return false
+                // Past the last row is the end, where a last tab outside any group already is.
+                return at + step < rows.length || !!rows[at].group
+            }
+            function moveSelected(step) {
+                if (!canStep(step)) return
+                const at = rows.findIndex(tab => tab.active)
                 shown = undefined // Follow it.
                 move(rows[at], rows[at + step], step > 0)
             }
@@ -1012,11 +1063,17 @@ Window {
         id: toolMenu
         palette: host.palette
         readonly property real zoom: host.selected?.zoom ?? 1
+        property bool commanding: false
         onClosed: {
-            if (findBar.visible || addOns.visible || answers.visible || downloads.visible
-                || shortcuts.visible || siteRules.visible || agentAccess.visible) return
+            const commands = commanding
+            commanding = false
+            if (!commands && (findBar.visible || addOns.visible || answers.visible
+                              || downloads.visible || shortcuts.visible || siteRules.visible
+                              || agentAccess.visible)) return
             if (blankPage.visible) address.forceActiveFocus()
             else host.focusPage()
+            // Only now, so that it gives the focus back to the same.
+            if (commands) commander.open()
         }
         MenuItem {
             text: "Find in page"
@@ -1076,6 +1133,10 @@ Window {
         MenuItem {
             text: "Agent access"
             onTriggered: agentAccess.open()
+        }
+        MenuItem {
+            text: "Commands"
+            onTriggered: toolMenu.commanding = true
         }
     }
 
@@ -1736,8 +1797,9 @@ Window {
     // history. None is chosen at first, so Enter goes to what the user typed.
     Rectangle {
         id: suggestions
-        readonly property string wanted: address.activeFocus && address.editing && !address.pending
-            ? bare(address.text.trim()) : ""
+        // Also under the palette, which gives the field its keys back.
+        readonly property string wanted: (address.activeFocus || commander.field === address)
+            && address.editing && !address.pending ? bare(address.text.trim()) : ""
         property var found: ({}) // What the history has, and the text it was for.
         property string chosen: "" // By name, because the rows can move.
         readonly property int at: rows.findIndex(row => row.key === chosen)
@@ -1979,6 +2041,13 @@ Window {
         actions: host.actions
         page: page
         onClosed: host.focusPage()
+    }
+
+    CommandPalette {
+        id: commander
+        palette: host.palette
+        host: host
+        commands: host.commands
     }
 
     Dialog {

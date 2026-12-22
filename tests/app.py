@@ -843,8 +843,8 @@ def open_popup():
 def tool(item):
     """Open the menu and choose Find in page (0), Zoom in (1), Zoom out (2), Reset zoom (3),
     Site permissions (4), Downloads (5), Add-ons (6), Reopen tabs at launch (7), Start page in new
-    tabs (8), Suggest from history (9), Keyboard shortcuts (10), Site rules (11) or Agent access
-    (12)."""
+    tabs (8), Suggest from history (9), Keyboard shortcuts (10), Site rules (11), Agent access
+    (12) or Commands (13)."""
     click(780, 20)
     time.sleep(0.5)
     pixels("tools")
@@ -4452,7 +4452,7 @@ def signing():
 def theming():
     # Qt gives a new palette only to the dialogs and menus that are open.
     for file in ("Browser.qml", "Chooser.qml", "Choices.qml"):
-        for popup in re.findall(r"^ *(?:Dialog|Shortcuts|\w*Menu) \{\n.*\n.*\n",
+        for popup in re.findall(r"^ *(?:Dialog|Shortcuts|CommandPalette|\w*Menu) \{\n.*\n.*\n",
                                 (Path(__file__).parents[1] / "src" / file).read_text(), re.M):
             assert " palette: " in popup, f"does not follow the theme:\n{popup}"
     # Qt would read & and < in a name as formatting.
@@ -6141,13 +6141,185 @@ def granting():
         dialog(False)
         assert listed() == 4
         print("PASS the switch is saved and a grant is not, and turning it off ends everything")
+
+
+def commanding():
+    def ctrl(key, *more):
+        """Press a key with Ctrl and more modifiers."""
+        held = ("ctrl", *more)
+        keys(*(word for name in held for word in ("-M", name)), "-k", key,
+             *(word for name in held for word in ("-m", name)))
+    def palette(shown=True):
+        # The chosen row, which is the first until the arrows move it.
+        chosen = mix(START, DARK[3], 0.25)
+        wait(f"palette {'shown' if shown else 'gone'}",
+             lambda: near(pixels("palette")(400, 103), chosen) == shown, 10)
+    def commands():
+        ctrl("p", "shift")
+        palette()
+    def run(text):
+        commands()
+        keys(text, "-k", "Return")
+        palette(False)
+    def shortcuts_file():
+        path = profile / "session.json"
+        return json.loads(path.read_text()).get("shortcuts") if path.exists() else None
+
+    with foxcult() as browser:
+        first_tab()
+        space("Personal")
+        title("")
+        visit("/note?other")
+        title("other")
+        space("Work")
+        title("")
+        visit("/note?mail")
+        title("mail")
+        keys("-k", "F9")  # No sidebar to click a Space in.
+        wait("no sidebar", lambda: near(pixels("no-sidebar")(700, 300), (0x57, 0x41, 0x77)), 10)
+        run("go per")
+        title("other")
+        run("WÓ go")  # Any order and case, and without accents.
+        title("mail")
+        commands()
+        keys("nothing like this", "-k", "Return")
+        pixels("nothing-found")
+        keys("-k", "Escape", "k")  # The page has the keys again.
+        title("mail k")
+        print("PASS the palette finds a Space by parts of its name and goes there, also without tabs")
+
+        # A half-typed address, with its last three letters selected from the end.
+        keys("-M", "ctrl", "l", "-m", "ctrl")
+        keys(f"{site}/note?abcdef")
+        keys("-M", "shift", "-k", "Left", "-k", "Left", "-k", "Left", "-m", "shift")
+        commands()
+        keys("-k", "Escape")
+        palette(False)
+        pixels("draft")
+        keys("X", "-k", "Return")
+        title("abcX")
+        keys("-M", "ctrl", "l", "-m", "ctrl")
+        keys(f"{site}/note?outside")
+        keys("-k", "Left", "-k", "Left", "-k", "Left", "-k", "Left")
+        commands()
+        click(50, 300)  # Outside.
+        palette(False)
+        keys("Y", "-k", "Return")
+        title("outYside")
+        keys("-M", "ctrl", "l", "-m", "ctrl")
+        keys("oth", "-k", "Down")  # The tab in Personal.
+        commands()
+        keys("-k", "Escape", "-k", "Return")
+        title("other")
+        print("PASS cancelling gives the address field its draft, cursor, selection and suggestion back")
+
+        keys("-M", "ctrl", "l", "-m", "ctrl")
+        keys("half")
+        run("go wo")  # Another selection, which leaves the draft behind.
+        title("outYside")
+        ctrl("f")
+        keys("ab")
+        commands()
+        keys("-k", "Escape", "c")
+        pixels("find-field")
+        keys("-k", "Escape")  # Closes the find bar, as the field has the keys.
+        wait("no find bar", lambda: not near(pixels("no-find")(400, 500), QUESTION), 10)
+        print("PASS cancelling gives the find field the keys back")
+
+        keys("-k", "F9")
+        rows(1)
+        commands()
+        keys("new tab")
+        keys("-P", "Return", "-s", "1500", "-p", "Return")  # Longer than the desktop's repeat.
+        title("")
+        rows(2)
+        commands()
+        session.pointer.click(400, 103)  # New tab, twice.
+        session.pointer.click(400, 103)
+        rows(3)
+        time.sleep(0.5)
+        rows(3)
+        print("PASS a command runs once, also when Enter is held or it is clicked twice")
+
+        close_tab()
+        rows(2)
+        close_tab()
+        title("outYside")
+        commands()
+        keys("forward", "-k", "Return")
+        click(400, 103)
+        palette()
+        pixels("disabled")
+        keys("-k", "Escape")
+        title("outYside")
+        new_tab()
+        visit("/note?again")
+        title("again")
+        close_tab()
+        title("outYside")
+        commands()
+        keys("reopen", "-k", "Down", "-k", "Down", "-k", "Return")  # Goes round the two found.
+        palette(False)
+        title("again")
+        rows(2)
+        close_tab()
+        rows(1)
+        print("PASS a command that cannot be done says why and does nothing")
+
+        tool(13)  # Commands
+        palette()
+        keys("-k", "Escape", "k")
+        title("outYside k")
+        run("keyboard")
+        click(395, 77)  # The key of New tab.
+        ctrl("k", "shift")
+        wait("saved shortcut", lambda: shortcuts_file() == {"newTab": ["Ctrl+Shift+K"]}, 10)
+        for _ in range(4):  # Drags the list to its end, where Commands is.
+            session.pointer.move(250, 420)
+            session.pointer.event(2, "II", 0x110, 1)
+            for y in 300, 180, 60:
+                session.pointer.move(250, y)
+            session.pointer.event(2, "II", 0x110, 0)
+            time.sleep(0.3)
+        pixels("shortcuts-end")
+        click(468, 409)  # The key of Commands, the last one.
+        ctrl("o", "shift")
+        wait("saved shortcuts", lambda: shortcuts_file() == {
+            "newTab": ["Ctrl+Shift+K"], "commands": ["Ctrl+Shift+O"]}, 10)
+        keys("-k", "Escape")
+        title("outYside k")
+        ctrl("o", "shift")
+        palette()
+        pixels("changed-key")  # New tab shows its new key.
+        keys("-k", "Escape")
+        ctrl("k", "shift")
+        title("")
+        rows(2)
+        print("PASS a changed key shows in the palette and works, also the palette's own")
+        close_tab()
+        rows(1)
+
+        space("Personal")
+        title("other")
+        edit_space("Personal")
+        click(442, 294)  # Archive
+        SPACES.remove("Personal")
+        title("outYside k")
+        ctrl("o", "shift")  # Commands' key now.
+        palette()
+        keys("go pers", "-k", "Return")
+        palette()
+        pixels("archived")
+        keys("-k", "Escape")
+        title("outYside k")
+        print("PASS an archived Space is listed with its reason")
         close_window(browser)
 
 
 PARTS = [sessions, arranging, closing, ordering, grouping, linking, sending, interrupting, showing,
          essentials, assigning, pages, suggesting, finding, addons, updates, saving, starting,
          splitting, halves, filling, menus, clicking, installing, theming, signing, warning, choosing,
-         rebinding, explaining, layouts, hovering, ruling, granting]
+         rebinding, explaining, layouts, hovering, ruling, granting, commanding]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
