@@ -69,7 +69,8 @@ PAGES = {
     "/later": "<title>later</title><body style='background:#574177'>"
               "<script>setTimeout(() => location = '/file', 4000)</script>",
     "/plain": "<title>plain</title><body style='background:#574177'>",
-    "/late": "<title>late</title>",
+    "/late": "<title>late</title><script>onkeydown = event => document.title = `late ${event.key}`"
+             "</script>",
     "/keys": "<body style='background:#574177'><input autofocus value=old><script>"
              "onkeydown = event => { if (event.key === 'b') document.title = "
              "`${event.ctrlKey} ${event.shiftKey} ${event.keyCode} ${event.target.value}`};"
@@ -1917,6 +1918,13 @@ def interrupting():
         requested(5)
         assert [name for name, _ in asked_for()[3:]] == ["download", "under"], asked_for()
         print("PASS a download's question leaves the keys with the picker or dialog under it")
+
+        send(f"{site}/late")
+        answer_picker("-k", "Return")
+        title("late")
+        keys("k")
+        title("late k")
+        print("PASS a link's page has the keys, also if its site answers late")
 
         keys("-M", "ctrl", "l", "-m", "ctrl")
         keys(f"{site}/who?n=half")

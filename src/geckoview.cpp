@@ -195,11 +195,19 @@ void GeckoView::stopDelivery()
         qWarning("Gecko did not stop drawing");
 }
 
+void GeckoView::openAddress(const QByteArray &address, bool external, bool behind, int container)
+{
+    ++m_persistent;
+    if (address != "about:blank")
+        m_addressed.insert(m_persistent);
+    m_window->GetChromeTabSession()->NewTab(address.constData(), m_persistent, external, behind,
+                                            container);
+}
+
 void GeckoView::newTab(int container, const QString &address)
 {
     if (m_ready && m_window && opens(container))
-        m_window->GetChromeTabSession()->NewTab(address.toUtf8().constData(), ++m_persistent,
-                                                false, false, container);
+        openAddress(address.toUtf8(), false, false, container);
 }
 
 void GeckoView::addLink(const QString &address)
@@ -221,8 +229,7 @@ void GeckoView::openLink(int container)
 {
     const QByteArray address = webAddress(link());
     if (m_ready && m_window && opens(container) && !address.isEmpty())
-        m_window->GetChromeTabSession()->NewTab(address.constData(), ++m_persistent, true, false,
-                                                container);
+        openAddress(address, true, false, container);
 }
 
 // Far more than anyone makes by hand.
@@ -967,8 +974,8 @@ void GeckoView::addOnEvent(const QVariantMap &event)
     } else if (type == "menu") {
         Q_EMIT pageMenu(event);
     } else if (type == "open") {
-        tabs->NewTab(event.value("url", "about:blank").toString().toUtf8().constData(),
-                     ++m_persistent, false, !event["active"].toBool(), event["container"].toInt());
+        openAddress(event.value("url", "about:blank").toString().toUtf8(), false,
+                    !event["active"].toBool(), event["container"].toInt());
     } else if (type == "copyImage") {
         const QByteArray png = event["data"].toString().section(u',', 1).toLatin1();
         const QImage image = QImage::fromData(QByteArray::fromBase64(png), "PNG");
@@ -1380,8 +1387,9 @@ void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChrome
             if (key.isEmpty() || m_keys.key(key))
                 key = QUuid::createUuid().toString(QUuid::WithoutBraces);
             m_keys[tabs[i].id] = key;
-            if (tabs[i].openerId)
-                m_marks[tabs[i].id]["opened"] = true; // By a page.
+            // By a page, or for an address. It is blank only until its page comes.
+            if (m_addressed.remove(tabs[i].persistentId) || tabs[i].openerId)
+                m_marks[tabs[i].id]["opened"] = true;
             if (restored["pinned"].toBool())
                 m_pinned.insert(tabs[i].id);
             // Only one tab in each Space can be the Essential's.
