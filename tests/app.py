@@ -6055,6 +6055,19 @@ def granting():
             lines.append(line)
         return [tab["title"] for tab in json.loads("".join(lines))] if line == "end 0\n" \
             else int(line.split()[1])
+    def through_mcp(program):
+        """The same from the MCP server, under the program's grant."""
+        program.stdin.write("echo $FOXCULT_GRANT\n")
+        program.stdin.flush()
+        with subprocess.Popen([control, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              env={**session.env, "FOXCULT_GRANT": program.stdout.readline().strip()},
+                              text=True) as server:
+            server.stdin.write('{"jsonrpc": "2.0", "id": 1, "method": "tools/call", '
+                               '"params": {"name": "list_tabs"}}\n')
+            server.stdin.flush()
+            result = json.loads(server.stdout.readline())["result"]
+            server.stdin.close()
+        return [tab["title"] for tab in json.loads(result["content"][0]["text"])]
     def shares(shown):
         """Whether the toolbar says that a program sees tabs."""
         wait(f"the sign {'shown' if shown else 'gone'}",
@@ -6098,6 +6111,7 @@ def granting():
         dialog(False)
         shares(True)
         assert from_script(script) == ["first", "second"]
+        assert through_mcp(script) == ["first", "second"]
         space("Personal")
         title("secret")
         assert from_script(script) == ["first", "second"]
