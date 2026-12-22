@@ -118,12 +118,14 @@ Certificate warnings, downloads, menus and page fullscreen are not built or not 
 
 ```sh
 ctest --test-dir build --output-on-failure
-tests/app.py build [SCREENSHOT_DIRECTORY]
+tests/app.py build [SCREENSHOT_DIRECTORY [PART]]
 ```
 
 CTest checks the launcher and the profile rules without an engine. `tests/app.py` runs the
 real browser in a private headless Sway with its own home. It needs Sway, wtype, grim and wl-clipboard, and
-takes about five minutes, because Gecko checks for add-on updates at most twice a minute.
+takes about two minutes, because Gecko checks for add-on updates at most twice a minute. Its four
+parts run at the same time: `sessions`, `pages`, `addons` and `updates`. Name one to run only that
+part, as in `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.
