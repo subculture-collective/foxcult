@@ -4,6 +4,7 @@
 
 #include <unistd.h>
 
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QProcessEnvironment>
@@ -31,18 +32,26 @@ static QString engineProblem(const QString &engine)
 
 int main(int argc, char **argv)
 {
-    const QString engine = QStringLiteral(FOXCULT_ENGINE);
-    const QString browser = QFileInfo(QFile::symLinkTarget("/proc/self/exe")).absolutePath()
-        + "/foxcult-browser";
+    const QString folder = QFileInfo(QFile::symLinkTarget("/proc/self/exe")).absolutePath();
+    const QString browser = folder + "/foxcult-browser";
+    // An installed Foxcult has its own copy of the engine, so it needs no build folder.
+    const bool installed = folder.endsWith("/lib/foxcult");
+    const QString engine = installed ? folder + "/engine" : QStringLiteral(FOXCULT_ENGINE);
     QString problem = engineProblem(engine);
     if (problem.isEmpty() && !QFileInfo(browser).isExecutable())
         problem = "Part of Foxcult is missing: " + browser;
-    if (!problem.isEmpty())
+    if (!problem.isEmpty()) {
+        QString install;
+        if (installed)
+            install = QStringLiteral("\ncmake --install \"%1\" --prefix \"%2\"")
+                .arg(QStringLiteral(FOXCULT_BUILD), QDir::cleanPath(folder + "/../.."));
         return showProblem(argc, argv, problem, QStringLiteral(
             "From the Foxcult source directory, rebuild the engine and then Foxcult:\n\n"
-            "tests/gecko/window/build.sh \"%1\"\ncmake --build \"%2\"\n\n"
+            "tests/gecko/window/build.sh \"%1\"\ncmake --build \"%2\"%3\n\n"
             "Your tabs’ logins and history are kept. Firefox is not used or changed.")
-            .arg(QFileInfo(engine).path(), QStringLiteral(FOXCULT_BUILD)));
+            .arg(QFileInfo(QStringLiteral(FOXCULT_ENGINE)).path(), QStringLiteral(FOXCULT_BUILD),
+                 install));
+    }
 
     // Gecko honors these in any build. Browsing always keeps the sandbox.
     for (const auto &entry : QProcessEnvironment::systemEnvironment().keys()) {

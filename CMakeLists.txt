@@ -68,3 +68,16 @@ target_link_options(foxcult-browser PRIVATE -Wl,--disable-new-dtags)
 target_link_directories(foxcult-browser PRIVATE "${FOXCULT_GECKO}/obj/dist/sdk/lib" "${FOXCULT_GECKO}/engine")
 target_link_libraries(foxcult-browser PRIVATE Qt6::Quick Qt6::GuiPrivate Qt6::WaylandClient PkgConfig::EngineLibraries
     -Wl,--whole-archive mozglue -Wl,--no-whole-archive xul xpcomglue ${CMAKE_DL_LIBS})
+
+# `cmake --install build --prefix ~/.local` gives one user a Foxcult that needs no build folder:
+# both programs beside their own copy of the engine, a command, a desktop entry and an icon.
+# The launcher knows an installed Foxcult by the lib/foxcult folder.
+install(TARGETS foxcult foxcult-browser RUNTIME DESTINATION lib/foxcult)
+set_target_properties(foxcult-browser PROPERTIES INSTALL_RPATH "$ORIGIN/engine")
+# Files of an older engine must not stay, and a running Foxcult keeps the ones it has open.
+install(CODE [[file(REMOVE_RECURSE "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/lib/foxcult/engine")]])
+# Without the programs that only build and test the engine.
+install(DIRECTORY "${FOXCULT_GECKO}/engine/" DESTINATION lib/foxcult/engine
+    USE_SOURCE_PERMISSIONS REGEX "/(xpcshell|nsinstall|rapl)$" EXCLUDE)
+install(FILES src/foxcult.svg DESTINATION share/icons/hicolor/scalable/apps)
+install(SCRIPT src/install.cmake)

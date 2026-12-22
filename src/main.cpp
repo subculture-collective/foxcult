@@ -103,8 +103,9 @@ int main(int argc, char **argv)
             });
     }
     window->installEventFilter(new CloseFilter(view, instance.get()));
+    // The launcher chose the engine: the build folder's, or the installed one.
     QTimer::singleShot(0, view, [=, path = QFile::encodeName(profile.path)] {
-        view->start(FOXCULT_ENGINE, path);
+        view->start(QFile::encodeName(qEnvironmentVariable("GRE_HOME", FOXCULT_ENGINE)), path);
     });
     return app.exec();
 }
