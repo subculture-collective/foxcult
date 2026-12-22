@@ -8,3 +8,4 @@ category embedlite-window-module foxcult-address chrome://foxcult/content/Addres
 category embedlite-window-module foxcult-session chrome://foxcult/content/Session.sys.mjs
 category embedlite-window-module foxcult-spaces chrome://foxcult/content/Spaces.sys.mjs
 category embedlite-window-module foxcult-tabs chrome://foxcult/content/Tabs.sys.mjs
+category embedlite-window-module foxcult-page chrome://foxcult/content/Page.sys.mjs

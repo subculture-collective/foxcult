@@ -126,6 +126,10 @@ Q_SIGNALS:
     void spaceCreated(int container);
     // What a resolveAddress command found: the tab, the text and its web address, if any.
     void addressResolved(const QVariantMap &address);
+    // What a find command found: the tab, the text, and which of how many matches is selected.
+    void found(const QVariantMap &result);
+    // The answers that a site keeps, for a listAnswers command.
+    void answersListed(const QVariantMap &answers);
 
 protected:
     QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override;

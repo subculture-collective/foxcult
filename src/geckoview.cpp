@@ -807,6 +807,12 @@ void GeckoView::addOnEvent(const QVariantMap &event)
         markTab(event["tab"].toULongLong(), {{"muted", event["muted"]}});
     } else if (type == "address") {
         Q_EMIT addressResolved(event);
+    } else if (type == "found") {
+        Q_EMIT found(event);
+    } else if (type == "answers") {
+        Q_EMIT answersListed(event);
+    } else if (type == "zoom") {
+        markTab(event["tab"].toULongLong(), {{"zoom", event["zoom"]}});
     } else if (type == "launch") {
         openWithProgram(event["url"].toString());
     } else if (type == "error") {

@@ -100,6 +100,8 @@ pref("formhelper.autozoom", false);
 // the watchdog that notices it, as B2G did.
 pref("dom.use_watchdog", true);
 pref("dom.max_script_run_time", 10);
+// A PDF reports what a search in it found, as other pages do.
+pref("embedlite.pdfjs.integratedFind", true);
 PREFS
 
 # EmbedLite tells sites that it is a phone. Send the same user agent as Firefox desktop.

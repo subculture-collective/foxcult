@@ -187,6 +187,7 @@ Ctrl+Shift+L and its menu entry each filled the login.
   one opens. EmbedLite's own choice can be in another container.
 - Tabs join the `browsers` message group. Without it Gecko skips content scripts.
 - A key press keeps its key code when it also has a character. Pages saw `keyCode` 0.
+- Wheel events let Gecko count whole lines, by which it zooms with Ctrl held.
 - `prepare.sh` removes the Emacs keys that Gecko uses in text fields when it is built without GTK, so
   Ctrl+A selects everything.
 - Child processes report their own process ID. EmbedLite reported 0 for all of
@@ -205,7 +206,11 @@ container management are missing. So are the permissions that Firefox desktop de
 and takes the answers. Foxcult shows these, and `tests/app.py` checks them. The test window
 ignores them: anything it is told to install is installed without a question.
 
-`Questions.sys.mjs` does the same for questions from pages. It replaces EmbedLite's permission
+`Page.sys.mjs` finds text with Gecko's `FinderParent` and zooms with `fullZoom`. It keeps each site's
+zoom in Gecko's content preferences, where Firefox does. EmbedLite's own find message has no match
+count, and its zoom changes only the text. In a PDF, the viewer does the searching and the zooming.
+
+`Questions.sys.mjs` sends the host questions from pages and takes the answers. It replaces EmbedLite's permission
 prompt and its chooser for links to other programs, which send phone-browser messages that
 Foxcult's window does not receive. EmbedLite's prompt also keeps a question nobody answered, and then
 never asks that site again until a restart. Foxcult's questions wait with their tab and go away when
