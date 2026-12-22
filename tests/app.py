@@ -2,6 +2,7 @@
 """Drive Foxcult in a private headless Sway: app.py BUILD_DIRECTORY [SCREENSHOT_DIRECTORY [PART]]"""
 import asyncio
 import base64
+from collections import Counter
 import contextlib
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -6102,6 +6103,19 @@ def granting():
             lines.append(line)
         return [tab["title"] for tab in json.loads("".join(lines))] if line == "end 0\n" \
             else int(line.split()[1])
+    def through_mcp(program):
+        """The same from the MCP server, under the program's grant."""
+        program.stdin.write("echo $FOXCULT_GRANT\n")
+        program.stdin.flush()
+        with subprocess.Popen([control, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              env={**session.env, "FOXCULT_GRANT": program.stdout.readline().strip()},
+                              text=True) as server:
+            server.stdin.write('{"jsonrpc": "2.0", "id": 1, "method": "tools/call", '
+                               '"params": {"name": "list_tabs"}}\n')
+            server.stdin.flush()
+            result = json.loads(server.stdout.readline())["result"]
+            server.stdin.close()
+        return [tab["title"] for tab in json.loads(result["content"][0]["text"])]
     def shares(shown):
         """Whether the toolbar says that a program sees tabs."""
         wait(f"the sign {'shown' if shown else 'gone'}",
@@ -6145,6 +6159,7 @@ def granting():
         dialog(False)
         shares(True)
         assert from_script(script) == ["first", "second"]
+        assert through_mcp(script) == ["first", "second"]
         space("Personal")
         title("secret")
         assert from_script(script) == ["first", "second"]
@@ -6511,6 +6526,312 @@ def seeking():
         close_window(browser)
 
 
+# Its query says which account may ask for it, or "each" for whoever opens it. Its title is that
+# query, the login that the page has, and the keys that reach it.
+PAGES["/account"] = ("<script>document.title = `${location.search.slice(1)} ${document.cookie}`;"
+                     "onkeydown = event => document.title += ` ${event.key}`</script>")
+
+
+def login_asked(step, *expected):
+    """Since the step before, the server saw exactly these requests: each address as often as it is
+    here, with the login that its query names or that is given beside it, and nothing else."""
+    wanted = Counter(each if isinstance(each, tuple)
+                     else (each, "user=" + each.split("?")[1].split("-")[0]) for each in expected)
+    end = time.monotonic() + 60
+    while wanted - Counter(REQUESTS) and time.monotonic() < end:
+        time.sleep(0.1)
+    time.sleep(0.7)  # For a request that should not come.
+    assert Counter(REQUESTS) == wanted, f"{step}: the server saw {REQUESTS}, not {sorted(wanted.elements())}"
+    # Gecko asks for /favicon.ico by itself, when and as often as it likes, so icons are recorded
+    # apart and not counted. Each must still go with one of the two logins. Before the first of
+    # them there is none.
+    assert step == "two logins" or all(cookie in ("user=Work", "user=Personal")
+                                       for _, cookie in FETCHED), f"{step}: {FETCHED}"
+    REQUESTS.clear()
+    FETCHED.clear()
+
+
+def account(name):
+    return f"/account?{name}"
+
+
+def shows(name, login=None, typed=""):
+    title(f"{name} user={login or name.split('-')[0]}{typed}", 60)
+
+
+def command(name):
+    shortcut("p", True)
+    palette()
+    keys(name, "-k", "Return")
+    palette(False)
+
+
+def essential_named(name):
+    """Open an Essential by its name in the address field."""
+    shortcut("l")
+    keys(name, "-k", "Down", "-k", "Return")
+
+
+def toggle_sidebar():
+    keys("-k", "F9")
+    time.sleep(0.5)
+
+
+def long_dialog(shown=True):
+    # Like dialog(), but to the right of the longest address here.
+    wait("dialog" if shown else "closed dialog",
+         lambda: shown == (pixels("dialog")(600, 20) != FIELD), 10)
+
+
+def saved_tabs():
+    return sorted((tab["container"], tab["history"][tab["index"]]["url"].removeprefix(site))
+                  for tab in json.loads((profile / "session.json").read_text())["tabs"]
+                  if tab["history"][tab["index"]]["url"] != "about:blank")
+
+
+PERSONAL, WORK = ("/login?user=Personal", "user=Personal"), ("/login?user=Work", "user=Work")
+SHARED, FIXED = account("each-shared"), account("Work-fixed")
+
+
+def log_in_twice():
+    """Log Personal and Work in, then make the Essential Zebra, which opens in the current Space,
+    and Otter, which always opens in Work. The sidebar stays hidden, and Personal is in front."""
+    def add_essential(name, path, *space):
+        """From a tab of its own, which closes again."""
+        new_tab()
+        visit(account(f"Personal-{name}"))
+        shows(f"Personal-{name}")
+        toggle_sidebar()
+        tab_menu(1, 5)
+        long_dialog()
+        keys(name, "-k", "Tab", "-M", "ctrl", "a", "-m", "ctrl", site + path, *space, "-k", "Return")
+        long_dialog(False)
+        ESSENTIALS.append(name)
+        close_tab()
+        toggle_sidebar()
+        title("login user=Personal")
+
+    first_tab()
+    toggle_sidebar()
+    for name in "Personal", "Work":
+        command(f"go {name}")
+        title("")
+        visit(f"/login?user={name}")
+        title(f"login user={name}")
+    # The one request of each account that has no login yet.
+    login_asked("two logins", (PERSONAL[0], None), (WORK[0], None))
+    command("go Personal")
+    title("login user=Personal")
+    add_essential("Zebra", SHARED)
+    add_essential("Otter", FIXED, "-k", "Tab", "-k", "Down", "-M", "shift", "-k", "Tab", "-m", "shift")
+    login_asked("make Essentials", account("Personal-Zebra"), account("Personal-Otter"))
+
+
+def accounts():
+    """Follow the logins of two Spaces through their Essentials, tab search, a layout and a restart."""
+    def space_menu(item):
+        """Right-click the Work Space and choose Save layout (0) or Restore (1)."""
+        click(700, below(58), right=True)
+        time.sleep(0.5)
+        click(700, below(58) + 15 + 29 * item)
+    left, right = account("Work-left"), account("Work-right")
+
+    with foxcult() as browser:
+        log_in_twice()
+        new_tab()
+        essential_named("zebra")
+        shows("each-shared", "Personal")
+        login_asked("shared Essential in Personal", (SHARED, "user=Personal"))
+        command("go Work")
+        title("login user=Work")
+        new_tab()
+        essential_named("zebra")
+        shows("each-shared", "Work")
+        login_asked("shared Essential in Work", (SHARED, "user=Work"))
+        command("go Personal")
+        shows("each-shared", "Personal")
+        new_tab()
+        essential_named("otter")
+        shows("Work-fixed")
+        login_asked("Work's Essential from Personal", FIXED)
+        print("PASS two logins, and each Essential asks with the login of the Space it opens in")
+
+        command("go Personal")
+        shows("each-shared", "Personal")
+        shortcut("f", True)
+        palette()
+        keys("Work-fixed", "-k", "Return")
+        palette(False)
+        shows("Work-fixed")
+        shortcut("r")
+        login_asked("find a tab in the other Space and reload", FIXED)
+        toggle_sidebar()
+        rows(3)
+        toggle_sidebar()
+        print("PASS a tab found from the other Space reloads with its own login, and no tab is added")
+
+        for path in left, right:
+            new_tab()
+            visit(path)
+            shows(path.split("?")[1])
+        login_asked("two pages for the split", left, right)
+        shortcut("Tab", True)
+        shows("Work-left")
+        toggle_sidebar()
+        tab_menu(4, 4)  # Show beside current tab, which goes to it.
+        shows("Work-right")
+        keys("-k", "F6")
+        shows("Work-left")
+        space_menu(0)
+        long_dialog()
+        keys("Pair", "-k", "Return")
+        long_dialog(False)
+        close_tab()
+        shows("Work-right")
+        close_tab()
+        rows(3)
+        login_asked("save the layout and close the split")
+        space_menu(1)
+        shows("Work-left")
+        login_asked("restore the layout", left, right)
+        keys("k")
+        shows("Work-left", typed=" k")
+        keys("-k", "F6", "j")
+        shows("Work-right", typed=" j")
+        keys("-k", "F6")
+        shows("Work-left", typed=" k")
+        toggle_sidebar()
+        login_asked("keys in the split")
+        print("PASS a restored split asks with its Space's login, and keys go to the half in front")
+        close_window(browser)
+    before = saved_tabs()
+    assert before == sorted([(1, PERSONAL[0]), (1, SHARED), (2, WORK[0]), (2, SHARED), (2, FIXED),
+                             (2, left), (2, right)]), before
+
+    with foxcult() as browser:
+        shows("Work-left")
+        login_asked("restart: the split in front", left, right)
+        shortcut("Tab")
+        shows("Work-right")
+        for name in "login", "each-shared", "Work-fixed":
+            shortcut("Tab")
+            title(f"{name} user=Work", 60)
+        login_asked("restart: the other Work tabs", (WORK[0], "user=Work"), (SHARED, "user=Work"), FIXED)
+        command("go Personal")
+        shows("each-shared", "Personal")
+        shortcut("Tab")
+        title("login user=Personal", 60)
+        login_asked("restart: the Personal tabs", (SHARED, "user=Personal"), PERSONAL)
+        command("go Work")
+        shows("Work-fixed")
+        close_window(browser)
+    assert saved_tabs() == before, saved_tabs()
+    print("PASS a restart reopens the same tabs, each with its own login")
+
+
+def identities():
+    """Follow them through links given at launch, and through a Space that loses its container."""
+    with foxcult() as browser:
+        log_in_twice()
+        new_tab()
+        essential_named("otter")
+        shows("Work-fixed")
+        login_asked("Work's Essential from Personal", FIXED)
+        close_window(browser)
+
+    with foxcult(site + account("Personal-cold")) as browser:
+        shows("Work-fixed")
+        wait("picker", answers, 60)
+        time.sleep(1)
+        login_asked("cold launch, before the answer", FIXED)
+        answer_picker("-k", "Down", "-k", "Return")  # Personal.
+        shows("Personal-cold")
+        login_asked("cold launch, answered", account("Personal-cold"))
+        close_window(browser)
+    FETCHED.clear()
+    with foxcult(site + account("Work-cancelled")) as browser:
+        shows("Personal-cold")
+        wait("picker", answers, 60)
+        login_asked("cold launch to cancel", account("Personal-cold"))
+        FETCHED.clear()
+        answer_picker("-k", "Escape")
+        time.sleep(1.5)
+        login_asked("cold launch, cancelled")
+        assert not FETCHED, f"cold launch, cancelled: {FETCHED}"
+        send(site + account("Work-rule"))
+        answer_picker("-k", "Up", "-k", "Tab", "-k", "space")  # Work, and always.
+        time.sleep(0.3)
+        keys("-k", "Return")
+        shows("Work-rule")
+        login_asked("make a rule", account("Work-rule"))
+        command("go Personal")
+        shows("Personal-cold")
+        close_window(browser)
+    with foxcult(site + account("Work-ruled")) as browser:
+        shows("Work-ruled", "Work")
+        login_asked("cold launch with a rule", account("Personal-cold"), account("Work-ruled"))
+        close_window(browser)
+    print("PASS a link at launch asks no site before its Space is chosen, none when cancelled, and "
+          "follows a rule at once")
+
+    lose(2)
+    before = saved_tabs()
+    with foxcult(site + account("Work-stale")) as browser:
+        # The front tab is of the missing Space. Gecko still has that container's cookies, so its
+        # tabs load with their own login.
+        shows("Work-ruled")
+        wait("missing Space", lambda: spaces()[0]["missing"])
+        long_dialog()  # Repair this Space?
+        time.sleep(1)
+        login_asked("missing: the front tab and the ruled link", account("Work-ruled"))
+        keys("-k", "Escape")
+        answer_picker("-k", "Escape")
+        time.sleep(1.5)
+        login_asked("missing: the link cancelled")
+        shortcut("Tab")
+        title("login user=Work", 60)
+        login_asked("missing: another tab of the Space", (WORK[0], "user=Work"))
+        essential_named("zebra")
+        long_dialog()
+        time.sleep(1.5)
+        keys("-k", "Escape")
+        long_dialog(False)
+        login_asked("missing: the shared Essential")
+        command("go Personal")
+        shows("Personal-cold")
+        login_asked("missing: go to Personal", account("Personal-cold"))
+        essential_named("otter")
+        long_dialog()
+        time.sleep(1.5)
+        keys("-k", "Escape")
+        long_dialog(False)
+        shows("Personal-cold")
+        login_asked("missing: Work's Essential")
+        print("PASS with a container missing, its tabs keep their own login, and neither its "
+              "Essential nor its rule opens anything")
+
+        send(site + account("Work-repaired"))
+        long_dialog()
+        time.sleep(1)
+        keys("-k", "Tab", "-k", "Tab", "-k", "space")  # Repair
+        shows("Work-repaired")
+        assert not spaces()[0]["missing"], spaces()
+        login_asked("repair", account("Work-repaired"))
+        command("go Personal")
+        shows("Personal-cold")
+        essential_named("otter")
+        shows("Work-fixed")
+        login_asked("repaired: Work's Essential", FIXED)
+        new_tab()
+        visit(account("Work-new"))
+        shows("Work-new")
+        login_asked("repaired: a new tab", account("Work-new"))
+        close_window(browser)
+    assert Counter(saved_tabs()) == Counter(before) + Counter(
+        [(2, account("Work-repaired")), (2, account("Work-new"))]), saved_tabs()
+    print("PASS Repair brings the Space's own login back")
+
+
 def paged(shown=True):
     """Whether the selected tab's page, without a split, shows a dialog over it."""
     def check():
@@ -6764,7 +7085,7 @@ PARTS = [sessions, arranging, closing, ordering, grouping, linking, sending, int
          essentials, assigning, pages, suggesting, finding, addons, updates, saving, starting,
          splitting, halves, filling, menus, clicking, installing, theming, signing, warning, choosing,
          rebinding, explaining, layouts, hovering, ruling, granting, commanding,
-         seeking, dialogs]
+         seeking, accounts, identities, dialogs]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

@@ -406,6 +406,19 @@ close Foxcult. It is never saved.
 `foxcultctl` ends with 3 if you did not allow it or the grant has ended, and with 4 if Foxcult is not
 running or does not take questions. In the build folder it is `./build/foxcultctl`.
 
+An AI agent that speaks MCP can use the same without a shell. Register `foxcultctl mcp` with it as a
+server that runs on standard input and output, for example:
+
+```json
+{ "mcpServers": { "foxcult": { "command": "foxcultctl", "args": ["mcp"] } } }
+```
+
+It has two tools. `request_access` asks you the question above and waits for your answer, and
+`list_tabs` then lists what you allowed. The grant ends when the client ends the server. A client
+that gives up on a slow answer takes the question away again. If the client passes its servers only
+some environment variables, pass on `XDG_RUNTIME_DIR`, without which Foxcult is not found. The
+question shows the name that the client gives itself, or the one in `foxcultctl --name NAME mcp`.
+
 Programs talk to Foxcult through the socket `$XDG_RUNTIME_DIR/foxcult/agents`, which only your user
 can open, and [agents.h](src/agents.h) describes what they say. This keeps apart programs that go
 through it. It cannot hold back a program that reads Foxcult's profile from your disk, which any
@@ -434,13 +447,15 @@ which tabs, all without an engine. It needs Python 3. `tests/app.py` runs the re
 private headless Sway with its own home, and tests sound with a private PipeWire that has no real
 sound card. It needs Sway, wtype, grim, wl-clipboard, PipeWire, WirePlumber, pipewire-pulse, libpulse,
 qtengine, dbus, xdg-utils, openssl and nss. It takes about two minutes, because Gecko checks for
-add-on updates at most twice a minute. Its thirty-seven parts run at the same time: `sessions`,
+add-on updates at most twice a minute. Its thirty-nine parts run at the same time: `sessions`,
 `arranging`, `closing`, `ordering`, `grouping`, `splitting`, `halves`, `filling`, `linking`,
 `sending`, `interrupting`, `showing`, `essentials`, `assigning`, `pages`, `suggesting`, `finding`,
 `addons`, `updates`, `saving`, `starting`, `menus`, `clicking`, `installing`, `theming`, `signing`,
 `warning`, `choosing`, `rebinding`, `explaining`, `layouts`, `hovering`, `ruling`, `granting`,
-`commanding`, `seeking` and `dialogs`. Name one to run only that part, as in
-`tests/app.py build "" pages`.
+`commanding`, `seeking`, `accounts`, `identities` and `dialogs`. Name one to run only that part, as
+in `tests/app.py build "" pages`. `accounts` and `identities` follow the logins of two Spaces through
+Essentials, tab search, a layout, restarts, links at launch and a lost container. After each step they
+check that the server saw exactly the expected requests, each with the right login.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.
