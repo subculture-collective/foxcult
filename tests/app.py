@@ -261,6 +261,7 @@ def titled(pattern):
 
 SPACES = ["Work", "Personal", "Unassigned"]  # The sidebar's Spaces, top to bottom.
 ESSENTIALS = []  # The names of the Essentials, which take a row above the Spaces.
+GROUPS = []  # For each tab group shown, the number of tab rows above it.
 
 
 def below(y):
@@ -324,29 +325,45 @@ def undo():
 
 def tab(number):
     """The middle of one of the current Space's tabs in the sidebar."""
-    return 700, below(118 + 36 * len(SPACES) + 56 * number)
+    groups = sum(above <= number for above in GROUPS)
+    return 700, below(118 + 36 * len(SPACES) + 56 * number + 32 * groups)
+
+
+def group(number):
+    """The middle of the row that names a tab group."""
+    return 700, below(106 + 36 * len(SPACES) + 56 * GROUPS[number] + 32 * number)
 
 
 def tab_menu(number, item):
     """Right-click a tab and choose Duplicate tab (0), Open a copy in (1), Pin or Unpin tab (2),
-    Add to Essentials (3), Close tab (4) or Reopen closed tab (5)."""
+    Group (3), Add to Essentials (4), Close tab (5) or Reopen closed tab (6)."""
     x, y = tab(number)
     click(x, y, right=True)
     time.sleep(0.5)
     pixels(f"tab-menu-{item}")
-    click(x, y + 15 + 29 * item)
+    click(x, menu_item(number, item))
 
 
-def drag(number, target, meanwhile=lambda: None, start=None):
+def menu_item(number, item):
+    """The height of an item in a tab's menu, which moves up if it does not fit below the pointer."""
+    return min(tab(number)[1], 315) + 15 + 29 * item
+
+
+def drag(number, target, meanwhile=lambda: None, start=None, end=None):
     """Drag one of the current Space's tabs onto another."""
     session.pointer.move(*(start or tab(number)))
     session.pointer.event(2, "II", 0x110, 1)
-    for x, y in (start or tab(number), tab(target)):
+    for x, y in (start or tab(number), end or tab(target)):
         session.pointer.move(x, y + 12)
     meanwhile()
     pixels("drag")
     session.pointer.event(2, "II", 0x110, 0)
     time.sleep(0.5)
+
+
+def step(key):
+    """Move the selected tab up (Prior) or down (Next) one row."""
+    keys("-M", "ctrl", "-M", "shift", "-k", key, "-m", "shift", "-m", "ctrl")
 
 
 def back():
@@ -824,10 +841,10 @@ def closing():
         click(*tab(2))
         title("plain")
         print("PASS a duplicate has the same history and Space as its tab, which stays as it was")
-        tab_menu(0, 4)
+        tab_menu(0, 5)
         time.sleep(1)
         title("plain")
-        tab_menu(0, 5)
+        tab_menu(0, 6)
         time.sleep(1.5)
         back()
         title("login user=Personal")
@@ -907,7 +924,7 @@ def ordering():
         drag(2, 0)
         click(*tab(2))
         title("plain")
-        keys("-M", "ctrl", "-M", "shift", "-k", "Prior", "-m", "shift", "-m", "ctrl")
+        step("Prior")
         click(*tab(1))
         back()
         title("who")
@@ -935,7 +952,7 @@ def ordering():
         arranged(("/plain", True), ("/link", False), ("/who", False), ("/plain", False))
         close_tab()
         title("who")
-        tab_menu(0, 4)  # Close
+        tab_menu(0, 5)  # Close
         arranged(("/link", False), ("/who", False))
         undo()
         title("plain")
@@ -991,6 +1008,215 @@ def ordering():
         click(*tab(1))
         title("login user=0")
         print("PASS a tab can be dragged through a long list with the wheel")
+        close_window(browser)
+
+
+def grouping():
+    def saved(container=2):
+        """Each of a Space's saved tabs, with the name of its group."""
+        session = json.loads((profile / "session.json").read_text())
+        names = {group["id"]: group["name"] for group in session["groups"]}
+        return [(tab["history"][tab["index"]]["url"].removeprefix(site), names.get(tab["group"], ""))
+                for tab in session["tabs"] if tab["container"] == container]
+    def groups():
+        return [(group["name"], group["container"], group["collapsed"])
+                for group in json.loads((profile / "session.json").read_text())["groups"]]
+    def arranged(*tabs):
+        wait(f"tabs {tabs}", lambda: saved() == [*tabs], 20)
+    def group_menu(number, item):
+        """Right-click a tab and choose New group (0), No group (1) or a group of the Space (2)."""
+        tab_menu(number, 3)
+        time.sleep(0.5)
+        pixels("group-menu")
+        click(500, menu_item(number, 3 + item))
+    def choose(number, item):
+        """Right-click a group and choose Rename group (0) or Ungroup tabs (1)."""
+        x, y = group(number)
+        click(x, y, right=True)
+        time.sleep(0.5)
+        click(x, y + 15 + 29 * item)
+
+    with foxcult() as browser:
+        title("", 60)
+        time.sleep(2)
+        space("Personal")
+        title("")
+        visit("/login?user=Personal")
+        title("login user=Personal")
+        space("Work")
+        title("")
+        visit("/login?user=Work")
+        title("login user=Work")
+        for path in ("/plain", "/who", "/link"):
+            new_tab()
+            visit(path)
+            title({"/who": "who user=Work"}.get(path, path[1:]))
+        click(*tab(2))
+        title("who user=Work")
+        visit("/plain")  # Going back tells this one from the first.
+        title("plain")
+
+        group_menu(2, 0)
+        dialog()
+        keys("Reading", "-k", "Return")
+        dialog(False)
+        GROUPS.append(2)
+        arranged(("/login?user=Work", ""), ("/plain", ""), ("/plain", "Reading"), ("/link", ""))
+        group_menu(1, 2)
+        GROUPS[0] = 1
+        arranged(("/login?user=Work", ""), ("/plain", "Reading"), ("/plain", "Reading"),
+                 ("/link", ""))
+        choose(0, 0)
+        dialog()
+        keys("Later", "-k", "Return")
+        dialog(False)
+        arranged(("/login?user=Work", ""), ("/plain", "Later"), ("/plain", "Later"), ("/link", ""))
+        print("PASS a tab's menu puts it in a new group or in one of its Space, and a group takes "
+              "another name")
+
+        LOGINS.clear()
+        click(*group(0))
+        wait("collapsed group", lambda: groups() == [("Later", 2, True)], 20)
+        pixels("collapsed")
+        click(*tab(2))  # Below the group and its selected tab.
+        title("link")
+        click(*tab(1))  # The same tab, now right below the group.
+        time.sleep(0.5)
+        title("link")
+        click(*group(0))
+        wait("expanded group", lambda: groups() == [("Later", 2, False)], 20)
+        pixels("expanded")
+        click(*tab(2))
+        title("plain")
+        assert not LOGINS, LOGINS
+        back()
+        title("who user=Work")
+        keys("-M", "alt", "-k", "Right", "-m", "alt")
+        title("plain")
+        print("PASS a collapsed group shows only its selected tab, and its tabs stay loaded")
+
+        drag(3, 2)
+        arranged(("/login?user=Work", ""), ("/plain", "Later"), ("/link", "Later"),
+                 ("/plain", "Later"))
+        drag(0, 0, end=group(0))
+        GROUPS[0] = 0
+        arranged(("/login?user=Work", "Later"), ("/plain", "Later"), ("/link", "Later"),
+                 ("/plain", "Later"))
+        click(*tab(0))
+        title("login user=Work")
+        step("Prior")
+        GROUPS[0] = 1
+        arranged(("/login?user=Work", ""), ("/plain", "Later"), ("/link", "Later"),
+                 ("/plain", "Later"))
+        drag(2, 0)
+        GROUPS[0] = 2
+        arranged(("/link", ""), ("/login?user=Work", ""), ("/plain", "Later"), ("/plain", "Later"))
+        click(*group(0))
+        wait("collapsed group", lambda: groups() == [("Later", 2, True)], 20)
+        drag(0, 0, end=group(0))
+        GROUPS[0] = 1
+        arranged(("/login?user=Work", ""), ("/plain", "Later"), ("/plain", "Later"), ("/link", ""))
+        click(*group(0))
+        wait("expanded group", lambda: groups() == [("Later", 2, False)], 20)
+        print("PASS dragging and Ctrl+Shift+PageUp move a tab into a group and out of it, and past "
+              "a collapsed one")
+
+        tab_menu(1, 2)  # Pin
+        GROUPS[0] = 2
+        arranged(("/plain", ""), ("/login?user=Work", ""), ("/plain", "Later"), ("/link", ""))
+        drag(0, 0, end=group(0))
+        drag(0, 2)
+        tab_menu(0, 3)  # A pinned tab cannot go in a group.
+        keys("-k", "Escape")
+        keys("-k", "Escape")
+        tab_menu(0, 2)  # Unpin
+        space("Personal")
+        title("login user=Personal")
+        above, GROUPS[:] = GROUPS[:], []
+        group_menu(0, 2)  # Where the group of Work would be.
+        keys("-k", "Escape")
+        keys("-k", "Escape")
+        space("Work")
+        GROUPS[:] = above
+        time.sleep(1.5)
+        arranged(("/plain", ""), ("/login?user=Work", ""), ("/plain", "Later"), ("/link", ""))
+        assert saved(1) == [("/login?user=Personal", "")], saved(1)
+        print("PASS a pinned tab leaves its group and joins none, and a group is offered in its own "
+              "Space only")
+
+        tab_menu(0, 5)  # Close it, so that the list does not scroll.
+        GROUPS[0] = 1
+        group_menu(2, 2)
+        click(*tab(2))
+        title("link")
+        time.sleep(0.5)
+        click(300, 300)
+        title("who user=Work")
+        joined = [("/login?user=Work", ""), ("/plain", "Later"), ("/link", "Later"), ("/who", "Later")]
+        arranged(*joined)
+        tab_menu(1, 0)  # Duplicate
+        title("plain")
+        close_tab()
+        title("who user=Work")
+        undo()  # The reopened tab is in the group only if the duplicate was.
+        title("plain")
+        arranged(*joined, ("/plain", "Later"))
+        close_tab()
+        title("who user=Work")
+        close_tab()
+        title("link")
+        group_menu(0, 0)
+        dialog()
+        keys("Alone", "-k", "Return")
+        dialog(False)
+        GROUPS[:] = 0, 1
+        wait("second group", lambda: groups() == [("Later", 2, False), ("Alone", 2, False)], 20)
+        tab_menu(0, 5)  # Close
+        GROUPS[:] = 0,
+        undo()
+        title("login user=Work")
+        click(*group(0))
+        wait("one group", lambda: groups() == [("Later", 2, True)], 20)
+        arranged(("/plain", "Later"), ("/link", "Later"), ("/login?user=Work", ""))
+        print("PASS a link's new tab, a duplicate and a reopened tab join the group, and a group "
+              "goes away with its last tab")
+        kept = saved()
+        close_window(browser)
+
+    LOGINS.clear()
+    with foxcult() as browser:
+        title("login user=Work", 60)
+        time.sleep(1.5)
+        pixels("relaunched")
+        assert (saved(), groups()) == (kept, [("Later", 2, True)]), (saved(), groups())
+        step("Prior")  # A collapsed group counts as one row.
+        arranged(("/login?user=Work", ""), ("/plain", "Later"), ("/link", "Later"))
+        step("Next")
+        arranged(("/plain", "Later"), ("/link", "Later"), ("/login?user=Work", ""))
+        click(*group(0))
+        wait("expanded group", lambda: groups() == [("Later", 2, False)], 20)
+        step("Prior")
+        arranged(("/plain", "Later"), ("/login?user=Work", "Later"), ("/link", "Later"))
+        step("Next")
+        arranged(("/plain", "Later"), ("/link", "Later"), ("/login?user=Work", "Later"))
+        step("Next")
+        arranged(("/plain", "Later"), ("/link", "Later"), ("/login?user=Work", ""))
+        drag(1, 3)  # Below the last tab.
+        arranged(("/plain", "Later"), ("/login?user=Work", ""), ("/link", ""))
+        print("PASS a relaunch keeps the groups, and a tab can leave one at the end of the list")
+        choose(0, 1)
+        GROUPS.clear()
+        arranged(("/plain", ""), ("/login?user=Work", ""), ("/link", ""))
+        assert groups() == [], groups()
+        assert LOGINS == ["user=Work"], LOGINS
+        click(*tab(2))
+        title("link")
+        click(*tab(0))
+        title("plain")
+        print("PASS ungrouping leaves the tabs open in their order")
+        drag(1, 2, meanwhile=close_tab)
+        arranged(("/link", ""), ("/login?user=Work", ""))
+        print("PASS a tab that is dragged while another one closes goes where it is dropped")
         close_window(browser)
 
 
@@ -1200,9 +1426,9 @@ def showing():
 
 
 def dialog(shown=True):
-    """Wait until a dialog is open over a white page, which it dims, or until it is closed."""
+    """Wait until a dialog is open, which dims the white address field, or until it is closed."""
     wait("dialog" if shown else "closed dialog", lambda: shown != near(
-        pixels("dialog")(100, 500), (0xFF, 0xFF, 0xFF)), 10)
+        pixels("dialog")(500, 20), (0xFF, 0xFF, 0xFF)), 10)
 
 
 def essential(number):
@@ -1243,7 +1469,7 @@ def essentials():
         title("login user=Work")
         visit("/who")
         title("who user=Work")
-        tab_menu(0, 3)
+        tab_menu(0, 4)
         dialog()
         pixels("new-essential")
         keys("Account", "-k", "Return")
@@ -1289,7 +1515,7 @@ def essentials():
         title("")
         visit("/icon")
         title("icon")
-        tab_menu(0, 3)
+        tab_menu(0, 4)
         dialog()
         keys("-k", "Return")
         ESSENTIALS.append("icon")
@@ -1368,7 +1594,7 @@ def assigning():
             title(f"login user={name}")
         visit("/who")
         title("who user=Personal")
-        tab_menu(0, 3)
+        tab_menu(0, 4)
         dialog()
         keys("Fixed", *choose(2))
         ESSENTIALS.append("Fixed")
@@ -1376,7 +1602,7 @@ def assigning():
         title("login user=Work")
         visit("/who")
         title("who user=Work")
-        tab_menu(0, 3)
+        tab_menu(0, 4)
         dialog()
         keys(f"<img src='{site}/leak'>", "-k", "Return")  # A page's title can be this too.
         ESSENTIALS.append("Follows")
@@ -1844,7 +2070,7 @@ def updates():
 
 
 # Each part has its own home, server and compositor, so they run at the same time.
-PARTS = [sessions, arranging, closing, ordering, linking, showing, essentials, assigning,
+PARTS = [sessions, arranging, closing, ordering, grouping, linking, showing, essentials, assigning,
          pages, addons, updates]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
