@@ -98,15 +98,19 @@ Window {
             height: navigation.height
             property bool editing: false
             property bool invalid: false
-            placeholderText: "Enter an HTTP or HTTPS address"
+            // The text sent to the engine to resolve, until its answer comes or the user moves on.
+            property string pending: ""
+            placeholderText: "Search or enter an address"
             function reset() {
                 editing = invalid = false
+                pending = ""
                 text = host.loaded === "about:blank" ? "" : host.loaded
                 cursorPosition = 0
             }
             onTextEdited: {
                 editing = true
                 invalid = false
+                pending = ""
             }
             onActiveFocusChanged: {
                 if (activeFocus) selectAll()
@@ -114,14 +118,27 @@ Window {
             }
             Keys.onEscapePressed: host.focusPage()
             onAccepted: {
-                invalid = !page.load(host.tabId, text.trim())
-                if (!invalid) host.focusPage()
+                pending = text.trim()
+                invalid = !pending
+                if (pending)
+                    page.commandAddOns({ command: "resolveAddress", tab: host.tabId, text: pending })
+            }
+            Connections {
+                target: page
+                function onAddressResolved(found) {
+                    // Another tab, other text or Escape since the user pressed Enter.
+                    if (!address.pending || found.text !== address.pending || found.tab !== host.tabId)
+                        return
+                    address.pending = ""
+                    address.invalid = !page.load(host.tabId, found.url)
+                    if (!address.invalid) host.focusPage()
+                }
             }
             rightPadding: editing ? 144 : 8
             Label {
                 anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
                 visible: address.editing
-                text: address.invalid ? "Use http:// or https://" : "Editing"
+                text: address.invalid ? "Not a web address" : "Editing"
                 color: address.invalid ? "#f88787" : "#b6a4fa"
             }
         }

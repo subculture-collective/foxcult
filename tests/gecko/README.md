@@ -118,8 +118,10 @@ error. `retry-unclean-shutdown.patch` is Mozilla's unchanged fix,
 [bug 2065319](https://bugzilla.mozilla.org/show_bug.cgi?id=2065319). It also covers servers that
 silently drop a connection kept open for reuse.
 
-`tests/app.py` checks the user agent, separate cookies for embedded sites, and the questions
-about location, notifications, links to other programs and stuck pages.
+`tests/app.py` checks the user agent, separate cookies for embedded sites, the questions
+about location, notifications, links to other programs and stuck pages, and what the address
+field opens. For a search it acts as the proxy and turns the request away, so nothing reaches the
+search engine.
 
 ## Mozilla's protection lists
 
@@ -206,6 +208,11 @@ need a click or a key first, and a tab holds at most five questions. The host fi
 because Gecko's Qt port cannot. The module also asks about Gecko's hang reports, which need
 `dom.use_watchdog`. **Stop page** blocks the page's scripts until it reloads, as **Stop It** does
 in Firefox.
+
+`Address.sys.mjs` resolves what the user types in the address field with Gecko's address fixup
+and default search engine, as Firefox's address bar does. EmbedLite leaves the search service
+out of `Services`, so the module imports it. Only `http` and `https` results go back to the host,
+which loads them only if the tab the user typed in is still selected.
 
 - Gecko grants an add-on's later requests for permissions silently unless
   `extensions.webextOptionalPermissionPrompts` is set. `prepare.sh` sets it.

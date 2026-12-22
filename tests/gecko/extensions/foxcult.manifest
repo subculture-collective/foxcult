@@ -4,3 +4,4 @@ category webextension-scripts foxcult chrome://foxcult/content/ext-foxcult.js
 category webextension-scripts-addon foxcult chrome://foxcult/content/ext-c-foxcult.js
 category embedlite-window-module foxcult chrome://foxcult/content/Extensions.sys.mjs
 category embedlite-window-module foxcult-questions chrome://foxcult/content/Questions.sys.mjs
+category embedlite-window-module foxcult-address chrome://foxcult/content/Address.sys.mjs

@@ -37,13 +37,18 @@ opens a new tab stays in its Space. History is shared.
 | --- | --- |
 | New tab in the current Space | Ctrl+T |
 | Close the tab | Ctrl+W |
-| Enter an address, starting with `http://` or `https://` | Ctrl+L |
+| Enter an address or a search | Ctrl+L |
 | Return to the page | Escape |
 | Back, Forward | Alt+Left, Alt+Right |
 | Reload | Ctrl+R or F5 |
 | Add-ons | Ctrl+Shift+A |
 
 **Hide tabs** gives the page the full width.
+
+The address field opens what you type as an address when it looks like one, such as
+`example.com` or `localhost:8000`. Anything else is a search with Gecko's default engine for your
+language and region, which is Google for US English. The field opens only `http` and `https`
+addresses: `javascript:`, `data:`, `file:` and other schemes show **Not a web address**.
 
 Ctrl+C and Ctrl+V copy and paste text with other programs, such as a terminal. Images and
 files are not shared yet.

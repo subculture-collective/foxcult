@@ -66,6 +66,7 @@ PAGES = {
 }
 AGENTS = set()
 DOWNLOADS = []
+TUNNELS = []  # Hosts that Foxcult asked this server, as its proxy, to connect it to.
 offered = 1  # The newest version of the test add-on that the update server has.
 
 
@@ -148,6 +149,11 @@ class Server(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(f"<!doctype html>{PAGES.get(url.path, '')}".encode())
 
+    def do_CONNECT(self):
+        TUNNELS.append(self.path)
+        self.send_response(403)
+        self.end_headers()
+
     def log_message(self, *_):
         pass
 
@@ -198,9 +204,13 @@ def space(name):
     click(700, {"Work": 58, "Personal": 94, "Unassigned": 130}[name])
 
 
-def visit(path):
+def go(text):
     keys("-M", "ctrl", "l", "-m", "ctrl")
-    keys(site + path, "-k", "Return")
+    keys(text, "-k", "Return")
+
+
+def visit(path):
+    go(site + path)
 
 
 def plain(expected):
@@ -493,16 +503,54 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         close_window(browser)
     print("PASS an unsigned add-on is refused")
 
-    # The rest needs an unsigned add-on, and updates from this server twice a minute.
+    # The rest needs an unsigned add-on, and updates from this server twice a minute. This
+    # server is also the proxy for other sites, so nothing reaches them.
     settings = profile / ".mozilla/user.js"
     settings.write_text(
         'user_pref("xpinstall.signatures.required", false);\n'
         f'user_pref("extensions.update.background.url", "{site}/updates");\n'
         'user_pref("extensions.update.interval", 1);\n'
-        'user_pref("app.update.timerMinimumDelay", 1);\n')
+        'user_pref("app.update.timerMinimumDelay", 1);\n'
+        'user_pref("network.proxy.type", 1);\n'
+        + "".join(f'user_pref("network.proxy.{kind}", "127.0.0.1");\n'
+                  f'user_pref("network.proxy.{kind}_port", {server.server_port});\n'
+                  for kind in ("http", "ssl")))
     with foxcult() as browser:
         title("", 60)
         time.sleep(2)
+        go(f"localhost:{server.server_port}/plain")
+        title("plain")
+        go("foxcult.test/who")  # Through the proxy.
+        title("who")
+        TUNNELS.clear()
+        go("two words")
+        # Gecko's default engine for en-US. The proxy turns the search away.
+        wait("search", lambda: "www.google.com:443" in TUNNELS)
+        title("Problem loading page")
+        for refused in ("javascript:document.title='ran'", "data:text/html,<title>ran</title>",
+                        "file:///etc/hostname"):
+            go(refused)
+            time.sleep(1.5)
+            title("Problem loading page")
+            pixels(f"refused {refused[:4]}")
+            keys("-k", "Escape")
+        go("foxcult.test/plain")
+        title("plain")
+        keys("-M", "ctrl", "l", "-m", "ctrl")
+        keys("foxcult.test/who", "-k", "Escape")
+        keys("-M", "ctrl", "l", "-m", "ctrl", "-k", "Return")
+        time.sleep(1.5)
+        title("plain")
+        keys("-M", "ctrl", "l", "-m", "ctrl")
+        keys("foxcult.test/who", "-M", "ctrl", "t", "-m", "ctrl")
+        time.sleep(1)
+        keys("-k", "Return")
+        time.sleep(1.5)
+        title("")
+        keys("-M", "ctrl", "w", "-m", "ctrl")
+        title("plain")
+        print("PASS the address field opens addresses without a scheme, searches for anything else "
+              "and refuses other schemes; Escape and a new tab drop the draft")
         visit("/addon")
         title("get")
         click(300, 300)

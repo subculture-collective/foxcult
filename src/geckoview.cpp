@@ -219,6 +219,8 @@ void GeckoView::addOnEvent(const QVariantMap &event)
             m_questions.append(question);
         }
         Q_EMIT questionsChanged();
+    } else if (type == "address") {
+        Q_EMIT addressResolved(event);
     } else if (type == "launch") {
         openWithProgram(event["url"].toString());
     } else if (type == "error") {
