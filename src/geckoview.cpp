@@ -39,6 +39,7 @@ GeckoView::GeckoView()
     m_saving.setSingleShot(true);
     m_saving.setInterval(15000);
     connect(&m_saving, &QTimer::timeout, this, &GeckoView::saveSession);
+    connect(this, &GeckoView::splitsChanged, this, &GeckoView::chooseNext);
 }
 
 // Icons come from extensions/Tabs.sys.mjs as this. Qt would load any other address.
@@ -313,6 +314,42 @@ void GeckoView::groupTab(quint64 tab, const QString &group)
     arrange();
     Q_EMIT tabsChanged();
     saveSession();
+}
+
+static bool inSplit(const QVariant &split, quint64 tab)
+{
+    return split.toMap()["left"] == tab || split.toMap()["right"] == tab;
+}
+
+void GeckoView::splitTab(quint64 tab)
+{
+    if (!m_selected || tab == m_selected || tabAt(tab) < 0)
+        return;
+    m_splits.removeIf([&](const QVariant &split) {
+        return inSplit(split, m_selected) || inSplit(split, tab);
+    });
+    m_splits.append(QVariantMap{{"left", m_selected}, {"right", tab}, {"ratio", 0.5}});
+    selectTab(tab);
+    Q_EMIT splitsChanged();
+}
+
+void GeckoView::resizeSplit(quint64 tab, double ratio)
+{
+    for (QVariant &item : m_splits) {
+        if (!inSplit(item, tab))
+            continue;
+        QVariantMap split = item.toMap();
+        split["ratio"] = qBound(0.2, ratio, 0.8);
+        item = split;
+        Q_EMIT splitsChanged();
+        return;
+    }
+}
+
+void GeckoView::endSplit(quint64 tab)
+{
+    if (m_splits.removeIf([tab](const QVariant &split) { return inSplit(split, tab); }))
+        Q_EMIT splitsChanged();
 }
 
 void GeckoView::createGroup(const QString &name, quint64 tab)
@@ -720,8 +757,14 @@ void GeckoView::chooseNext()
     if (!m_selected)
         return;
     const int space = spaceAt(m_container) < 0 ? 0 : m_container;
-    m_window->GetChromeTabSession()->SetNextTab(lastUsed(space, m_selected),
-                                                opens(space) ? space : 0);
+    quint64 next = lastUsed(space, m_selected);
+    // The other half of a split takes the whole width.
+    for (const QVariant &item : std::as_const(m_splits)) {
+        const QVariantMap split = item.toMap();
+        if (inSplit(item, m_selected))
+            next = split[split["left"] == m_selected ? "right" : "left"].toULongLong();
+    }
+    m_window->GetChromeTabSession()->SetNextTab(next, opens(space) ? space : 0);
 }
 
 // Gecko's clipboard sends text here to copy, and asks here for text to paste.
@@ -865,6 +908,8 @@ void GeckoView::addOnEvent(const QVariantMap &event)
         Q_EMIT found(event);
     } else if (type == "answers") {
         Q_EMIT answersListed(event);
+    } else if (type == "splitShown") {
+        m_window->GetChromeSession()->SetActive(true);
     } else if (type == "zoom") {
         markTab(event["tab"].toULongLong(), {{"zoom", event["zoom"]}});
     } else if (type == "launch") {
@@ -1174,7 +1219,13 @@ void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChrome
     m_pinned.removeIf([&open](quint64 id) { return !open.contains(id); });
     if (switched && selected)
         m_used[selected] = ++m_clock;
+    const bool ended = m_splits.removeIf([&open](const QVariant &split) {
+        return !open.contains(split.toMap()["left"].toULongLong())
+            || !open.contains(split.toMap()["right"].toULongLong());
+    });
     Q_EMIT tabsChanged();
+    if (ended)
+        Q_EMIT splitsChanged();
     chooseNext();
     m_listed |= count > 0;
     if (!m_saving.isActive() && !m_stopping)

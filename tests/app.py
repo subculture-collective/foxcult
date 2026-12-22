@@ -70,6 +70,11 @@ PAGES = {
               "const found = getSelection(); if (!found.isCollapsed) document.title = "
               "`${found} in ${found.anchorNode.parentNode.id}` };"
               "onkeydown = event => { if (event.key === 'k') document.title = 'typed k' }</script>",
+    "/tall": "<body style='height:3000px'><script>const name = location.search.slice(1);"
+             "document.body.style.background = {one: '#574177', two: '#21564c', three: '#7a4b21'}[name];"
+             "let typed = ''; const show = () => document.title = `${name} ${scrollY}${typed}`;"
+             "onscroll = show; onkeydown = event => { typed = ' ' + event.key; show() };"
+             "onclick = () => { typed = ' clicked'; show() }; show()</script>",
     "/zoom": "<body style='background:#574177'><script>(onresize = () => document.title = "
              "`${Math.round(devicePixelRatio * 100)} ${innerHeight}`)()</script>",
     "/away": "<title>away</title><body style='background:#574177'><script>"
@@ -411,7 +416,8 @@ def group(number):
 
 def tab_menu(number, item):
     """Right-click a tab and choose Duplicate tab (0), Open a copy in (1), Pin or Unpin tab (2),
-    Group (3), Add to Essentials (4), Close tab (5) or Reopen closed tab (6)."""
+    Group (3), Show beside current tab (4), Add to Essentials (5), Close tab (6) or Reopen closed
+    tab (7)."""
     x, y = tab(number)
     click(x, y, right=True)
     time.sleep(0.5)
@@ -421,7 +427,7 @@ def tab_menu(number, item):
 
 def menu_item(number, item):
     """The height of an item in a tab's menu, which moves up if it does not fit below the pointer."""
-    return min(tab(number)[1], 315) + 15 + 29 * item
+    return min(tab(number)[1], 286) + 15 + 29 * item
 
 
 def drag(number, target, meanwhile=lambda: None, start=None, end=None):
@@ -926,10 +932,10 @@ def closing():
         click(*tab(2))
         title("plain")
         print("PASS a duplicate has the same history and Space as its tab, which stays as it was")
-        tab_menu(0, 5)
+        tab_menu(0, 6)
         time.sleep(1)
         title("plain")
-        tab_menu(0, 6)
+        tab_menu(0, 7)
         time.sleep(1.5)
         back()
         title("login user=Personal")
@@ -1036,7 +1042,7 @@ def ordering():
         arranged(("/plain", True), ("/link", False), ("/who", False), ("/plain", False))
         close_tab()
         title("who")
-        tab_menu(0, 5)  # Close
+        tab_menu(0, 6)  # Close
         arranged(("/link", False), ("/who", False))
         undo()
         title("plain")
@@ -1227,7 +1233,7 @@ def grouping():
         print("PASS a pinned tab leaves its group and joins none, and a group is offered in its own "
               "Space only")
 
-        tab_menu(0, 5)  # Close it, so that the list does not scroll.
+        tab_menu(0, 6)  # Close it, so that the list does not scroll.
         GROUPS[0] = 1
         group_menu(2, 2)
         click(*tab(2))
@@ -1254,7 +1260,7 @@ def grouping():
         dialog(False)
         GROUPS[:] = 0, 1
         wait("second group", lambda: groups() == [("Later", 2, False), ("Alone", 2, False)], 20)
-        tab_menu(0, 5)  # Close
+        tab_menu(0, 6)  # Close
         GROUPS[:] = 0,
         undo()
         title("login user=Work")
@@ -1549,7 +1555,7 @@ def essentials():
         title("login user=Work")
         visit("/who")
         title("who user=Work")
-        tab_menu(0, 4)
+        tab_menu(0, 5)
         dialog()
         pixels("new-essential")
         keys("Account", "-k", "Return")
@@ -1595,7 +1601,7 @@ def essentials():
         title("")
         visit("/icon")
         title("icon")
-        tab_menu(0, 4)
+        tab_menu(0, 5)
         dialog()
         keys("-k", "Return")
         ESSENTIALS.append("icon")
@@ -1673,7 +1679,7 @@ def assigning():
             title(f"login user={name}")
         visit("/who")
         title("who user=Personal")
-        tab_menu(0, 4)
+        tab_menu(0, 5)
         dialog()
         keys("Fixed", *choose(2))
         ESSENTIALS.append("Fixed")
@@ -1681,7 +1687,7 @@ def assigning():
         title("login user=Work")
         visit("/who")
         title("who user=Work")
-        tab_menu(0, 4)
+        tab_menu(0, 5)
         dialog()
         keys(f"<img src='{site}/leak'>", "-k", "Return")  # A page's title can be this too.
         ESSENTIALS.append("Follows")
@@ -2282,6 +2288,97 @@ def updates():
         close_window(browser)
 
 
+ONE, TWO, THREE = (0x57, 0x41, 0x77), (0x21, 0x56, 0x4C), (0x7A, 0x4B, 0x21)
+
+
+def splitting():
+    def panes(left, right, edge=300):
+        """Wait until the page area shows these pages, with the divider at this place."""
+        def shown():
+            at = pixels("panes")
+            return near(at(edge - 8, 400), left) and near(at(edge + 8, 400), right) and near(
+                at(8, 400), left) and near(at(590, 400), right)
+        wait(f"{left} and {right}", shown, 10)
+    def scroll(x):
+        session.pointer.move(x, 300)
+        session.pointer.wheel(4)
+
+    with foxcult() as browser:
+        first_tab()
+        visit("/tall?one")
+        title("one 0")
+        for name in "two", "three":
+            new_tab()
+            visit(f"/tall?{name}")
+            title(f"{name} 0")
+        click(*tab(0))
+        title("one 0")
+        LOGINS.clear()
+        panes(ONE, ONE)
+        tab_menu(1, 4)  # Show beside current tab
+        title("two 0")
+        panes(ONE, TWO)
+        scroll(150)  # The half that is not selected scrolls and stays so.
+        time.sleep(0.5)
+        title("two 0")
+        click(150, 300)
+        title("one 60 clicked")
+        keys("a")
+        title("one 60 a")
+        click(450, 300)
+        title("two 0 clicked")
+        keys("b")
+        title("two 0 b")
+        panes(ONE, TWO)
+        print("PASS two tabs show side by side, and each takes its own clicks, keys and scrolling")
+
+        session.pointer.move(300, 300)
+        session.pointer.event(2, "II", 0x110, 1)
+        for x in 330, 360, 400:
+            session.pointer.move(x, 300)
+            time.sleep(0.1)
+        session.pointer.event(2, "II", 0x110, 0)
+        panes(ONE, TWO, 400)
+        click(*tab(2))
+        title("three 0")
+        panes(THREE, THREE)
+        click(*tab(0))
+        title("one 60 a")
+        panes(ONE, TWO, 400)
+        print("PASS the divider moves, and the pair comes back after another tab")
+
+        tab_menu(1, 4)  # End split view
+        panes(ONE, ONE)
+        click(*tab(1))
+        title("two 0 b")
+        panes(TWO, TWO)
+        tab_menu(0, 4)
+        title("one 60 a")
+        panes(TWO, ONE)
+        assert not LOGINS, LOGINS  # Nothing loaded again.
+        print("PASS a pair ends and starts again without a new load or a lost place")
+
+        session.sway('[app_id="foxcult"] resize set 600 520')
+        # Sway keeps the window's middle in place.
+        wait("one page", lambda: near(pixels("narrow")(108, 400), ONE)
+             and near(pixels("narrow")(540, 400), ONE), 10)
+        session.sway('[app_id="foxcult"] resize set 800 520')
+        panes(TWO, ONE)
+        close_tab()
+        title("two 0 b")
+        panes(TWO, TWO)
+        print("PASS a narrow window shows the selected tab, and a closed half leaves the other one")
+
+        tab_menu(1, 4)
+        title("three 0")
+        panes(TWO, THREE)
+        tab_menu(0, 6)  # Close the half that is not selected.
+        panes(THREE, THREE)
+        title("three 0")
+        assert not LOGINS, LOGINS
+        close_window(browser)
+
+
 START = (0x1A, 0x1B, 0x26)
 WRITTEN = (0x21, 0x56, 0x4C)
 
@@ -2313,7 +2410,7 @@ def starting():
         title("")
         visit("/icon")
         title("icon")
-        tab_menu(0, 4)
+        tab_menu(0, 5)
         dialog()
         keys("Anywhere", "-k", "Return")
         ESSENTIALS.append("Anywhere")
@@ -2325,7 +2422,7 @@ def starting():
         keys("-k", "Escape")
         keys(site + "/plain", "-k", "Return")  # The address field kept the focus.
         title("plain")
-        tab_menu(1, 4)
+        tab_menu(1, 5)
         dialog()
         # It always opens in Personal, the third choice after the current Space.
         keys("Personal only", "-k", "Tab", "-k", "Tab", "-k", "Down", "-k", "Down", "-M", "shift",
@@ -2638,7 +2735,7 @@ def saving():
 
 # Each part has its own home, server and compositor, so they run at the same time.
 PARTS = [sessions, arranging, closing, ordering, grouping, linking, showing, essentials, assigning,
-         pages, finding, addons, updates, saving, starting]
+         pages, finding, addons, updates, saving, starting, splitting]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

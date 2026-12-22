@@ -24,6 +24,13 @@ Window {
     readonly property var savingDownload: page.downloads.find(
         download => download.id === saving && download.state === "asking")
 
+    // The split that is showing. A narrow window shows only the selected tab.
+    readonly property bool wide: page.width >= 480
+    readonly property var splits: wide ? page.splits : []
+    readonly property var split: splits.find(split => split.left === tabId || split.right === tabId)
+    onSplitsChanged: page.commandAddOns({ command: "split", splits: splits.map(
+        ({ left, right, ratio }) => ({ left, right, ratio, gap: divider.width / 2 })) })
+
     title: selected?.title ? selected.title + " — Foxcult" : "Foxcult"
     width: 1100
     height: 760
@@ -565,7 +572,10 @@ Window {
                 readonly property bool isGroup: !modelData.id
                 height: list.heightOf(modelData)
                 opacity: list.from === index ? 0.5 : 1
-                color: modelData.active ? "#31435a" : isGroup ? "#222a38" : "#171c26"
+                // The other half of the page area.
+                readonly property bool beside: !!host.split && !isGroup
+                    && (host.split.left === modelData.id || host.split.right === modelData.id)
+                color: modelData.active ? "#31435a" : isGroup || beside ? "#222a38" : "#171c26"
                 Text {
                     visible: row.isGroup
                     anchors { left: parent.left; right: parent.right; margins: 8
@@ -787,6 +797,13 @@ Window {
                 }
             }
             MenuItem {
+                readonly property bool split: page.splits.some(
+                    split => split.left === tabMenu.tab || split.right === tabMenu.tab)
+                text: split ? "End split view" : "Show beside current tab"
+                enabled: split || tabMenu.tab !== host.tabId
+                onTriggered: split ? page.endSplit(tabMenu.tab) : page.splitTab(tabMenu.tab)
+            }
+            MenuItem {
                 text: "Add to Essentials"
                 enabled: !tabMenu.essential && /^https?:/.test(tabMenu.url)
                 onTriggered: essentialEditor.edit({ id: "", name: tabMenu.name, url: tabMenu.url,
@@ -883,6 +900,47 @@ Window {
         }
     }
 
+    // The part of the page area that the selected tab has.
+    Item {
+        id: pane
+        readonly property bool second: host.split?.right === host.tabId
+        readonly property real edge: Math.round(page.width * (host.split?.ratio ?? 1))
+        readonly property real gap: host.split ? divider.width / 2 : 0
+        x: page.x + (second ? edge + gap : 0)
+        y: page.y + gap
+        width: second ? page.width - edge - gap : edge - gap
+        height: page.height - gap
+    }
+
+    // Marks the selected half.
+    Rectangle {
+        visible: host.split !== undefined
+        anchors { left: page.left; right: page.right; top: page.top }
+        height: pane.gap
+        color: divider.color
+        Rectangle {
+            x: pane.x - page.x
+            width: pane.width
+            height: parent.height
+            color: "#7aa2f7"
+        }
+    }
+
+    Rectangle {
+        id: divider
+        visible: host.split !== undefined
+        x: page.x + pane.edge - width / 2
+        anchors { top: page.top; bottom: page.bottom }
+        width: 6
+        color: "#2b3245"
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.SplitHCursor
+            onPositionChanged: mouse =>
+                page.resizeSplit(host.tabId, mapToItem(page, mouse.x, 0).x / page.width)
+        }
+    }
+
     // A site on the start page.
     component Choice: Button {
         id: choice
@@ -932,7 +990,7 @@ Window {
         id: blankPage
         readonly property var pinned: page.tabs.filter(tab => tab.pinned && !tab.active
             && host.spaceOf(tab).container === host.space.container)
-        anchors.fill: page
+        anchors.fill: pane
         // A page can write into a blank tab that it opened.
         visible: page.startPage && host.loaded === "about:blank" && !host.selected?.opened
         color: "#1a1b26"
@@ -1109,7 +1167,7 @@ Window {
     // The selected tab's page process stopped. Gecko starts a new one when the page reloads.
     Rectangle {
         id: crashed
-        anchors.fill: page
+        anchors.fill: pane
         visible: host.selected?.crashed ?? false
         color: "#1a1b26"
         // Keep the pointer off the stopped page.
@@ -1161,7 +1219,7 @@ Window {
             settle.restart()
         }
         visible: number > 0
-        anchors { left: page.left; right: page.right; top: page.top }
+        anchors { left: pane.left; right: pane.right; top: pane.top }
         height: 56
         color: "#2b3245"
         border.color: "#56637a"
@@ -1229,7 +1287,7 @@ Window {
         // Which request is showing. Another one starts the chooser afresh.
         readonly property string request: host.savingDownload ? "save " + host.saving
             : upload ? "open " + upload.number : ""
-        anchors.fill: page
+        anchors.fill: pane
         visible: request !== ""
         saves: host.savingDownload !== undefined
         multiple: upload?.multiple ?? false

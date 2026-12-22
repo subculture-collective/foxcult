@@ -185,6 +185,8 @@ Ctrl+Shift+L and its menu entry each filled the login.
   server then got two requests.
 - `SetNextTab` says which tab follows the selected one when it closes, or in which container a blank
   one opens. EmbedLite's own choice can be in another container.
+- A browser with the attribute `embedlite-split` stays drawn and takes clicks and the wheel while
+  another tab is selected.
 - Tabs join the `browsers` message group. Without it Gecko skips content scripts.
 - A key press keeps its key code when it also has a character. Pages saw `keyCode` 0.
 - Wheel events let Gecko count whole lines, by which it zooms with Ctrl held.
@@ -257,6 +259,11 @@ a site. The host drops the icon when the tab goes to another site, and does not 
 that a tab is muted when a page needs a new browser, for example because it sends
 `Cross-Origin-Opener-Policy`. The module mutes the tab again as soon as sound starts, so a very short
 sound can still be heard.
+
+`Split.sys.mjs` lays out the two halves of a split view. EmbedLite puts every tab's browser in one
+stack, so the module gives the two browsers margins that keep them out of each other's half, and
+leaves room for the host's divider. The host keeps the pairs. A click in the half that is not
+selected makes the module ask the host to select that tab.
 
 When a tab's page process stops, EmbedLite marks the tab, and the patch passes that mark on in the
 tab list. EmbedLite starts a new process when that tab loads again, but with a new history.

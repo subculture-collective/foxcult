@@ -65,6 +65,12 @@ tab still shows. Right-click the name to rename the group or to ungroup its tabs
 link's new tab joins the group of the tab it came from. Pinned tabs are never in a group, and a group
 goes away with its last tab. Groups are saved with the tabs.
 
+**Show beside current tab**, in the same menu, puts that tab at the right of the one you are on. Both
+pages stay live. A blue line marks the half you are using: click in the other half to use that one.
+Drag the divider to resize them. The pair shows whenever you select either tab, and **End split
+view** in the menu of either one takes it apart. When you close one half, the other takes the whole
+width. In a narrow window only the selected tab shows. Pairs are not saved with the tabs.
+
 **Add to Essentials**, in the same menu, puts the site's icon in a row above the Spaces. Click the
 icon to go to its tab in the current Space, or to open one there with that Space's login. A tab
 stays the Essential's own when you browse on in it. Right-click the icon to change its name or
@@ -206,9 +212,9 @@ CTest checks the launcher and the profile rules without an engine. `tests/app.py
 real browser in a private headless Sway with its own home, and tests sound with a private PipeWire
 that has no real sound card. It needs Sway, wtype, grim, wl-clipboard, PipeWire, WirePlumber,
 pipewire-pulse and libpulse. It takes about two minutes, because Gecko checks for add-on updates at
-most twice a minute. Its fifteen parts run at the same time: `sessions`, `arranging`, `closing`,
-`ordering`, `grouping`, `linking`, `showing`, `essentials`, `assigning`, `pages`, `finding`, `addons`,
-`updates`, `saving` and `starting`. Name one to run only that part, as in
+most twice a minute. Its sixteen parts run at the same time: `sessions`, `arranging`, `closing`,
+`ordering`, `grouping`, `splitting`, `linking`, `showing`, `essentials`, `assigning`, `pages`,
+`finding`, `addons`, `updates`, `saving` and `starting`. Name one to run only that part, as in
 `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
