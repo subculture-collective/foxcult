@@ -280,6 +280,15 @@ with the page's principal, container and referrer, handed to Gecko's external he
 asks the same question as for any download. **Save page** takes the page from Gecko's cache, and never
 sends a form again.
 
+`Choices.sys.mjs` shows a page's drop-down lists, suggestions and pickers. Gecko's own content code
+asks for them, but its popups are XUL, which EmbedLite has no place for, and EmbedLite's date picker
+message goes to a phone app. The module replaces the parent half of the `Select`, `AutoComplete`,
+`DateTimePicker` and `ColorPicker` actors, tells the host what to show over the page and sends the
+choice back in the messages that Gecko's children already understand. `ChoicesChild.sys.mjs` checks
+that a chosen option is still the one that was shown, as the page can change its list meanwhile. The
+module turns off `browser.formfill.enable`, so suggestions come only from the page's `<datalist>`,
+and turns on `dom.forms.html_color_picker.enabled`, which only Nightly sets.
+
 `Links.sys.mjs` opens links in new tabs, for that menu and for a click with the middle button, Ctrl or
 Shift, which Gecko leaves to the browser. Firefox's `ClickHandlerChild` reports such a click unless the
 page handled it. It lets a script open one link for each real click. The tab opens through the chrome

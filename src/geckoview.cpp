@@ -855,6 +855,9 @@ void GeckoView::addOnEvent(const QVariantMap &event)
     } else if (type == "popup") {
         m_popup = event["id"].toString();
         Q_EMIT popupChanged();
+    } else if (type == "choice") {
+        m_choice = event;
+        Q_EMIT choiceChanged();
     } else if (type == "menu") {
         Q_EMIT pageMenu(event);
     } else if (type == "open") {

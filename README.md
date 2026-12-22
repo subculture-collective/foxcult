@@ -277,6 +277,19 @@ counts for this certificate of the site in this Space until you close Foxcult, o
 browsers to accept only secure connections (HSTS) offers no way to go on. Foxcult keeps no copies of
 such a site's files. Cookies and other data that it stores stay in the Space.
 
+A page's drop-down lists open at their field, inside the page. Arrows, Page Up, Page Down, Home, End
+and typing find an option, Enter or Tab takes it, and Escape keeps the old one. A field that offers
+suggestions shows them while you type: Down and Enter take one. These are only the page's own
+suggestions: Foxcult does not save form entries to suggest later.
+
+Click the button in a date, time or date-and-time field to get a picker, or click one of its parts and
+press Space. A date can be picked with a click or with the arrows and Enter. After a click on the
+field's button, press Alt+Down to use the keys in the picker. You can still type in the field. A color
+field offers a palette and a field for a hex value such as `#ff8000`. Month and week fields are plain
+text fields, as Gecko has no picker for them.
+
+Clicking elsewhere or scrolling closes a list or picker, and so does going to another tab or half.
+
 A page that wants your location, wants to show notifications, wants to open a link in another program
 or opens a window without a click asks above the page. The question names the site, and for a link the
 program. It waits with its tab until you answer, and goes away when the page moves on. Tick **Remember** to keep the answer
@@ -326,11 +339,11 @@ CTest checks the launcher, the profile rules and the handover to a running Foxcu
 engine. `tests/app.py` runs the real browser in a private headless Sway with its own home, and tests
 sound with a private PipeWire that has no real sound card. It needs Sway, wtype, grim, wl-clipboard,
 PipeWire, WirePlumber, pipewire-pulse, libpulse, qtengine, dbus, xdg-utils, openssl and nss. It takes
-about two minutes, because Gecko checks for add-on updates at most twice a minute. Its twenty-seven parts run
+about two minutes, because Gecko checks for add-on updates at most twice a minute. Its twenty-eight parts run
 at the same time: `sessions`, `arranging`, `closing`, `ordering`, `grouping`, `splitting`,
 `halves`, `filling`, `linking`, `sending`, `interrupting`, `showing`, `essentials`, `assigning`,
 `pages`, `suggesting`, `finding`, `addons`, `updates`, `saving`, `starting`, `menus`, `clicking`,
-`installing`, `theming`, `signing` and `warning`. Name one to run only that part, as in
+`installing`, `theming`, `signing`, `warning` and `choosing`. Name one to run only that part, as in
 `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to

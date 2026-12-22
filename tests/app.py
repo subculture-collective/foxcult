@@ -246,6 +246,46 @@ PAGES["/sound"] = ("<title>sound</title><body style='background:#574177'><script
                    "document.title = on ? 'playing' : 'quiet' }</script>")
 
 
+# Every field whose list or picker is the browser's to show, at these places in the window. The
+# title says which field changed, its value and the events since the page loaded.
+FIELDS = (
+    "<style>body { margin: 0; background: #574177; height: 3000px } form, select, input { "
+    "position: absolute; margin: 0; box-sizing: border-box } select, input { left: 0; width: 200px; "
+    "height: 30px }</style>"
+    "<select id=fruit style='top:0'><option>apple<option disabled>banana<option hidden>secret"
+    "<optgroup label=Citrus><option>lemon<option selected>lime<option>orange</optgroup><hr>"
+    "<optgroup label='<b>Gone</b>' disabled><option>nope</optgroup><option>zebra</select>"
+    "<form action=/result method=post><input name=pet id=pet list=pets style='top:60px' "
+    "autocomplete=on></form><datalist id=pets><option value=ferret><option value=fox>"
+    "<option value=frog label='green frog'><option value=cat></datalist>"
+    "<input type=date id=date style='top:120px' value=2026-03-10 min=2026-03-05 max=2026-04-20 step=2>"
+    "<input type=time id=time style='top:180px' value=10:30 min=09:00 max=17:00 step=900>"
+    "<input type=datetime-local id=both style='top:240px;width:260px' value=2026-03-10T10:30>"
+    "<input type=color id=color style='top:300px' value=#336699>"
+    "<button style='position:absolute;left:0;top:360px;width:200px;height:30px' "
+    "onclick='fruit.showPicker()'>show</button>"
+    "<select id=many style='position:absolute;left:0;top:440px;width:200px;height:30px'></select>"
+    "<script>for (let i = 1; i <= 100; i++) many.add(new Option(`item ${i}`));"
+    "fruit.onmousedown = () => { if (location.search === '?changes') setTimeout(() => "
+    "fruit.options[0].remove(), 700);"
+    "if (location.search === '?leaves') setTimeout(() => location = '/plain', 700);"
+    "if (location.search === '?goes') setTimeout(() => { fruit.remove(); say('removed') }, 700) };"
+    "addEventListener('keydown', event => { if (event.target === fruit) log.push(event.key) });"
+    "let log = []; const say = text => { document.title = text;"
+    "if (parent !== window) parent.postMessage(text, '*') };"
+    "for (const type of ['input', 'change']) addEventListener(type, event => {"
+    "const field = event.target; log.push(type);"
+    "say(`${field.id} ${field.value} ${log.join(' ')}`) }, true);"
+    "say('fields')</script>")
+PAGES["/fields"] = "<title>fields</title>" + FIELDS
+# The same fields in another site's frame, 100 pixels from the left and top of the page.
+PAGES["/framed-fields"] = (
+    "<title>framing</title><body style='margin:0;background:#21564c'><script>"
+    "onmessage = event => document.title = event.data;"
+    "document.write(`<iframe style='position:absolute;left:100px;top:100px;width:300px;height:300px;"
+    "border:0' src='http://localhost:${location.port}/fields'></iframe>`)</script>")
+
+
 def png(size, color):
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
@@ -4408,7 +4448,7 @@ def signing():
 
 def theming():
     # Qt gives a new palette only to the dialogs and menus that are open.
-    for file in ("Browser.qml", "Chooser.qml"):
+    for file in ("Browser.qml", "Chooser.qml", "Choices.qml"):
         for popup in re.findall(r"^ *(?:Dialog|\w*Menu) \{\n.*\n.*\n",
                                 (Path(__file__).parents[1] / "src" / file).read_text(), re.M):
             assert " palette: " in popup, f"does not follow the theme:\n{popup}"
@@ -4774,9 +4814,317 @@ def warning():
 
 
 # Each part has its own home, server and compositor, so they run at the same time.
+CHOICE = (0x57, 0x41, 0x77)  # The page under the lists.
+
+
+def choosing():
+    accent = DARK[3]
+
+    def pixel(x, y, color, what):
+        wait(what, lambda: near(pixels("choosing")(x, y), color), 10)
+
+    def marked(x, y):
+        """A list shows, with this row marked."""
+        pixel(x, y, accent, f"marked row at {x}, {y}")
+
+    def listed(x, y):
+        pixel(x, y, FIELD, f"list at {x}, {y}")
+
+    def gone(x, y):
+        pixel(x, y, CHOICE, f"no list at {x}, {y}")
+
+    def changed(field, value, events):
+        title(f"{field} {value} {events}".strip(), 10)
+
+    def press(*names):
+        keys(*[word for name in names for word in ("-k", name)])
+
+    def fields(query=""):
+        visit(f"/fields{query}")
+        title("fields")
+        pixel(500, 500, CHOICE, "drawn page")
+        time.sleep(0.5)
+
+    # The rows of the fruit list, which starts below its field.
+    APPLE, BANANA, LEMON, LIME, ORANGE, ZEBRA = 85, 113, 169, 197, 225, 318
+    GONE = 145  # In the list, between two fields.
+    for folder in (profile.parent, profile):
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with foxcult() as browser:
+        first_tab()
+        fields()
+        click(100, 55)
+        marked(150, LIME)  # The option that the field holds.
+        at = pixels("select")
+        assert near(at(150, APPLE), FIELD), at(150, APPLE)
+        press("Escape")
+        gone(150, GONE)
+        click(100, 55)
+        marked(150, LIME)
+        click(500, 500)
+        gone(150, GONE)
+        click(100, 55)
+        marked(150, LIME)
+        click(100, BANANA)  # Not available, so the list stays.
+        click(100, LEMON)
+        gone(150, GONE)
+        changed("fruit", "lemon", "input change")
+        click(100, 55)
+        click(100, LEMON)
+        gone(150, GONE)
+        changed("fruit", "lemon", "input change")
+        print("PASS a list opens at its field, and only another option changes the value, once")
+
+        press("space")  # The field has the keys since the clicks.
+        marked(150, LEMON)
+        press("Down", "Return")
+        changed("fruit", "lime", "input change input change")
+        press("space")
+        marked(150, LIME)
+        press("End", "Tab")
+        changed("fruit", "zebra", "input change input change input change")
+        keys("-M", "alt", "-k", "Down", "-m", "alt")
+        marked(150, ZEBRA)
+        press("Home", "Down")  # Past banana.
+        marked(150, LEMON)
+        keys("o")
+        marked(150, ORANGE)
+        press("Prior")
+        marked(150, APPLE)
+        press("Next", "Up", "Return")
+        wait("another option", lambda: titled(r"fruit orange .*"), 10)
+        print("PASS the keys move through a list, typing finds an option, and Enter and Tab choose")
+
+        fields()
+        click(100, 415)  # showPicker()
+        marked(150, LIME)
+        press("Escape")
+        gone(150, GONE)
+        fields("?changes")
+        click(100, 55)
+        marked(150, LIME - 28)  # The list follows the field, and the same option stays marked.
+        click(100, LEMON - 28)
+        changed("fruit", "lemon", "input change")
+        fields("?leaves")
+        click(100, 55)
+        title("plain")
+        gone(150, LIME)
+        fields("?goes")
+        click(100, 55)
+        title("removed")
+        press("Return")
+        gone(150, GONE)
+        click(100, 55 + 60)
+        keys("c")
+        listed(150, 145)
+        print("PASS a list that the page changes or removes never chooses another option")
+
+        fields()
+        for _ in range(2):
+            click(100, 55)
+            marked(150, LIME)
+            new_tab()
+            close_tab()
+            title("fields")
+            gone(150, GONE)
+        click(100, 55)
+        marked(150, LIME)
+        session.pointer.move(500, 500)
+        session.pointer.wheel(3)
+        wait("scrolled page without a list", lambda: not near(pixels("scrolled")(150, LIME), accent)
+             and not near(pixels("scrolled")(100, 55), (0xE9, 0xE9, 0xED)), 10)
+        session.pointer.wheel(-6)
+        print("PASS a list goes with a new tab and when the page scrolls")
+
+        fields()
+        before = pixels("long-before")(20, 20)
+        click(100, 495)
+        marked(150, 55)  # The first of a hundred, in a list above the field that fills the page.
+        press("End")
+        marked(150, 466)
+        assert pixels("long")(20, 20) == before
+        session.pointer.move(100, 300)
+        session.pointer.wheel(-2)
+        press("Return")
+        changed("many", "item 100", "input change")
+        print("PASS a long list stays in the page, scrolls, and goes to its ends")
+
+        fields()
+        click(100, 115)
+        keys("f")
+        listed(150, 145)
+        pixels("datalist")
+        press("Down", "Down")
+        marked(150, 173)
+        press("Return")
+        changed("pet", "fox", "input input")
+        assert not FORMS, FORMS
+        press("BackSpace", "BackSpace")
+        keys("r")  # "fr": only the frog.
+        listed(150, 145)
+        click(100, 145)
+        wait("frog", lambda: titled(r"pet frog .*"), 10)
+        assert not FORMS, FORMS
+        press("BackSpace")
+        press("Escape")
+        gone(150, 145)
+        keys("x")
+        press("Return")
+        wait("sent form", lambda: FORMS == [b"pet=frox"], 10)
+        title("result")
+        print("PASS suggestions show while typing, keys and clicks choose one, and Enter alone sends "
+              "the form")
+
+        fields()
+        click(185, 175)  # The button of the date field.
+        listed(100, 385)
+        pixels("date")
+        click(113, 349)  # The 18th, which the step does not allow.
+        listed(100, 385)
+        click(81, 349)
+        changed("date", "2026-03-17", "input change")
+        gone(100, 385)
+        click(185, 175)  # A picker that a click opened leaves the keys to the field until Alt+Down.
+        listed(100, 385)
+        keys("-M", "alt", "-k", "Down", "-m", "alt")
+        press("Right", "Right", "Return")
+        changed("date", "2026-03-19", "input change input change")
+        click(30, 175)  # The month, to which a click gives the keys.
+        press("space")
+        listed(100, 385)
+        keys("04")
+        changed("date", "2026-04-19", "input change input change input change")
+        gone(100, 385)
+        print("PASS a date is chosen by mouse or keyboard, within its limits, and typing still works")
+
+        fields()
+        click(185, 235)
+        marked(8, 287)  # 10
+        pixels("time")
+        click(28, 311)
+        changed("time", "11:30", "input change")
+        click(85, 335)
+        changed("time", "11:45", "input change input change")
+        gone(8, 311)
+        click(30, 235)  # The hours.
+        press("space")
+        listed(8, 383)
+        press("Up", "Return", "Up", "Return")
+        changed("time", "10:30", "input change input change input change")
+        print("PASS a time is chosen in the steps that the field allows")
+
+        fields()
+        click(245, 295)
+        listed(100, 270)
+        pixels("datetime")
+        click(145, 180)
+        changed("both", "2026-03-12T10:30", "input change")
+        click(253, 157)
+        changed("both", "2026-03-12T11:30", "input change input change")
+        click(309, 157)
+        changed("both", "2026-03-12T11:31", "input change input change input change")
+        gone(100, 270)
+        print("PASS a date and time are chosen in one picker")
+
+        fields()
+        click(100, 355)
+        listed(4, 200)
+        pixels("color")
+        click(21, 165)
+        changed("color", "#000000", "input change")
+        gone(4, 200)
+        press("space")
+        listed(4, 200)
+        press("Right", "Right", "Return")
+        changed("color", "#4a4a4a", "input change input change")
+        press("space")
+        listed(4, 200)
+        press("Right", "Escape")
+        gone(4, 200)
+        changed("color", "#4a4a4a", "input change input change")
+        press("space")
+        listed(4, 200)
+        click(120, 318)  # The field for the number.
+        keys("-M", "ctrl", "a", "-m", "ctrl")
+        keys("#ff8000", "-k", "Return")
+        changed("color", "#ff8000", "input change input change input change")
+        press("space")  # The page has the keys again.
+        listed(4, 200)
+        press("Escape")
+        gone(4, 200)
+        print("PASS a color is chosen from the palette or typed, and Escape keeps the old one")
+
+        visit("/framed-fields")
+        title("fields")
+        time.sleep(1)
+        click(200, 155)
+        marked(250, LIME + 100)
+        click(200, LEMON + 100)
+        changed("fruit", "lemon", "input change")
+        click(200, 215)
+        keys("fo")
+        listed(250, 245)
+        click(200, 245)
+        wait("fox in a frame", lambda: titled(r"pet fox .*"), 10)
+        print("PASS lists show at their fields in another site's frame")
+
+        fields()
+        keys("-M", "ctrl", "++", "-m", "ctrl")  # 120 %, where the field is 36 pixels high.
+        time.sleep(1)
+        click(100, 58)
+        marked(150, LIME + 6)
+        click(100, LEMON + 6)
+        changed("fruit", "lemon", "input change")
+        keys("-M", "ctrl", "0", "-m", "ctrl")
+        print("PASS lists show at their fields in a zoomed page")
+
+        fields()
+        new_tab()
+        visit("/plain")
+        title("plain")
+        tab_menu(0, 4)  # The fields, at the right of the plain page.
+        title("fields")
+        time.sleep(1)
+        click(350, 58)
+        marked(450, LIME + 3)
+        at = pixels("split")
+        assert near(at(250, LEMON), CHOICE), at(250, LEMON)  # Not in the other half.
+        click(150, 200)  # A click in the other half only closes it.
+        gone(450, LIME + 3)
+        click(350, 58)
+        marked(450, LIME + 3)
+        click(350, LEMON + 3)
+        changed("fruit", "lemon", "input change")
+        click(150, 200)
+        title("plain")
+        click(350, 58)  # From the other half.
+        marked(450, LEMON + 3)
+        press("Down", "Return")
+        changed("fruit", "lime", "input change input change")
+        click(488, 178)  # A date field's button, whose picker is moved inside the half.
+        listed(400, 420)
+        assert near(pixels("split-date")(250, 300), CHOICE)
+        close_window(browser)
+    saved = sqlite3.connect(f"file:{profile}/.mozilla/formhistory.sqlite?mode=ro", uri=True) \
+        if (profile / ".mozilla/formhistory.sqlite").exists() else None
+    assert not saved or not saved.execute("select * from moz_formhistory").fetchall()
+    print("PASS lists stay in their half of a split view, and nothing typed into a form is kept")
+
+    with foxcult("--disposable", scale=2) as browser:
+        first_tab(scale=2)
+        visit("/fields")
+        title("fields")
+        time.sleep(1)
+        click(100, 55)  # The pointer counts in the window's pixels, the screenshot in the screen's.
+        marked(300, 2 * LIME)
+        click(100, LEMON)
+        changed("fruit", "lemon", "input change")
+    print("PASS lists show at their fields at 2x scale")
+
+
 PARTS = [sessions, arranging, closing, ordering, grouping, linking, sending, interrupting, showing,
          essentials, assigning, pages, suggesting, finding, addons, updates, saving, starting,
-         splitting, halves, filling, menus, clicking, installing, theming, signing, warning]
+         splitting, halves, filling, menus, clicking, installing, theming, signing, warning, choosing]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
