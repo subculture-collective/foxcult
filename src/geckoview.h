@@ -2,6 +2,8 @@
 
 #include <atomic>
 
+#include <utility>
+
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -52,6 +54,8 @@ class GeckoView : public QQuickItem,
                    suggestHistoryChanged)
     // Whether the sidebar shows. Saved in the same place.
     Q_PROPERTY(bool sidebar READ sidebar WRITE setSidebar NOTIFY sidebarChanged)
+    // The keys that the user gave to actions of the host, by action. See Shortcuts.qml.
+    Q_PROPERTY(QVariantMap shortcuts READ shortcuts WRITE setShortcuts NOTIFY shortcutsChanged)
     // The Spaces in order, each a container with its name and colour. A Space whose container
     // disappeared stays missing until it is repaired, and gets no new tabs. An archived one is hidden.
     Q_PROPERTY(QVariantList spaces MEMBER m_spaces NOTIFY spacesChanged)
@@ -67,12 +71,21 @@ class GeckoView : public QQuickItem,
     Q_PROPERTY(QVariantMap fullscreen MEMBER m_fullscreen NOTIFY fullscreenChanged)
     // The address that Foxcult was started with, until the user picks a Space for it or cancels.
     Q_PROPERTY(QString link READ link NOTIFY linkChanged)
+    // Links from other programs to a rule's host open in its Space without asking. Each rule has a
+    // host, as linkHost() gives it, and a container.
+    Q_PROPERTY(QVariantList rules READ rules NOTIFY rulesChanged)
+    // Whether Gecko has said which Spaces' containers are gone.
+    Q_PROPERTY(bool containersKnown READ containersKnown NOTIFY spacesChanged)
 
 public:
     GeckoView();
 
     // An http or https address in the form that Gecko loads, or nothing if it is not one.
     Q_INVOKABLE static QByteArray webAddress(const QString &address);
+    // The host that Gecko loads for an address, which rules match exactly and the user sees.
+    Q_INVOKABLE static QString linkHost(const QString &address);
+    // A pressed key as a shortcut's name, such as Ctrl+Shift+T, or nothing for a modifier alone.
+    Q_INVOKABLE static QString shortcutName(int key, int modifiers);
     // For the file chooser.
     Q_INVOKABLE static bool isFile(const QString &path);
     Q_INVOKABLE static bool isFolder(const QString &path);
@@ -93,6 +106,11 @@ public:
     // Far more than anyone opens at once, so that nothing can fill the memory with them.
     bool hasRoom() const { return m_links.size() < 100; }
     QString link() const { return m_links.value(0); }
+    QVariantList rules() const { return m_rules; }
+    bool containersKnown() const { return m_containersKnown; }
+    // The host has one rule at most, so this replaces it.
+    Q_INVOKABLE void setRule(const QString &host, int container);
+    Q_INVOKABLE void removeRule(const QString &host);
     Q_INVOKABLE void selectTab(quint64 tab);
     Q_INVOKABLE void closeTab(quint64 tab);
     // The tab last used in a Space, or 0. Container 0 is Unassigned.
@@ -122,6 +140,11 @@ public:
     // Both tabs stay open.
     Q_INVOKABLE void endSplit(quint64 tab);
     Q_INVOKABLE void leaveFullscreen();
+    // A layout is how one Space's tabs are arranged, under a name. The same name replaces it.
+    Q_INVOKABLE void saveLayout(int container, const QString &name);
+    // Arranges the Space's tabs like that again, and opens the pages that are missing.
+    Q_INVOKABLE void restoreLayout(int container, const QString &name);
+    Q_INVOKABLE void deleteLayout(int container, const QString &name);
     // Puts a tab in a group of its Space, or in none.
     Q_INVOKABLE void groupTab(quint64 tab, const QString &group);
     Q_INVOKABLE void createGroup(const QString &name, quint64 tab);
@@ -151,6 +174,8 @@ public:
     void setSuggestHistory(bool suggestHistory);
     bool sidebar() const { return m_sidebar; }
     void setSidebar(bool sidebar);
+    QVariantMap shortcuts() const { return m_shortcuts; }
+    void setShortcuts(const QVariantMap &shortcuts);
 
 Q_SIGNALS:
     void tabsChanged();
@@ -165,11 +190,14 @@ Q_SIGNALS:
     // A right click in a page: what was clicked and the entries of add-ons, from
     // extensions/Menu.sys.mjs.
     void pageMenu(const QVariantMap &clicked);
+    void pageNote(const QVariantMap &note);
     void reopenChanged();
     void startPageChanged();
     void suggestHistoryChanged();
     void sidebarChanged();
+    void shortcutsChanged();
     void linkChanged();
+    void rulesChanged();
     void spacesChanged();
     void essentialsChanged();
     void groupsChanged();
@@ -185,6 +213,8 @@ Q_SIGNALS:
     void found(const QVariantMap &result);
     // The answers that a site keeps, for a listAnswers command.
     void answersListed(const QVariantMap &answers);
+    // The titles of a restored layout's pages that could not be opened.
+    void pagesNotRestored(const QStringList &titles);
 
 protected:
     QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override;
@@ -195,7 +225,9 @@ protected:
     void mousePressEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
+    void hoverEnterEvent(QHoverEvent *event) override;
     void hoverMoveEvent(QHoverEvent *event) override;
+    void hoverLeaveEvent(QHoverEvent *event) override;
     void wheelEvent(QWheelEvent *event) override;
 
 private:
@@ -218,10 +250,19 @@ private:
     qsizetype tabAt(quint64 tab) const;
     void markTab(quint64 tab, const QVariantMap &marks);
     qsizetype spaceAt(int container) const;
+    qsizetype ruleAt(const QString &host) const;
+    bool keepRule(const QString &host, int container);
     qsizetype groupAt(const QString &id) const;
     void setGroup(quint64 tab, const QString &group);
     void changeGroup(const QString &id, const QString &key, const QVariant &value);
     void arrange();
+    static QVariantList layoutsFrom(const QJsonValue &saved);
+    std::pair<QString, QString> pageOf(const QVariantMap &tab) const;
+    void arrangeLayout();
+    void addSplit(quint64 left, quint64 right, double ratio);
+    bool loadBeside(quint64 tab);
+    bool restoreSplits();
+    QJsonArray savedSplits() const;
     qsizetype essentialAt(const QString &id) const;
     quint64 essentialTab(const QString &id, int container) const;
     void setEssentialTab(quint64 tab, const QString &id);
@@ -268,10 +309,13 @@ private:
     QByteArray m_saved;
     QTimer m_saving;
     QStringList m_links; // Addresses that wait for a Space, first come first.
+    QVariantList m_rules;
+    bool m_containersKnown = false;
     bool m_reopen = true;
     bool m_startPage = true;
     bool m_suggestHistory = true;
     bool m_sidebar = true;
+    QVariantMap m_shortcuts;
     bool m_listed = false; // Gecko has listed its tabs.
     bool m_removingDownloads = false; // Unfinished ones, before Gecko stops.
     // Each tab's history by tab ID, from extensions/Session.sys.mjs, and the history of each tab
@@ -284,6 +328,19 @@ private:
     QVariantList m_splits;
     QVariantMap m_fullscreen;
     QHash<quint64, QString> m_grouped; // Each grouped tab's group, by tab ID.
+    // Each tab's key by tab ID. It stays the tab's own across launches.
+    QHash<quint64, QString> m_keys;
+    QJsonArray m_savedSplits; // Of the last launch, until Gecko lists their tabs.
+    // The layout that is being restored, until Gecko lists the pages that it opened.
+    struct Restoring {
+        int container = 0;
+        QVariantMap layout;
+        QList<quint64> ids; // Each of its tabs' ID, or 0.
+        QHash<quint64, qsizetype> opening; // Where each new tab goes, by its persistent ID.
+        QStringList failed;
+        quint64 blank = 0; // The persistent ID of the tab that Gecko loads in their stead.
+    };
+    Restoring m_restoring;
     QVariantList m_essentials;
     QHash<quint64, QString> m_essentialTabs; // The Essential that a tab belongs to, by tab ID.
     bool m_openingEssential = false; // Until Gecko lists the new tab.

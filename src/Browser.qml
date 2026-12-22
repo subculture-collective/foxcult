@@ -56,7 +56,8 @@ Window {
     readonly property bool interrupted: address.activeFocus
         || asking || cover !== null || (selected?.crashed ?? false)
         || [chooser, findBar, leave, question, download, downloads, addOns, answers, linkPicker,
-            offer, removal, spaceEditor, essentialEditor, groupEditor]
+            shortcuts, siteRules, offer, removal, spaceEditor, essentialEditor, groupEditor,
+            layoutEditor, layoutReport]
             .some(item => item.visible)
     // The question bar is for any question but the one for files, which the chooser asks.
     readonly property bool asking: page.questions.some(
@@ -100,6 +101,8 @@ Window {
     function focusPage() {
         if (!covered()) (chooser.visible ? chooser : cover ?? page).forceActiveFocus()
     }
+    // A name for a menu or button, where Qt takes & for a key's mark and <b> for bold text.
+    function plain(name) { return name.replace(/&/g, "&&").replace(/</g, "<\u2060") }
     function bytes(count) { return Qt.locale().formattedDataSize(count) }
     // A new tab has no address at first. The address field takes the focus straight away only in
     // one that the user asked for. The first one at launch and the one after the only tab closed
@@ -165,55 +168,62 @@ Window {
     }
     // The page's menu goes when its tab moves on.
     readonly property bool loading: selected?.loading ?? false
-    onLoadingChanged: if (loading) menu.close()
+    onLoadingChanged: if (loading) {
+        menu.close()
+        notes.clear()
+    }
     onLoadedChanged: {
         menu.close()
+        notes.clear()
         if (!address.editing) address.reset()
         Qt.callLater(focusNewTab)
     }
 
-    Shortcut {
-        sequence: "Ctrl+T"
-        autoRepeat: false
-        onActivated: host.openTab(host.space.container)
-    }
-    Shortcut {
-        sequence: "Ctrl+W"
-        autoRepeat: false
-        onActivated: page.closeTab(host.tabId)
-    }
-    Shortcut {
-        sequence: "Ctrl+Shift+T"
-        autoRepeat: false
-        onActivated: page.reopenTab(host.space.container)
-    }
-    Shortcut {
-        sequence: "Ctrl+L"
-        onActivated: {
-            address.forceActiveFocus()
-            address.selectAll()
+    // What the keyboard can do. The user can change the keys, see Shortcuts.qml. Holding a key down
+    // repeats the action, unless it must happen only once.
+    readonly property var actions: [
+        { id: "newTab", name: "New tab", keys: ["Ctrl+T"], once: true,
+          run: () => openTab(space.container) },
+        { id: "closeTab", name: "Close tab", keys: ["Ctrl+W"], once: true,
+          run: () => page.closeTab(tabId) },
+        { id: "reopenTab", name: "Reopen closed tab", keys: ["Ctrl+Shift+T"], once: true,
+          run: () => page.reopenTab(space.container) },
+        { id: "nextTab", name: "Next tab", keys: ["Ctrl+Tab"], run: () => list.step(1) },
+        { id: "previousTab", name: "Previous tab", keys: ["Ctrl+Shift+Tab"], run: () => list.step(-1) },
+        { id: "moveUp", name: "Move tab up", keys: ["Ctrl+Shift+PgUp"],
+          run: () => list.moveSelected(-1) },
+        { id: "moveDown", name: "Move tab down", keys: ["Ctrl+Shift+PgDown"],
+          run: () => list.moveSelected(1) },
+        { id: "otherHalf", name: "Other half of a split view", keys: ["F6"], once: true,
+          possible: () => split !== undefined, // Pages get the key without one.
+          run: () => page.selectTab(split.left === tabId ? split.right : split.left) },
+        { id: "sidebar", name: "Hide or show the tabs", keys: ["F9"], once: true,
+          run: () => page.sidebar = !page.sidebar },
+        { id: "address", name: "Enter an address", keys: ["Ctrl+L"],
+          run: () => { address.forceActiveFocus(); address.selectAll() } },
+        { id: "back", name: "Back", keys: ["Alt+Left"], run: () => page.back(tabId) },
+        { id: "forward", name: "Forward", keys: ["Alt+Right"], run: () => page.forward(tabId) },
+        { id: "reload", name: "Reload", keys: ["Ctrl+R", "F5"], run: () => page.reload(tabId) },
+        { id: "find", name: "Find in page", keys: ["Ctrl+F"], run: () => findBar.open() },
+        { id: "findNext", name: "Next match", keys: ["F3", "Ctrl+G"], run: () => findBar.next(false) },
+        { id: "findPrevious", name: "Previous match", keys: ["Shift+F3", "Ctrl+Shift+G"],
+          run: () => findBar.next(true) },
+        { id: "zoomIn", name: "Zoom in", keys: ["Ctrl++", "Ctrl+="], run: () => zoom(1) },
+        { id: "zoomOut", name: "Zoom out", keys: ["Ctrl+-"], run: () => zoom(-1) },
+        { id: "zoomReset", name: "Reset zoom", keys: ["Ctrl+0"], run: () => zoom(0) },
+        { id: "downloads", name: "Downloads", keys: ["Ctrl+Shift+Y"], run: () => downloads.open() },
+        { id: "addOns", name: "Add-ons", keys: ["Ctrl+Shift+A"], run: () => addOns.open() },
+    ]
+    Instantiator {
+        model: host.actions
+        Shortcut {
+            required property var modelData
+            sequences: shortcuts.keysOf(modelData)
+            enabled: modelData.possible?.() ?? true
+            autoRepeat: !modelData.once
+            // Not behind a dialog or menu.
+            onActivated: if (!host.covered()) modelData.run()
         }
-    }
-    Shortcut { sequence: "Ctrl+Shift+PgUp"; onActivated: list.moveSelected(-1) }
-    Shortcut { sequence: "Ctrl+Shift+PgDown"; onActivated: list.moveSelected(1) }
-    Shortcut { sequence: "Ctrl+Shift+A"; onActivated: addOns.open() }
-    Shortcut { sequence: "Ctrl+Shift+Y"; onActivated: downloads.open() }
-    Shortcut { sequence: "Ctrl+F"; onActivated: findBar.open() }
-    Shortcut { sequences: ["F3", "Ctrl+G"]; onActivated: findBar.next(false) }
-    Shortcut { sequences: ["Shift+F3", "Ctrl+Shift+G"]; onActivated: findBar.next(true) }
-    Shortcut { sequences: ["Ctrl++", "Ctrl+="]; onActivated: host.zoom(1) }
-    Shortcut { sequence: "Ctrl+-"; onActivated: host.zoom(-1) }
-    Shortcut { sequence: "Ctrl+0"; onActivated: host.zoom(0) }
-    Shortcut { sequence: "Alt+Left"; onActivated: page.back(host.tabId) }
-    Shortcut { sequence: "Alt+Right"; onActivated: page.forward(host.tabId) }
-    Shortcut { sequences: ["Ctrl+R", "F5"]; onActivated: page.reload(host.tabId) }
-    // The other half of a split. Pages get F6 without one.
-    Shortcut {
-        sequence: "F6"
-        enabled: host.split !== undefined
-        autoRepeat: false
-        onActivated: page.selectTab(host.split.left === host.tabId ? host.split.right
-                                                                  : host.split.left)
     }
 
     Row {
@@ -383,7 +393,7 @@ Window {
             checkable: true
             checked: !page.sidebar
             onToggled: page.sidebar = !checked
-            text: (checked ? "Show tabs" : "Hide tabs") + " · " + host.space.name
+            text: (checked ? "Show tabs" : "Hide tabs") + " · " + host.plain(host.space.name)
         }
         Button {
             id: tools
@@ -520,20 +530,26 @@ Window {
                     readonly property bool current: host.space.container === modelData.container
                     width: spaceList.width
                     height: 36
-                    // First, so a long name cannot hide it.
-                    text: (modelData.missing ? "Missing: " : "") + modelData.name
+                    text: host.plain(contentItem.text)
                     highlighted: current
                     focusPolicy: Qt.NoFocus
                     contentItem: Label {
                         leftPadding: 6
                         rightPadding: edit.visible ? edit.width : 0
-                        text: spaceButton.text
+                        // First, so a long name cannot hide it.
+                        text: (spaceButton.modelData.missing ? "Missing: " : "") + spaceButton.modelData.name
                         textFormat: Text.PlainText
                         font.bold: spaceButton.current // Not by its colour alone.
                         elide: Text.ElideRight
                         verticalAlignment: Text.AlignVCenter
                     }
                     onClicked: if (!current) host.openSpace(modelData.container)
+                    // Unassigned is no Space, so it has no layouts.
+                    TapHandler {
+                        acceptedButtons: Qt.RightButton
+                        enabled: spaceButton.modelData.container > 0
+                        onTapped: spaceMenu.show(spaceButton.modelData.container)
+                    }
                     Rectangle {
                         anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
                         width: 5
@@ -581,7 +597,7 @@ Window {
                     model: archive.hidden
                     MenuItem {
                         required property var modelData
-                        text: modelData.name
+                        text: host.plain(modelData.name)
                         onTriggered: {
                             host.openSpace(modelData.container)
                             page.archiveSpace(modelData.container, false) // This removes the item.
@@ -655,6 +671,12 @@ Window {
             function drop() {
                 move(model[from], model[to], to > from)
                 from = -1 // Only now, because the rows change with it.
+            }
+            // Goes round through the tabs that show, all of this Space.
+            function step(by) {
+                const tabs = rows.filter(row => row.id)
+                const at = tabs.findIndex(tab => tab.active)
+                if (at >= 0) page.selectTab(tabs[(at + by + tabs.length) % tabs.length].id)
             }
             function moveSelected(step) {
                 const at = rows.findIndex(tab => tab.active)
@@ -813,6 +835,49 @@ Window {
         }
         // Not in the rows, which are made again whenever a tab changes.
         Menu {
+            id: spaceMenu
+            palette: host.palette
+            property int container: 0
+            readonly property var space: page.spaces.find(space => space.container === container)
+            readonly property var layouts: space?.layouts ?? []
+            function show(of) {
+                container = of
+                popup()
+            }
+            onClosed: if (!layoutEditor.visible) host.focusPage()
+            MenuItem {
+                text: "Save layout…"
+                enabled: page.tabs.some(tab => tab.container === spaceMenu.container
+                                               && tab.url !== "about:blank")
+                onTriggered: layoutEditor.edit(spaceMenu.container)
+            }
+            // A Repeater would put these after Delete layout.
+            Instantiator {
+                model: spaceMenu.layouts
+                onObjectAdded: (index, item) => spaceMenu.insertItem(1 + index, item)
+                onObjectRemoved: (index, item) => spaceMenu.removeItem(item)
+                delegate: MenuItem {
+                    required property var modelData
+                    text: "Restore " + host.plain(modelData.name)
+                    enabled: !spaceMenu.space?.missing
+                    onTriggered: page.restoreLayout(spaceMenu.container, modelData.name)
+                }
+            }
+            Menu {
+                title: "Delete layout"
+                palette: host.palette
+                enabled: spaceMenu.layouts.length > 0
+                Repeater {
+                    model: spaceMenu.layouts
+                    MenuItem {
+                        required property var modelData
+                        text: host.plain(modelData.name)
+                        onTriggered: page.deleteLayout(spaceMenu.container, modelData.name)
+                    }
+                }
+            }
+        }
+        Menu {
             id: groupMenu
             palette: host.palette
             property string group
@@ -869,7 +934,7 @@ Window {
                                                        && space.container !== host.space.container)
                     MenuItem {
                         required property var modelData
-                        text: modelData.name
+                        text: host.plain(modelData.name)
                         onTriggered: page.newTab(modelData.container, tabMenu.url)
                     }
                 }
@@ -895,7 +960,7 @@ Window {
                     model: page.groups.filter(group => group.container === host.space.container)
                     MenuItem {
                         required property var modelData
-                        text: modelData.name
+                        text: host.plain(modelData.name)
                         enabled: modelData.id !== tabMenu.group
                         onTriggered: page.groupTab(tabMenu.tab, modelData.id)
                     }
@@ -931,7 +996,8 @@ Window {
         palette: host.palette
         readonly property real zoom: host.selected?.zoom ?? 1
         onClosed: {
-            if (findBar.visible || addOns.visible || answers.visible || downloads.visible) return
+            if (findBar.visible || addOns.visible || answers.visible || downloads.visible
+                || shortcuts.visible || siteRules.visible) return
             if (blankPage.visible) address.forceActiveFocus()
             else host.focusPage()
         }
@@ -982,6 +1048,14 @@ Window {
             checked: page.suggestHistory
             onTriggered: page.suggestHistory = checked
         }
+        MenuItem {
+            text: "Keyboard shortcuts"
+            onTriggered: shortcuts.open()
+        }
+        MenuItem {
+            text: "Site rules"
+            onTriggered: siteRules.open()
+        }
     }
 
     // While an add-on's popup is open, a click outside the page only closes it.
@@ -1006,7 +1080,10 @@ Window {
         onPageMenu: clicked => menu.show(clicked)
         // While a page's list or picker is open, it may take keys before the page does.
         Keys.priority: Keys.BeforeItem
-        Keys.onPressed: event => event.accepted = picking.key(event)
+        Keys.onPressed: event => {
+            notes.title = null
+            event.accepted = picking.key(event)
+        }
         Keys.onReleased: event => event.accepted = picking.release(event)
         PointHandler {
             acceptedButtons: Qt.AllButtons
@@ -1613,6 +1690,22 @@ Window {
         }
     }
 
+    // A page's form message and title text, inside its own page.
+    Half { id: leftHalf }
+    Half { id: rightHalf; second: true }
+    Notes {
+        id: notes
+        anchors.fill: parent
+        page: page
+        first: leftHalf
+        second: rightHalf
+        tab: host.tabId
+        split: host.split
+        // Menus, dialogs and the address field take the keyboard from the page.
+        quiet: !(page.activeFocus || findText.activeFocus) || picking.open || host.asking
+               || host.cover !== null || chooser.visible || blankPage.visible
+    }
+
     // A page's drop-down list or picker, inside its own page.
     Choices {
         id: picking
@@ -1869,6 +1962,14 @@ Window {
                 onClicked: page.commandAddOns({ command: "saveDownload", id: download.shown.id })
             }
         }
+    }
+
+    Shortcuts {
+        id: shortcuts
+        palette: host.palette
+        actions: host.actions
+        page: page
+        onClosed: host.focusPage()
     }
 
     Dialog {
@@ -2189,31 +2290,64 @@ Window {
     }
 
     // Asks for the Space of each address that Foxcult was asked to open, before it is loaded.
+    // A rule for its host answers instead.
     Dialog {
         id: linkPicker
         palette: host.palette
         readonly property var choices: host.spaces.filter(
             space => !space.missing && !space.archived)
-        // Not over another dialog or menu, whose typing it would take.
+        // The Space that a rule names for the waiting address, if that Space is still known.
+        readonly property var rule: page.rules.find(rule => rule.host === page.linkHost(page.link))
+        readonly property var ruled: host.spaces.find(space => space.container === rule?.container)
+        // Whether this address has been through the question about its rule's Space.
+        property bool offered: false
+        // Not over another dialog or menu, whose typing it would take. A rule waits until Gecko has
+        // said whether its Space's container is still there.
         readonly property bool due: page.link !== "" && host.tabId > 0 && page.popup === ""
                                     && !visible && !host.covered()
+                                    && !(offer.waiting && !offer.essential)
+                                    && (!ruled || page.containersKnown)
         // The field that was being typed in, which gets the keys back.
         property Item field
         // Later, so that whatever just closed is gone.
-        onDueChanged: if (due) Qt.callLater(() => {
+        onDueChanged: if (due) Qt.callLater(respond)
+        Connections {
+            target: page
+            // The next address, which may be due just as the one before it was.
+            function onLinkChanged() {
+                linkPicker.offered = false
+                Qt.callLater(linkPicker.respond)
+            }
+        }
+        function respond() {
             if (!due) return
-            field = host.activeFocusItem instanceof TextInput ? host.activeFocusItem : null
-            open()
-        })
+            if (!ruled || offered) {
+                field = host.activeFocusItem instanceof TextInput ? host.activeFocusItem : null
+                open()
+            } else if (ruled.missing || ruled.archived) {
+                offered = true
+                offer.show("", ruled)
+            } else {
+                page.openLink(ruled.container)
+                page.dropLink()
+            }
+        }
         // Also when a dialog above it closes.
         onActiveFocusChanged: if (activeFocus) steady.restart()
         // Someone typing or clicking when this appears must not answer it by accident. So it
         // answers only after a second without keys.
         function choose(container) {
             if (steady.running) return steady.restart()
+            if (always.checked) page.setRule(page.linkHost(page.link), container)
             page.openLink(container)
             steady.restart()
             close()
+        }
+        // Early keys do nothing but start the second again.
+        function early(event) {
+            if (!steady.running) return
+            steady.restart()
+            event.accepted = true
         }
         Timer { id: steady; interval: 1000 }
         // Another launch brings the window to the front with its address.
@@ -2228,6 +2362,7 @@ Window {
         focus: true
         closePolicy: steady.running ? Popup.NoAutoClose : Popup.CloseOnEscape
         title: "Open this link in"
+        onAboutToShow: always.checked = false
         onOpened: {
             steady.restart()
             choice.start()
@@ -2244,7 +2379,7 @@ Window {
             Label {
                 width: parent.width
                 // The host, which the end of a long address or name in front of it could hide.
-                text: page.link.split(/[\/?#]/)[2]?.split("@").pop() ?? ""
+                text: page.linkHost(page.link)
                 textFormat: Text.PlainText
                 elide: Text.ElideLeft
                 font.bold: true
@@ -2270,18 +2405,15 @@ Window {
                         space => space.container === host.space.container))
                 }
                 // Early keys do not move the choice either.
-                Keys.onPressed: event => {
-                    if (!steady.running) return
-                    steady.restart()
-                    event.accepted = true
-                }
+                Keys.onPressed: event => linkPicker.early(event)
+                KeyNavigation.tab: always
                 Keys.onReturnPressed: linkPicker.choose(model[currentIndex].container)
                 Keys.onEnterPressed: linkPicker.choose(model[currentIndex].container)
                 delegate: ItemDelegate {
                     id: destination
                     required property var modelData
                     width: ListView.view.width
-                    text: modelData.name
+                    text: host.plain(modelData.name)
                     highlighted: ListView.isCurrentItem
                     enabled: !steady.running
                     focusPolicy: Qt.NoFocus
@@ -2293,11 +2425,132 @@ Window {
                     }
                 }
             }
+            CheckBox {
+                id: always
+                width: parent.width
+                // Not disabled while early, which would take the keys from it.
+                opacity: steady.running ? 0.5 : 1
+                focusPolicy: Qt.TabFocus
+                // Shortened at the left, so that the end of the host shows.
+                TextMetrics {
+                    id: ruleHost
+                    font: always.font
+                    text: page.linkHost(page.link)
+                    elide: Qt.ElideLeft
+                    elideWidth: Math.max(0, always.width - 180)
+                }
+                text: `Always open ${host.plain(ruleHost.elidedText)} here`
+                onToggled: if (steady.running) {
+                    checked = !checked
+                    steady.restart()
+                }
+                Keys.onPressed: event => linkPicker.early(event)
+                Keys.onReturnPressed: linkPicker.choose(choice.model[choice.currentIndex].container)
+                Keys.onEnterPressed: linkPicker.choose(choice.model[choice.currentIndex].container)
+                KeyNavigation.backtab: choice
+            }
         }
         footer: DialogButtonBox {
             Button {
                 enabled: !steady.running
+                KeyNavigation.tab: choice
                 text: "Cancel"
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+        }
+    }
+
+    // The rules for links from other programs, which the user can change or remove here.
+    Dialog {
+        id: siteRules
+        palette: host.palette
+        anchors.centerIn: parent
+        width: Math.min(520, parent.width - 40)
+        height: Math.min(420, parent.height - 40)
+        modal: true
+        focus: true
+        title: "Links from other programs"
+        onOpened: {
+            const first = ruleList.itemAtIndex(0)
+            if (first) first.place.forceActiveFocus(Qt.TabFocusReason)
+        }
+        onClosed: host.focusPage()
+        // The rows are made again, so the keys go to the one that took the removed one's place.
+        function remove(at) {
+            page.removeRule(page.rules[at].host)
+            ruleList.forceLayout()
+            const next = Math.min(at, ruleList.count - 1)
+            if (next < 0) return ruleList.forceActiveFocus()
+            ruleList.positionViewAtIndex(next, ListView.Contain)
+            ruleList.itemAtIndex(next).place.forceActiveFocus(Qt.TabFocusReason)
+        }
+        ListView {
+            id: ruleList
+            anchors.fill: parent
+            clip: true
+            spacing: 6
+            // Not the rules themselves, which would make the rows again at every change.
+            model: page.rules.length
+            delegate: Row {
+                id: ruleRow
+                required property int index
+                readonly property var rule: page.rules[index] ?? ({})
+                // The Spaces that can be chosen, and the rule's own as it is.
+                readonly property var options: {
+                    const found = host.spaces.filter(space => !space.missing && !space.archived
+                                                              || space.container === rule.container)
+                    if (!found.some(space => space.container === rule.container))
+                        found.push({ name: "A Space that is gone", container: rule.container })
+                    return found.map(space => ({
+                        name: host.plain(space.name + (space.missing ? " (missing)"
+                                                       : space.archived ? " (archived)" : "")),
+                        container: space.container }))
+                }
+                property alias place: rulePlace
+                width: ListView.view.width
+                spacing: 8
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - rulePlace.width - removeRule.width - 16
+                    text: ruleRow.rule.host ?? ""
+                    textFormat: Text.PlainText
+                    elide: Text.ElideLeft
+                }
+                ComboBox {
+                    id: rulePlace
+                    width: 180
+                    textRole: "name"
+                    displayText: currentText.replace(/&&/g, "&")
+                    Accessible.name: `Space for ${ruleRow.rule.host}`
+                    model: ruleRow.options
+                    function show() {
+                        currentIndex = ruleRow.options.findIndex(
+                            option => option.container === ruleRow.rule.container)
+                    }
+                    onModelChanged: show()
+                    Component.onCompleted: show()
+                    onActivated: index => page.setRule(ruleRow.rule.host,
+                                                       ruleRow.options[index].container)
+                }
+                Button {
+                    id: removeRule
+                    width: 90
+                    text: "Remove"
+                    Accessible.name: `Remove the rule for ${ruleRow.rule.host}`
+                    onClicked: siteRules.remove(ruleRow.index)
+                }
+            }
+            Label {
+                visible: parent.count === 0
+                width: ruleList.width
+                text: "No site has a rule. To make one, tick “Always open … here” when Foxcult "
+                      + "asks where to open a link."
+                wrapMode: Text.Wrap
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: "Close"
                 DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
             }
         }
@@ -2451,6 +2704,14 @@ Window {
                 width: parent.width
                 textRole: "name"
                 valueRole: "container"
+                delegate: ItemDelegate {
+                    required property var modelData
+                    required property int index
+                    width: ListView.view.width
+                    text: host.plain(modelData.name)
+                    font.bold: place.currentIndex === index
+                    highlighted: place.highlightedIndex === index
+                }
             }
             // These act at once, also without Save.
             Row {
@@ -2484,6 +2745,86 @@ Window {
                 enabled: siteName.text.trim() !== ""
                          && page.webAddress(siteAddress.text.trim()).byteLength > 0
                 DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+    }
+
+    Dialog {
+        id: layoutEditor
+        palette: host.palette
+        property int container: 0
+        readonly property var layouts: page.spaces.find(
+            space => space.container === container)?.layouts ?? []
+        readonly property bool replaces: layouts.some(
+            layout => layout.name === layoutName.text.trim())
+        function edit(of) {
+            container = of
+            layoutName.text = ""
+            open()
+        }
+        anchors.centerIn: parent
+        width: Math.min(360, parent.width - 40)
+        modal: true
+        focus: true
+        title: "Save layout"
+        onOpened: layoutName.forceActiveFocus()
+        onClosed: host.focusPage()
+        onAccepted: page.saveLayout(container, layoutName.text)
+        TextField {
+            id: layoutName
+            width: parent.width
+            placeholderText: "Name"
+            maximumLength: 64
+            onAccepted: if (stored.enabled) layoutEditor.accept()
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: "Cancel"
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                id: stored
+                text: layoutEditor.replaces ? "Replace" : "Save"
+                enabled: layoutName.text.trim() !== ""
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+    }
+
+    // What a restored layout could not bring back.
+    Dialog {
+        id: layoutReport
+        palette: host.palette
+        property var titles: []
+        Connections {
+            target: page
+            function onPagesNotRestored(titles) {
+                layoutReport.titles = titles
+                layoutReport.open()
+            }
+        }
+        anchors.centerIn: parent
+        width: Math.min(420, parent.width - 40)
+        height: Math.min(implicitHeight, parent.height - 40)
+        modal: true
+        focus: true
+        title: "Some pages could not be opened"
+        onClosed: host.focusPage()
+        ScrollView {
+            anchors.fill: parent
+            contentWidth: availableWidth
+            Label {
+                width: parent.width
+                // Titles come from sites.
+                text: layoutReport.titles.map(title => "• " + title).join("\n")
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: "Close"
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
             }
         }
     }
@@ -2598,16 +2939,18 @@ Window {
         }
     }
 
-    // An Essential's Space cannot have tabs as it is. Nothing loads until the user changes that.
+    // The Space of an Essential, or of a rule for the waiting link, cannot have tabs as it is.
+    // Nothing loads until the user changes that.
     Dialog {
         id: offer
         palette: host.palette
-        property string essential
-        property string waiting // The Essential to open once its Space is back.
+        property string essential // Empty for the waiting link.
+        property string waiting // What to open once the Space is back: the Essential or the link.
         property var space: ({})
         function show(id, own) {
             essential = id
             space = own
+            waiting = ""
             open()
         }
         anchors.centerIn: parent
@@ -2617,15 +2960,23 @@ Window {
         title: space.missing ? "Repair this Space?" : "Open this Space again?"
         onClosed: host.focusPage()
         onAccepted: {
-            waiting = essential
+            waiting = essential || "link"
             if (space.missing) page.repairSpace(space.container)
             if (space.archived) page.archiveSpace(space.container, false)
         }
         Connections {
             target: page
             function onSpacesChanged() {
-                if (offer.waiting && page.openEssential(offer.waiting, offer.space.container))
+                if (!offer.waiting) return
+                const container = offer.space.container
+                if (offer.essential) {
+                    if (page.openEssential(offer.waiting, container)) offer.waiting = ""
+                } else if (page.spaces.some(space => space.container === container
+                                                     && !space.missing && !space.archived)) {
+                    page.openLink(container)
                     offer.waiting = ""
+                    page.dropLink()
+                }
             }
         }
         Label {

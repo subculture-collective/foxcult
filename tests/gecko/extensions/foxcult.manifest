@@ -19,3 +19,4 @@ category embedlite-window-module foxcult-awake chrome://foxcult/content/Awake.sy
 category embedlite-window-module foxcult-fullscreen chrome://foxcult/content/Fullscreen.sys.mjs
 category embedlite-window-module foxcult-certificates chrome://foxcult/content/Certificates.sys.mjs
 category embedlite-window-module foxcult-choices chrome://foxcult/content/Choices.sys.mjs
+category embedlite-window-module foxcult-messages chrome://foxcult/content/Messages.sys.mjs

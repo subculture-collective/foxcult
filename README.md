@@ -88,6 +88,15 @@ stays in its Space. History is shared.
 `foxcult https://example.com` starts Foxcult and asks which Space the page belongs in before it loads
 anything from the site. Escape cancels. Only `http` and `https` addresses are accepted.
 
+To skip the question for a site, tick **Always open … here** (Tab, then Space) before you choose. Later
+links to that host from other programs open in that Space at once. The host has to be the same:
+`example.org` does not cover `www.example.org`, any other subdomain or a name that only looks alike,
+while `http`, `https` and any port count as the same site. Addresses that you type, links that you
+click, redirects and Essentials take no notice of these rules. **Site rules** in the **☰** menu
+lists them, where you can pick another Space or remove one. If a rule's Space is archived or its
+container is missing, Foxcult asks to open or repair it before it loads anything; Cancel asks where
+to open the link instead.
+
 If Foxcult is already running, the same command hands it the address and brings its window to the
 front. It asks about one address at a time, in the order they arrived, and Escape drops only the one
 showing. It answers only after a second without typing, and waits while another dialog is open.
@@ -138,7 +147,25 @@ stopped-page notice, shows on that page's own half, and using it selects the hal
 page?** appears over the half that asks. Either half can fill the screen, and Escape brings both back.
 Drag the divider to resize them. The pair shows whenever you select either tab, and **End split
 view** in the menu of either one takes it apart. When you close one half, the other takes the whole
-width. In a narrow window only the selected tab shows. Pairs are not saved with the tabs.
+width. In a narrow window only the selected tab shows. Pairs are saved with the tabs, so they are
+still there at the next launch.
+
+A layout remembers how a Space's tabs are arranged. Right-click the Space in the sidebar, choose
+**Save layout…** and give it a name. It keeps the tabs' addresses and titles in order, which are
+pinned, their groups and which are collapsed, the split pairs with the place of their dividers, and
+the tab you are on. Blank tabs are left out. A Space can have several layouts, and saving under a
+name that it already has replaces that one. **Delete layout**, in the same menu, removes one.
+
+**Restore** in that menu goes to the Space and arranges it like that again. The layout's tabs come
+first, in its order, and the Space's other tabs follow as they are; a pinned one stays with the
+pinned tabs, and one in a layout's group stays in the group. Restoring closes no tab, and other
+Spaces are not touched. A page that is still open is used as it is, without loading it again. A page
+that is gone opens again and loads when you first select it, without its Back and Forward history. If
+a tab has gone to another address since, it stays there and the saved page opens in a new tab, so
+you lose nothing that you typed or read. If Foxcult cannot open a page, for example because its
+address is not `http` or `https`, it says which one after restoring the rest. Layouts stay with their
+Space when you archive or repair it. A Space whose container is missing cannot restore one, and
+**Unassigned** has none.
 
 **Add to Essentials**, in the same menu, puts the site's icon in a row above the Spaces. Click the
 icon to go to its tab in the current Space, or to open one there with that Space's login. A tab
@@ -195,11 +222,13 @@ If a page's process stops, the page says so. **Reload** starts it again, without
 | New tab in the current Space | Ctrl+T |
 | Close the tab | Ctrl+W |
 | Reopen the tab last closed in the current Space | Ctrl+Shift+T |
+| Next tab, previous tab in the current Space | Ctrl+Tab, Ctrl+Shift+Tab |
 | Move the tab up or down | Ctrl+Shift+PageUp, Ctrl+Shift+PageDown |
 | Enter an address or a search | Ctrl+L |
 | Choose a suggestion below the address field | Down, Up, Enter |
 | Return to the page | Escape |
 | Use the other half of a split view | F6 |
+| Hide or show the tabs | F9 |
 | Back, Forward | Alt+Left, Alt+Right |
 | Reload | Ctrl+R or F5 |
 | Find in page | Ctrl+F |
@@ -207,6 +236,12 @@ If a page's process stops, the page says so. **Reload** starts it again, without
 | Zoom in, zoom out, 100 % | Ctrl++, Ctrl+-, Ctrl+0 |
 | Add-ons | Ctrl+Shift+A |
 | Downloads | Ctrl+Shift+Y |
+
+To change a shortcut, choose **Keyboard shortcuts** in the menu, click the action's key and press the
+new one. Backspace leaves the action without a key, so pages get that key again. Foxcult refuses a key
+that another action has, a letter alone, and the keys that text fields need, such as Ctrl+C. **Reset**
+gives one action its first key back, and **Reset all** does so for every action. Hyprland takes its own
+shortcuts before Foxcult sees them. The keys for suggestions and for returning to the page are fixed.
 
 **Hide tabs** gives the page the full width, also after you start Foxcult again. The button still
 names the current Space, and the sidebar shows that Space's name in bold.
@@ -291,6 +326,10 @@ text fields, as Gecko has no picker for them.
 
 Clicking elsewhere or scrolling closes a list or picker, and so does going to another tab or half.
 
+A form with a required field left empty, or with a value that a field does not accept, is not sent: the
+field gets the keyboard and a message beside it says why, until you type, click elsewhere, scroll or
+press Escape. Rest the pointer on a link or anything else that has a title to read it.
+
 A page that wants your location, wants to show notifications, wants to open a link in another program
 or opens a window without a click asks above the page. The question names the site, and for a link the
 program. It waits with its tab until you answer, and goes away when the page moves on. Tick **Remember** to keep the answer
@@ -325,17 +364,17 @@ add-on's popup. Escape, a click outside and a change of tab close the popup. An 
 for a new window gets a tab.
 
 An add-on's shortcuts work while the page has the focus, such as Bitwarden's Ctrl+Shift+L to fill a
-login. Foxcult's own shortcuts win: Ctrl+Shift+A always opens the add-on window. A right click in a
-page also shows what add-ons offer for that spot. An add-on with several entries has them in a
-submenu under its name.
+login. Foxcult's own shortcuts win: Ctrl+Shift+A opens the add-on window unless you change that key.
+A right click in a page also shows what add-ons offer for that spot. An add-on with several entries
+has them in a submenu under its name.
 
 ## Profile
 
 Foxcult keeps logins, history and settings in `$XDG_DATA_HOME/foxcult/profile`, normally
 `~/.local/share/foxcult/profile`. The directory must be private to your user. Foxcult
 refuses linked paths and a directory with another program’s files. While the profile is in use, a
-second launch hands its address to the first. Your Spaces, Essentials and the tabs to reopen are
-saved there in `session.json`.
+second launch hands its address to the first. Your Spaces with their layouts, your Essentials, the
+shortcuts, your site rules and the tabs to reopen are saved there in `session.json`.
 
 `./build/foxcult --disposable` uses a temporary profile and deletes it on exit.
 
@@ -350,12 +389,12 @@ CTest checks the launcher, the profile rules and the handover to a running Foxcu
 engine. `tests/app.py` runs the real browser in a private headless Sway with its own home, and tests
 sound with a private PipeWire that has no real sound card. It needs Sway, wtype, grim, wl-clipboard,
 PipeWire, WirePlumber, pipewire-pulse, libpulse, qtengine, dbus, xdg-utils, openssl and nss. It takes
-about two minutes, because Gecko checks for add-on updates at most twice a minute. Its twenty-nine parts run
+about two minutes, because Gecko checks for add-on updates at most twice a minute. Its thirty-four parts run
 at the same time: `sessions`, `arranging`, `closing`, `ordering`, `grouping`, `splitting`,
 `halves`, `filling`, `linking`, `sending`, `interrupting`, `showing`, `essentials`, `assigning`,
 `pages`, `suggesting`, `finding`, `addons`, `updates`, `saving`, `starting`, `menus`, `clicking`,
-`installing`, `theming`, `signing`, `warning`, `choosing` and `dialogs`. Name one to run only that part,
-as in `tests/app.py build "" pages`.
+`installing`, `theming`, `signing`, `warning`, `choosing`, `rebinding`, `explaining`, `layouts`,
+`hovering`, `ruling` and `dialogs`. Name one to run only that part, as in `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.

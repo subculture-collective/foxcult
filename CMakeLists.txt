@@ -44,8 +44,8 @@ add_launcher(foxcult "${FOXCULT_GECKO}/engine" "${engine_build}")
 
 find_package(Qt6 REQUIRED COMPONENTS GuiPrivate WaylandClient Widgets)
 pkg_check_modules(EngineLibraries REQUIRED IMPORTED_TARGET nspr egl gio-2.0)
-qt_add_executable(foxcult-browser src/main.cpp src/geckoview.cpp src/instance.cpp src/problem.cpp
-    src/profile.cpp src/programs.cpp src/awake.cpp src/colors.cpp
+qt_add_executable(foxcult-browser src/main.cpp src/geckoview.cpp src/layouts.cpp src/instance.cpp
+    src/problem.cpp src/profile.cpp src/programs.cpp src/awake.cpp src/colors.cpp
     "${FOXCULT_GECKO}/view/src/qmessagepump.h" "${FOXCULT_GECKO}/view/src/qmessagepump.cpp"
     "${FOXCULT_GECKO}/view/src/EmbedQtKeyUtils.cpp"
     "${FOXCULT_GECKO}/view/src/runtime/qmozruntime_p.cpp")
@@ -54,7 +54,7 @@ pkg_get_variable(protocols wayland-protocols pkgdatadir)
 qt_generate_wayland_protocol_client_sources(foxcult-browser PRIVATE_CODE
     FILES "${protocols}/unstable/idle-inhibit/idle-inhibit-unstable-v1.xml")
 qt_add_resources(foxcult-browser browser PREFIX "/" FILES src/Browser.qml src/Chooser.qml
-    src/Choices.qml src/PageDialog.qml src/Problem.qml)
+    src/Choices.qml src/PageDialog.qml src/Problem.qml src/Shortcuts.qml src/Notes.qml)
 target_compile_features(foxcult-browser PRIVATE cxx_std_20)
 target_compile_options(foxcult-browser PRIVATE -include mozilla-config.h)
 target_compile_definitions(foxcult-browser PRIVATE FOXCULT_ENGINE="${FOXCULT_GECKO}/engine"

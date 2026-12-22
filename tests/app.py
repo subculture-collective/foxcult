@@ -883,7 +883,7 @@ def open_popup():
 def tool(item):
     """Open the menu and choose Find in page (0), Zoom in (1), Zoom out (2), Reset zoom (3),
     Site permissions (4), Downloads (5), Add-ons (6), Reopen tabs at launch (7), Start page in new
-    tabs (8) or Suggest from history (9)."""
+    tabs (8), Suggest from history (9) or Keyboard shortcuts (10)."""
     click(780, 20)
     time.sleep(0.5)
     pixels("tools")
@@ -1735,8 +1735,10 @@ def asked_for():
 def answers():
     """Whether the picker shows Cancel as ready, with its text in full brightness."""
     at = pixels("picker")
-    seen = [at(x, y) for x in range(535, 595) for y in range(346, 361)]
-    return max(map(min, seen)) > 200 and sum(map(on_button, seen)) > len(seen) // 2
+    def ready(top):
+        seen = [at(x, y) for x in range(535, 595) for y in range(top, top + 15)]
+        return max(map(min, seen)) > 200 and sum(map(on_button, seen)) > len(seen) // 2
+    return ready(366) or ready(351)  # With three choices, or two.
 
 
 def answer_picker(*pressed):
@@ -4489,9 +4491,13 @@ def signing():
 def theming():
     # Qt gives a new palette only to the dialogs and menus that are open.
     for file in ("Browser.qml", "Chooser.qml", "Choices.qml", "PageDialog.qml"):
-        for popup in re.findall(r"^ *(?:Dialog|\w*Menu) \{\n.*\n.*\n",
+        for popup in re.findall(r"^ *(?:Dialog|Shortcuts|\w*Menu) \{\n.*\n.*\n",
                                 (Path(__file__).parents[1] / "src" / file).read_text(), re.M):
             assert " palette: " in popup, f"does not follow the theme:\n{popup}"
+    # Qt would read & and < in a name as formatting.
+    for text in re.findall(r"^ *(?:Button|ItemDelegate|MenuItem) \{\n(?:.*\n){,8}? *text: (.*)",
+                           (Path(__file__).parents[1] / "src/Browser.qml").read_text(), re.M):
+        assert "ata.name" not in text and "space.name" not in text or "plain(" in text, text
 
     def change(text):
         """Replace the folder with the theme's files, as Omarchy does."""
@@ -5169,6 +5175,889 @@ def choosing():
     print("PASS lists show at their fields at 2x scale")
 
 
+def rebinding():
+    def ctrl(key, *more):
+        """Press a key with Ctrl and more modifiers."""
+        held = ("ctrl", *more)
+        keys(*(word for name in held for word in ("-M", name)), "-k", key,
+             *(word for name in held for word in ("-m", name)))
+    def shortcuts():
+        tool(10)
+        wait("shortcuts", lambda: near(pixels("shortcuts")(395, 77), BUTTON), 10)
+    def row(number):
+        return 395, 77 + 29 * number
+    def saved():
+        path = profile / "session.json"
+        return json.loads(path.read_text()).get("shortcuts") if path.exists() else None
+    def kept(expected):
+        wait(f"saved shortcuts {expected}", lambda: saved() == expected, 10)
+    NEW, CLOSE, SIDEBAR = 0, 1, 8
+
+    with foxcult() as browser:
+        first_tab()
+        space("Personal")
+        title("")
+        visit("/note?other")
+        title("other")
+        space("Work")
+        title("")
+        for name in "one", "two", "three":
+            if name != "one":
+                new_tab()
+            visit(f"/note?{name}")
+            title(name)
+        for name in "one", "two", "three", "one":
+            ctrl("Tab")
+            title(name)
+        for name in "three", "two":
+            ctrl("Tab", "shift")
+            title(name)
+        write = ("-M", "ctrl", "l", "-m", "ctrl", "half")
+        keys(*write)
+        ctrl("Tab")  # The page has the keys afterwards.
+        title("three")
+        keys("k")
+        title("three k")
+        print("PASS Ctrl+Tab goes round the tabs of this Space, in both directions")
+
+        rows(3)
+        keys("-k", "F9")
+        wait("no sidebar", lambda: near(pixels("no-sidebar")(700, 300), (0x57, 0x41, 0x77)), 10)
+        keys("-k", "F9")
+        rows(3)
+        # Holding a key down for longer than the desktop waits before it repeats it.
+        keys("-M", "ctrl", "-P", "t", "-s", "1500", "-p", "t", "-m", "ctrl")
+        title("")
+        rows(4)
+        keys("-M", "ctrl", "-P", "w", "-s", "1500", "-p", "w", "-m", "ctrl")
+        rows(3)
+        title("three k")
+        print("PASS a key hides and shows the tabs, and one that is held down acts once")
+
+        shortcuts()
+        ctrl("t")  # Not behind the window.
+        click(*row(NEW))
+        ctrl("w")  # In use, so it is not taken, and nothing closes.
+        pixels("in-use")
+        keys("k")  # Pages need the letters.
+        pixels("refused")
+        ctrl("c")
+        kept({})
+        ctrl("k", "shift")
+        kept({"newTab": ["Ctrl+Shift+K"]})
+        pixels("changed")
+        # The row above got a second line, with the key that it had at first.
+        click(395, row(SIDEBAR)[1] + 15)
+        keys("-k", "BackSpace")
+        kept({"newTab": ["Ctrl+Shift+K"], "sidebar": []})
+        click(395, row(CLOSE)[1] + 15)
+        keys("-k", "Escape")  # Keeps the old key, and the window stays.
+        time.sleep(0.5)
+        click(395, row(CLOSE)[1] + 15)
+        ctrl("t")  # Free by now.
+        kept({"newTab": ["Ctrl+Shift+K"], "sidebar": [], "closeTab": ["Ctrl+T"]})
+        keys("-k", "Escape")
+        title("three k")
+        rows(3)
+        ctrl("k", "shift")
+        title("")
+        rows(4)
+        ctrl("t")
+        rows(3)
+        ctrl("w")
+        keys("-k", "F9")
+        title("three F9")  # The page has the key now.
+        rows(3)
+        print("PASS an action gets another key or none, but not one that is in use or that pages need")
+        close_window(browser)
+
+    with foxcult() as browser:
+        title("three")
+        ctrl("k", "shift")
+        title("")
+        rows(4)
+        ctrl("t")
+        rows(3)
+        title("three")
+        shortcuts()
+        click(585, row(NEW)[1] + 8)  # Reset. Its first key belongs to Close tab now.
+        kept({"sidebar": [], "closeTab": ["Ctrl+T"]})
+        pixels("taken")
+        click(530, 471)  # Reset all
+        kept({})
+        keys("-k", "Escape")
+        ctrl("t")
+        title("")
+        rows(4)
+        ctrl("w")
+        rows(3)
+        print("PASS the keys are kept after a restart, and can be reset")
+        close_window(browser)
+
+    session_file = profile / "session.json"
+    changed = json.loads(session_file.read_text())
+    changed["shortcuts"] = {"newTab": ["Ctrl+K", 7, "nonsense key"], "closeTab": ["Ctrl+K"],
+                            "reopenTab": "Ctrl+J", "gone": {}}
+    session_file.write_text(json.dumps(changed))
+    with foxcult() as browser:
+        title("three")
+        ctrl("k")  # Closes it. One key has one use.
+        rows(2)
+        close_window(browser)
+    print("PASS a damaged list of keys does no harm")
+
+
+PAGES["/rules"] = (
+    "<title>rules</title><style>body { margin: 0; background: #574177; height: 3000px } input, "
+    "button { position: absolute; margin: 0; box-sizing: border-box; left: 0; width: 200px; "
+    "height: 30px }</style><form action=/result method=post target=_top>"
+    "<input name=name id=name required style='top:0'>"
+    "<input name=mail id=mail type=email style='top:100px'><button style='top:200px'>Send</button>"
+    "</form><script>const say = text => { document.title = text; parent.postMessage(text, '*') };"
+    "addEventListener('focusin', event => event.target.id && say('at ' + event.target.id));"
+    "oninput = event => say(event.target.id + ' ' + event.target.value);"
+    "const form = document.forms[0];"
+    "if (location.search === '?novalidate') form.noValidate = true;"
+    "if (location.search === '?custom') { form.elements.name.value = 'x';"
+    "form.elements.name.setCustomValidity('<b>Not</b> that name,\\nanother one') }"
+    "say('rules')</script>")
+PAGES["/titles"] = (
+    "<title>titles</title><style>body { margin: 0; background: #574177; height: 3000px } a, div, "
+    "select { position: absolute; margin: 0; left: 0; width: 200px; height: 30px }</style>"
+    "<a href=/plain title='first line&#10;&lt;b&gt;second&lt;/b&gt;'>link</a>"
+    "<div style='top:100px' title='" + "A very long title that has to be wrapped. " * 40 + "'>"
+    "<span>long</span></div><div style='top:440px; left:400px' title='At the corner of the page, "
+    "where it has to move to stay inside.'>corner</div>"
+    "<select style='top:200px' title='Choose a fruit'><option>apple<option>lime</select>")
+for name in "rules", "titles":
+    PAGES[f"/framed-{name}"] = (
+        "<title>framing</title><body style='margin:0;background:#21564c'><script>"
+        "onmessage = event => document.title = event.data;"
+        "document.write(`<iframe style='position:absolute;left:100px;top:100px;width:300px;"
+        f"height:300px;border:0' src='http://localhost:${{location.port}}/{name}'></iframe>`)</script>")
+
+
+def explaining():
+    def note():
+        """The edges of what shows in the theme's tooltip colors, or None."""
+        at = pixels("note")
+        found = [(x, y) for x in range(0, 800, 2) for y in range(0, 520, 2) if near(at(x, y), TIP)]
+        if found:
+            xs, ys = zip(*found)
+            return min(xs), min(ys), max(xs), max(ys)
+
+    def shown(what="note", left=0, right=600, top=None):
+        """Wait for a note inside these edges, at this height."""
+        def check():
+            edges = note()
+            if edges and edges[0] >= left and edges[2] < right and edges[1] > 40 and (
+                    top is None or abs(edges[1] - top) <= 4):
+                return edges
+        return wait(f"{what} shows", check, 10)
+
+    def gone(what="note"):
+        wait(f"{what} goes", lambda: note() is None, 10)
+
+    def send(x=100, y=255):
+        click(x, y)
+
+    def rest(x, y, **where):
+        session.pointer.move(x, y)
+        return shown(**where)
+
+    def rules(query=""):
+        visit(f"/rules{query}")
+        title("rules")
+        pixel()
+
+    def pixel(x=500, y=450, color=CHOICE):
+        wait("drawn page", lambda: near(pixels("page")(x, y), color), 10)
+        time.sleep(0.5)
+
+    for folder in (profile.parent, profile):
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with foxcult() as browser:
+        first_tab()
+        rules()
+        FORMS.clear()
+        send()
+        title("at name", 10)
+        below = shown("message below the empty field", top=70)
+        pixels("required")
+        keys("a")
+        title("name a", 10)
+        gone()
+        click(100, 155)
+        keys("wrong")
+        title("mail wrong", 10)
+        send()
+        title("at mail", 10)
+        shown("message below the wrong address", top=170)
+        pixels("email")
+        assert not FORMS, FORMS
+        print("PASS a form with a missing or wrong value is not sent, and the field says why")
+
+        keys("-k", "Escape")
+        gone()
+        send()
+        shown()
+        click(500, 400)
+        gone()
+        send()
+        shown()
+        session.pointer.move(400, 400)
+        session.pointer.wheel(3)
+        gone()
+        session.pointer.wheel(-6)
+        time.sleep(1)
+        send()
+        shown()
+        new_tab()
+        gone()
+        close_tab()
+        title("at mail")
+        send()
+        shown()
+        keys("-M", "ctrl", "l", "-m", "ctrl")
+        gone()
+        click(100, 155)
+        keys("-M", "ctrl", "a", "-m", "ctrl")
+        keys("a@example.org")
+        title("mail a@example.org", 10)
+        send()
+        wait("sent form", lambda: FORMS == [b"name=a&mail=a%40example.org"], 10)
+        title("result")
+        gone()
+        print("PASS the message goes with Escape, a click, scrolling and another tab, and a "
+              "corrected form is sent")
+
+        FORMS.clear()
+        rules("?custom")
+        send()
+        title("at name", 10)
+        edges = shown("the page's own message", top=70)
+        assert edges[3] - edges[1] > 28, edges  # Two lines.
+        pixels("custom")
+        assert not FORMS, FORMS
+        rules("?novalidate")
+        send()
+        wait("unchecked form", lambda: FORMS == [b"name=&mail="], 10)
+        print("PASS a page's own message shows as plain text, and novalidate still sends")
+
+        FORMS.clear()
+        visit("/framed-rules")
+        title("rules")
+        pixel(300, 300)
+        send(200, 355)
+        title("at name", 10)
+        shown("message in a frame", left=100, top=170)
+        pixels("frame-message")
+        assert not FORMS, FORMS
+
+        rules()
+        new_tab()
+        visit("/plain")
+        title("plain")
+        tab_menu(0, 4)  # The rules, at the right of the plain page.
+        title("rules")
+        time.sleep(1)
+        send(350, 255)  # From the other half.
+        title("at name", 10)
+        shown("message in the right half", left=300, top=73)
+        pixels("split-message")
+        assert not FORMS, FORMS
+        click(150, 300)
+        title("plain")
+        gone()
+        close_tab()
+        title("at name")
+        print("PASS the message shows in another site's frame and in its half of a split view")
+
+        visit("/titles")
+        title("titles")
+        pixel()
+        edges = rest(100, 55, what="title")
+        assert 70 <= edges[1] <= 82, edges
+        assert edges[3] - edges[1] > 28, edges  # Two lines.
+        pixels("title")
+        session.pointer.move(400, 300)
+        gone("title")
+        rest(100, 55)
+        keys("x")
+        gone("title")
+        session.pointer.move(400, 300)
+        rest(100, 55)
+        session.pointer.wheel(1)
+        gone("title")
+        session.pointer.wheel(-4)
+        time.sleep(1)
+        session.pointer.move(400, 300)
+        rest(100, 55)
+        session.pointer.move(700, 300)  # To the sidebar.
+        gone("title")
+        rest(110, 55)  # Gecko takes the place where it last saw the pointer for no move.
+        click(100, 55, right=True)
+        gone("title")
+        time.sleep(1.5)
+        assert note() is None
+        keys("-k", "Escape")
+        session.pointer.move(400, 300)
+        print("PASS a title shows as plain text where the pointer rests, and goes on moving away, "
+              "typing and scrolling")
+
+        edges = rest(20, 155, what="long title")
+        assert edges[2] - edges[0] <= 402 and edges[3] - edges[1] > 100, edges
+        pixels("long-title")
+        session.pointer.move(400, 300)
+        gone("title")
+        edges = rest(590, 495, what="title at the corner")
+        assert edges[3] < 495, edges  # Above the pointer.
+        pixels("corner-title")
+        session.pointer.move(400, 300)
+        gone("title")
+        click(100, 255)  # Opens the list.
+        session.pointer.move(20, 255)
+        time.sleep(1.5)
+        assert note() is None
+        keys("-k", "Escape")
+        session.pointer.move(400, 300)
+        rest(100, 55)
+        click(100, 55)  # Follows the link.
+        title("plain")
+        gone("title")
+        print("PASS a long title wraps inside the page, and none shows over a list or after leaving")
+
+        visit("/framed-titles")
+        title("framing")
+        pixel(300, 300)
+        rest(200, 155, what="title in a frame", left=100)
+        pixels("frame-title")
+        session.pointer.move(500, 300)
+        gone("title")
+        visit("/titles")
+        title("titles")
+        new_tab()
+        visit("/plain")
+        title("plain")
+        tab_menu(0, 4)
+        title("titles")
+        time.sleep(1)
+        rest(350, 55, what="title in the other half", left=300)
+        pixels("split-title")
+        session.pointer.move(150, 300)
+        gone("title")
+        print("PASS titles show in another site's frame and in either half of a split view")
+
+
+def layouts():
+    file = profile / "session.json"
+    def tabs(container=2):
+        """A Space's saved tabs in order: address, group's name, pinned and key."""
+        saved = json.loads(file.read_text())
+        names = {group["id"]: group["name"] for group in saved["groups"]}
+        return [(tab["history"][tab["index"]]["url"].removeprefix(site), names.get(tab["group"], ""),
+                 tab["pinned"], tab["key"]) for tab in saved["tabs"] if tab["container"] == container]
+    def arranged():
+        """What a layout remembers of Work, beyond its tabs."""
+        saved = json.loads(file.read_text())
+        keys_of = [tab["key"] for tab in saved["tabs"] if tab["container"] == 2]
+        return (tabs(), [(group["name"], group["collapsed"]) for group in saved["groups"]],
+                [(keys_of.index(split["left"]), keys_of.index(split["right"]),
+                  round(split["ratio"], 1)) for split in saved["splits"]])
+    def names():
+        work = next(space for space in spaces() if space["container"] == 2)
+        return [layout["name"] for layout in work["layouts"]]
+    def sidebar():
+        """The rows of the current Space in the sidebar."""
+        session.pointer.move(300, 100)
+        at = pixels("sidebar")
+        return [at(x, y) for x in range(604, 800, 2) for y in range(196, 520, 2)]
+    def shown(picture):
+        # Text is not always smoothed to the same shade twice.
+        wait("the saved sidebar", lambda: all(map(near, sidebar(), picture)), 20)
+    def halves():
+        def split():
+            at = pixels("layout")
+            return near(at(392, 400), ONE) and near(at(408, 400), TWO)
+        wait("the split with its divider moved", split, 20)
+    def space_menu(item):
+        """Right-click the Work Space and choose Save layout (0) or what follows it."""
+        click(700, below(58), right=True)
+        time.sleep(0.5)
+        pixels("space-menu")
+        click(700, below(58) + 15 + 29 * item)
+    def save(name):
+        space_menu(0)
+        dialog()
+        keys(name, "-k", "Return")
+        dialog(False)
+        wait("saved layout", lambda: name in names())
+    def quiet(since=2):
+        time.sleep(since)
+        assert not REQUESTS, f"a page loaded: {REQUESTS}"
+
+    with foxcult() as browser:
+        first_tab()
+        space("Personal")
+        title("")
+        visit("/note?personal")
+        title("personal")
+        space("Work")
+        title("")
+        visit("/note?mail")
+        title("mail")
+        for path in ("/tall?one", "/tall?two", "/note?same", "/note?same"):
+            new_tab()
+            visit(path)
+            title(f"{path[6:]} 0" if path.startswith("/tall") else path[6:])
+        tab_menu(0, 2)  # Pin mail.
+        tab_menu(4, 3)  # Group
+        time.sleep(0.5)
+        click(500, menu_item(4, 3))  # New group
+        dialog()
+        keys("Reading", "-k", "Return")
+        dialog(False)
+        GROUPS.append(4)
+        click(*tab(1))
+        title("one 0")
+        click(*group(0))
+        tab_menu(2, 4)  # Show beside current tab
+        title("two 0")
+        session.pointer.move(300, 300)
+        session.pointer.event(2, "II", 0x110, 1)
+        for x in 330, 370, 400:
+            session.pointer.move(x, 300)
+        session.pointer.event(2, "II", 0x110, 0)
+        click(*tab(1))
+        title("one 0")
+        halves()
+        time.sleep(1)
+        picture = sidebar()
+        save("Morning")
+        wanted = arranged()
+        assert [tab[:3] for tab in wanted[0]] == [
+            ("/note?mail", "", True), ("/tall?one", "", False), ("/tall?two", "", False),
+            ("/note?same", "", False), ("/note?same", "Reading", False)], wanted
+        assert wanted[1:] == ([("Reading", True)], [(1, 2, 0.7)]), wanted
+        assert len({tab[3] for tab in wanted[0]}) == 5, wanted
+        personal = tabs(1)
+
+        def disarrange():
+            tab_menu(1, 4)  # End split view
+            tab_menu(0, 2)  # Unpin mail.
+            click(*tab(1))
+            title("one 0")
+            step("Next")
+            x, y = group(0)
+            click(x, y, right=True)
+            time.sleep(0.5)
+            click(x, y + 15 + 29)  # Ungroup tabs
+            GROUPS.clear()
+        disarrange()
+        click(*tab(4))
+        title("same")
+        close_tab()
+        click(*tab(2))
+        title("one 0")
+        save("Messy")  # It also writes what the Space now holds.
+        assert len(tabs()) == 4 and arranged() != wanted, arranged()
+        assert names() == ["Morning", "Messy"], names()
+        REQUESTS.clear()
+        space_menu(1)  # Restore Morning
+        GROUPS.append(4)
+        wait("restored layout", lambda: arranged() == wanted, 20)
+        halves()
+        title("one 0")
+        shown(picture)
+        quiet()
+        print("PASS a layout brings back order, pins, groups, the split and the active tab, and the "
+              "closed page unloaded, with its key")
+        space_menu(1)
+        quiet()
+        assert arranged() == wanted and tabs(1) == personal, arranged()
+        shown(picture)
+        print("PASS restoring again changes and loads nothing, and Personal stays as it was")
+        close_window(browser)
+
+    with foxcult() as browser:
+        title("one 0", 60)
+        halves()
+        shown(picture)
+        print("PASS a split view and its divider survive a restart, with both pages loaded")
+        disarrange()
+        space_menu(1)
+        GROUPS.append(4)
+        wait("restored layout", lambda: arranged() == wanted, 20)
+        halves()
+        shown(picture)
+        assert tabs(1) == personal, tabs(1)
+        print("PASS after a restart a layout finds its tabs by their keys, also two with one address")
+        click(*tab(0))
+        title("mail")
+        visit("/note?elsewhere")
+        title("elsewhere")
+        click(*tab(1))
+        title("one 0")
+        REQUESTS.clear()
+        space_menu(1)
+        wait("the saved page beside the one gone elsewhere", lambda: [tab[:3] for tab in tabs()] == [
+            ("/note?mail", "", True), ("/note?elsewhere", "", True),
+            *[tab[:3] for tab in wanted[0][1:]]], 20)
+        quiet()
+        assert [tab[3] for tab in tabs()][1] == wanted[0][0][3], tabs()
+        print("PASS a tab that has gone elsewhere stays, and the layout's page opens beside it")
+        click(700, 58, right=True)
+        time.sleep(0.5)
+        click(700, 58 + 15 + 29 * 3)  # Delete layout
+        time.sleep(0.5)
+        pixels("delete-menu")
+        click(500, 58 + 15 + 29 * 4)  # Messy
+        wait("deleted layout", lambda: names() == ["Morning"])
+        print("PASS a layout can be deleted")
+        close_window(browser)
+
+    saved = json.loads(file.read_text())
+    broken = {"name": "Broken", "active": "no", "groups": 7,
+              "splits": [{"left": 9, "right": "one"}, None, {"left": 0, "right": 1}, {"left": 1, "right": 0}],
+              "tabs": [{"url": "file:///etc/hostname", "title": "<b>Local</b> file", "key": 5},
+                       {"url": f"{site}/note?extra", "title": "extra", "essential": "extra"}, "tab"]}
+    saved["essentials"] = [{"id": "extra", "name": "Extra", "url": f"{site}/note?extra", "container": -1}]
+    ESSENTIALS.append("Extra")
+    for item in saved["spaces"]:
+        item["layouts"] = (item["layouts"] + [3, None, {"name": 4}, {"name": "Empty", "tabs": "no"},
+                                              broken]) if item["container"] == 2 else "nonsense"
+    saved["splits"] += [1, {"left": 2}, {"left": "gone", "right": "gone", "ratio": "half"}]
+    file.write_text(json.dumps(saved))
+    with foxcult() as browser:
+        title("one 0", 60)
+        halves()
+        space_menu(2)  # Restore Broken
+        dialog()
+        pixels("not-opened")
+        title("extra")
+        keys("-k", "Escape")
+        dialog(False)
+        assert ("/note?extra", None) in REQUESTS, REQUESTS
+        save("Again")
+        saved = json.loads(file.read_text())
+        layout = next(space for space in saved["spaces"] if space["container"] == 2)["layouts"][-1]
+        for tabs_of in saved["tabs"], layout["tabs"]:
+            assert [tab["essential"] for tab in tabs_of].count("extra") == 1, tabs_of
+        print("PASS damaged layouts do not stop Foxcult, and a page that cannot open is reported "
+              "while the rest is restored")
+        close_window(browser)
+
+
+# The box says whether the pointer is in it, and the page follows a drag that starts in the box.
+PAGES["/hover"] = (
+    "<title>hover</title><style>body { margin: 0; background: #574177; height: 100vh } #box { "
+    "position: absolute; left: 0; top: 100px; width: 200px; height: 100px; background: #21564c } "
+    "#box:hover { background: #2e9e4f }</style><div id=box></div><script>"
+    "const say = text => { document.title = text; parent.postMessage(text, '*') };"
+    "box.onmouseenter = () => say('in'); box.onmouseleave = () => say('out');"
+    "document.documentElement.onmouseleave = () => say('left');"
+    "onmousemove = event => event.buttons && say(event.clientX >= innerWidth ? 'beyond' : 'drag')</script>")
+PAGES["/framed-hover"] = (
+    "<title>framing</title><body style='margin:0;background:#574177'><script>"
+    "onmessage = event => document.title = event.data;"
+    "document.write(`<iframe style='position:absolute;left:0;top:0;width:300px;height:300px;border:0' "
+    "src='http://localhost:${location.port}/hover'></iframe>`)</script>")
+
+
+def hovering():
+    BOX, OVER = (0x21, 0x56, 0x4c), (0x2e, 0x9e, 0x4f)
+
+    def box(color, x=100):
+        wait(f"box in {color}", lambda: near(pixels("box")(x, 190), color), 10)
+
+    def button(down):
+        session.pointer.event(2, "II", 0x110, down)
+
+    with foxcult() as browser:
+        first_tab()
+        for path in "/hover", "/framed-hover":
+            session.pointer.move(700, 400)
+            visit(path)
+            box(BOX)
+            time.sleep(1)  # A new frame takes a moment to get the pointer.
+            for outside in (700, 400), (100, 20):  # The sidebar and the toolbar
+                session.pointer.move(100, 190)
+                title("in", 10)
+                box(OVER)
+                session.pointer.move(*outside)
+                title("left", 10)
+                box(BOX)
+        session.pointer.move(100, 190)
+        title("in", 10)
+        tool(5)  # Downloads, over the page
+        title("left", 10)
+        dialog()
+        keys("-k", "Escape")
+        dialog(False)
+        print("PASS a page hears at once of the pointer coming and leaving, also in another site's frame")
+
+        session.pointer.move(700, 400)
+        visit("/hover")
+        box(BOX)
+        session.pointer.move(100, 190)
+        title("in", 10)
+        button(1)
+        session.pointer.move(300, 190)
+        title("drag", 10)
+        session.pointer.move(700, 190)
+        title("beyond", 10)
+        button(0)
+        session.pointer.move(700, 200)
+        title("left", 10)
+        print("PASS a drag goes on outside the page until the button is up")
+
+        new_tab()
+        visit("/plain")
+        title("plain")
+        tab_menu(0, 4)  # Show beside current tab
+        box(BOX, 400)
+        session.pointer.move(400, 190)
+        box(OVER, 400)
+        session.pointer.move(100, 190)
+        box(BOX, 400)
+        session.pointer.move(400, 190)
+        box(OVER, 400)
+        session.pointer.move(700, 400)
+        box(BOX, 400)
+        print("PASS the pointer is in one half of a split view at a time, or in none")
+        close_window(browser)
+
+
+def ruling():
+    file = profile / "session.json"
+    def stored_rules():
+        return json.loads(file.read_text()).get("rules")
+    def edit_session(change):
+        session = json.loads(file.read_text())
+        change(session)
+        file.write_text(json.dumps(session))
+    def asks_nothing_and_cancel(name):
+        """The picker shows, and nothing was requested."""
+        wait("picker", answers)
+        pixels(name)
+        assert len(asked_for()) == count, asked_for()
+        keys("-k", "Escape")
+        time.sleep(0.5)
+    def dialog(shown=True):
+        # Like dialog(), but to the right of the longest address here.
+        wait("dialog" if shown else "closed dialog",
+             lambda: shown == (pixels("dialog")(560, 20) != FIELD), 10)
+
+    extra = ThreadingHTTPServer(("127.0.0.1", 0), Server)
+    threading.Thread(target=extra.serve_forever, daemon=True).start()
+    port = server.server_port
+    with foxcult() as browser:
+        first_tab()
+        space("Personal")
+        title("")
+        visit("/login?user=Personal")
+        title("login user=Personal")
+        space("Work")
+        title("")
+        visit("/login?user=Work")
+        title("login user=Work")
+        send(f"{site}/who?n=unticked")
+        answer_picker("-k", "Down", "-k", "Return")  # Personal.
+        title("who user=Personal")
+        requested(1)
+        assert stored_rules() == [], stored_rules()
+        space("Work")
+        title("login user=Work")
+        send(f"{site}/who?n=make")
+        time.sleep(0.5)
+        pixels("picker-unticked")
+        # Keys that arrive early tick nothing.
+        keys("-k", "Tab", "-k", "space", "-s", "300", "-k", "Return")
+        answer_picker("-k", "Down", "-k", "Tab", "-k", "space")
+        time.sleep(0.3)
+        pixels("picker-ticked")
+        requested(1)
+        keys("-k", "Return")  # Personal, and the rule.
+        title("who user=Personal")
+        requested(2)
+        wait("the rule", lambda: stored_rules() == [{"host": "127.0.0.1", "container": 1}])
+        print("PASS a rule is made only by ticking the box, which early keys do not")
+
+        space("Work")
+        title("login user=Work")
+        # Another port is the same host.
+        send(f"http://127.0.0.1:{extra.server_port}/who?n=warm")
+        title("who user=Personal")
+        requested(3)
+        assert asked_for()[2] == ("warm", "user=Personal"), asked_for()
+        space("Work")
+        title("login user=Work")
+        close_window(browser)
+    tabs = json.loads(file.read_text())["tabs"]
+    assert [tab["container"] for tab in tabs].count(2) == 1, tabs
+    print("PASS a link to the rule's host opens in its Space at once, and leaves the tab as it was")
+
+    LOGINS.clear()
+    with foxcult(f"{site}/who?n=cold") as browser:
+        wait("its link", lambda: asked_for()[-1][0] == "cold", 60)
+        title("who user=Personal", 60)
+        requested(4)
+        assert asked_for()[3] == ("cold", "user=Personal"), asked_for()
+        close_window(browser)
+    print("PASS a link given at launch follows the rule too")
+
+    damaged = [None, "localhost", [], {}, {"host": "localhost"}, {"container": 1},
+               {"host": "localhost", "container": "1"}, {"host": "localhost", "container": -1},
+               {"host": "localhost", "container": 1.5},
+               {"host": "localhost", "container": 1, "path": "/"},
+               {"host": "LOCALHOST", "container": 1}, {"host": "localhost:80", "container": 1},
+               {"host": "a@localhost", "container": 1}, {"host": "bücher.localhost", "container": 1}]
+    good = [{"host": "localhost", "container": 1},
+            {"host": "xn--bcher-kva.localhost", "container": 1}]
+    edit_session(lambda saved: saved.update(
+        rules=damaged + good + [{"host": "localhost", "container": 2}]))
+    with foxcult() as browser:
+        title("who user=Personal", 60)
+        wait("damaged entries gone", lambda: stored_rules() == good)
+        space("Work")
+        title("login user=Work")
+        count = len(asked_for())
+        # The host is what counts, in the form that Gecko loads, and nothing that only looks like it.
+        for number, host in enumerate((
+                "127.0.0.1", "localhost.", "www.localhost", "localhost.evil.localhost",
+                "evil-localhost.localhost", "localhost@127.0.0.1", "xn--bcher-kva.localhost.",
+                "bucher.localhost", "b\u00fccher.evil.localhost")):
+            send(f"http://{host}:{port}/who?n=alike")
+            asks_nothing_and_cancel(f"alike-{number}")
+            title("login user=Work")
+        requested(count)
+        print("PASS a host that only looks like the rule's asks, and nothing is requested first")
+
+        for host in ("LOCALHOST", "B\u00dcCHER.localhost", "xn--bcher-kva.localhost",
+                     "someone@localhost"):
+            send(f"http://{host}:{port}/who?n=same")
+            count += 1
+            requested(count)
+            title("who")  # Personal, which has no login for this host.
+            space("Work")
+            title("login user=Work")
+        print("PASS the same host in another spelling follows the rule")
+
+        send(f"http://localhost:{port}/who?n=one")
+        send(f"{site}/who?n=two")
+        send(f"http://localhost:{port}/who?n=three")
+        requested(count + 1)
+        wait("picker", answers)
+        time.sleep(0.5)
+        assert len(asked_for()) == count + 1, asked_for()
+        keys("-k", "Escape")
+        count += 2
+        requested(count)
+        assert [name for name, _ in asked_for()[-2:]] == ["one", "three"], asked_for()
+        print("PASS links in a row are taken in turn, and one without a rule holds the next")
+
+        space("Work")
+        title("login user=Work")
+        def rules_dialog():
+            click(780, 20)
+            time.sleep(0.5)
+            click(700, 55 + 29 * 11)  # Site rules, the menu's last entry.
+            dialog()
+        rules_dialog()
+        pixels("rules")
+        # The first row's Space, from Personal up to Work.
+        keys("-k", "space", "-s", "300", "-k", "Up", "-k", "Return")
+        wait("the changed rule", lambda: stored_rules()[0] == {"host": "localhost", "container": 2})
+        time.sleep(0.5)
+        pixels("rules-changed")
+        keys("-k", "Tab", "-k", "space")  # The row kept the keys. Its Remove.
+        wait("the removed rule", lambda: stored_rules() == good[1:])
+        time.sleep(0.5)
+        pixels("rules-removed")
+        keys("-k", "Escape")
+        dialog(False)
+        title("login user=Work")
+        send(f"http://localhost:{port}/who?n=removed")
+        asks_nothing_and_cancel("removed")
+        send(f"http://b\u00fccher.localhost:{port}/who?n=kept")
+        count += 1
+        requested(count)
+        title("who")
+        print("PASS a rule can be changed and removed with the keyboard")
+        space("Work")
+        title("login user=Work")
+        close_window(browser)
+
+    ruled = [{"host": "127.0.0.1", "container": 2}, {"host": "localhost", "container": 99}]
+    def archive(saved):
+        saved["rules"] = ruled
+        next(space for space in saved["spaces"] if space["container"] == 2)["archived"] = True
+        for saved_tab in saved["tabs"]:
+            saved_tab["used"] = saved_tab["used"] + 1000 * (saved_tab["container"] == 1)
+    edit_session(archive)
+    SPACES.remove("Work")
+    with foxcult() as browser:
+        titled(r".+ — Foxcult")
+        time.sleep(2)
+        space("Personal")
+        titled(r".+ — Foxcult")
+        visit("/login?user=Personal")
+        title("login user=Personal")
+        count = len(asked_for())
+        send(f"http://localhost:{port}/who?n=gone")
+        asks_nothing_and_cancel("unknown-space")
+        print("PASS a rule whose Space is not known asks")
+
+        send(f"{site}/who?n=archived")
+        dialog()
+        time.sleep(1)
+        pixels("archived")
+        assert len(asked_for()) == count, asked_for()
+        keys("-k", "Escape")
+        asks_nothing_and_cancel("archived-picker")
+        title("login user=Personal")
+        requested(count)
+        assert stored_rules() == ruled, stored_rules()
+        send(f"{site}/who?n=restored")
+        dialog()
+        time.sleep(1)
+        keys("-k", "Tab", "-k", "Tab", "-k", "space")  # Open
+        count += 1
+        requested(count)
+        assert asked_for()[-1] == ("restored", "user=Work"), asked_for()
+        title("who user=Work")
+        SPACES.insert(0, "Work")
+        print("PASS a link to an archived Space waits until it is open again, or asks on Cancel")
+        space("Personal")
+        title("login user=Personal")
+        close_window(browser)
+
+    lose(2)
+    with foxcult(f"{site}/who?n=missing") as browser:
+        title("login user=Personal", 60)
+        wait("missing Space", lambda: spaces()[0]["missing"])
+        dialog()
+        time.sleep(1)
+        pixels("missing")
+        assert len(asked_for()) == count, asked_for()
+        keys("-k", "Escape")
+        asks_nothing_and_cancel("missing-picker")
+        title("login user=Personal")
+        requested(count)
+        send(f"{site}/who?n=repaired")
+        dialog()
+        time.sleep(1)
+        keys("-k", "Tab", "-k", "Tab", "-k", "space")  # Repair
+        count += 1
+        requested(count)
+        assert asked_for()[-1] == ("repaired", "user=Work"), asked_for()
+        title("who user=Work")
+        space("Personal")
+        title("login user=Personal")
+        close_window(browser)
+    print("PASS a link to a missing Space waits for the repair, or asks on Cancel")
+
+
 def paged(shown=True):
     """Whether the selected tab's page, without a split, shows a dialog over it."""
     def check():
@@ -5421,7 +6310,7 @@ def dialogs():
 PARTS = [sessions, arranging, closing, ordering, grouping, linking, sending, interrupting, showing,
          essentials, assigning, pages, suggesting, finding, addons, updates, saving, starting,
          splitting, halves, filling, menus, clicking, installing, theming, signing, warning, choosing,
-         dialogs]
+         rebinding, explaining, layouts, hovering, ruling, dialogs]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

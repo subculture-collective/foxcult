@@ -297,6 +297,14 @@ that a chosen option is still the one that was shown, as the page can change its
 module turns off `browser.formfill.enable`, so suggestions come only from the page's `<datalist>`,
 and turns on `dom.forms.html_color_picker.enabled`, which only Nightly sets.
 
+`Messages.sys.mjs` shows why a form was not sent, and title texts. Gecko sends a form with a field
+that it does not accept unless a chrome listener cancels `MozInvalidForm`, so `ValidationChild.sys.mjs`
+does that in the field's frame, after Firefox's `FormValidationChild`, which is part of Firefox's own
+interface and not of this engine. For titles, Gecko's own code finds the text, waits for the pointer to
+rest and asks the chrome window's `XULBrowserWindow` to show it, from every frame, so the module sets
+one with the three methods of `nsIXULBrowserWindow`. It also turns on `browser.chrome.toolbar_tips`,
+which EmbedLite turns off. `src/Notes.qml` draws both inside the page's half.
+
 `Links.sys.mjs` opens links in new tabs, for that menu and for a click with the middle button, Ctrl or
 Shift, which Gecko leaves to the browser. Firefox's `ClickHandlerChild` reports such a click unless the
 page handled it. It lets a script open one link for each real click. The tab opens through the chrome
@@ -321,6 +329,15 @@ address bar. New text ends a search that still runs. The host adds open tabs and
 its title changes. EmbedLite keeps that history only for a restored tab that has not loaded yet.
 The host saves the tabs in `session.json` in the profile and passes them to `RestoreTabs` at the
 next launch. `used` orders the tabs by when each was last selected.
+
+Each saved tab has a `key` that stays its own across launches, as Gecko's tab IDs do not. `splits`
+names the pairs that show side by side by those keys, with the left half's part of the width. Gecko
+loads a restored tab only when it is selected, not when it shows beside the selected one, so the host
+selects the other half for a moment first. Each Space in `spaces` has its `layouts`: their tabs with
+`key`, address, title, pin and group, then the groups, the splits by the tabs' places in the layout
+and the active tab's place. A layout finds its open tabs by key and address, and then by address
+alone. `RestoreTabs` selects one of the tabs that it adds to a running window, so restoring a layout
+adds a blank one for that and closes it again.
 
 The host keeps the order of the tabs and which are pinned. Gecko cannot move a tab's browser without
 loading its page again. Add-ons therefore see the tabs in Gecko's order until the next launch, and
