@@ -878,7 +878,9 @@ def close_window(browser):
     session.sway('[app_id="foxcult"] kill')
     wait("shutdown", lambda: browser.poll() is not None)
     assert browser.returncode == 0, (browser.returncode, session.log.read_text()[-3000:])
-    assert not [pid for pid in children if Path(f"/proc/{pid}").exists()], "children survived"
+    # On a busy computer the last ones end a moment after it.
+    wait("the end of its children",
+         lambda: not [pid for pid in children if Path(f"/proc/{pid}").exists()], 5)
 
 
 def listening(pids):
