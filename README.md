@@ -71,7 +71,8 @@ Foxcult.
 Go back to your former browser if you chose Foxcult, close it, then delete what was installed:
 
 ```sh
-rm -r ~/.local/lib/foxcult ~/.local/bin/foxcult ~/.local/share/applications/foxcult.desktop \
+rm -r ~/.local/lib/foxcult ~/.local/bin/foxcult ~/.local/bin/foxcultctl \
+  ~/.local/share/applications/foxcult.desktop \
   ~/.local/share/icons/hicolor/scalable/apps/foxcult.svg
 ```
 
@@ -358,13 +359,44 @@ login. Foxcult's own shortcuts win: Ctrl+Shift+A opens the add-on window unless 
 A right click in a page also shows what add-ons offer for that spot. An add-on with several entries
 has them in a submenu under its name.
 
+## Agent access
+
+A script or an AI agent on your computer can see tabs that you choose. So far it sees only their
+titles and addresses. This is off until you turn it on under **Agent access** in the **☰** menu.
+
+```sh
+foxcultctl tabs
+foxcultctl --name "My script" run ./script.sh
+```
+
+Foxcult then asks what the program may see: only the current tab, or all tabs of one Space, also ones
+you open there later. The question names what started the program. A program chooses its own name, so
+do not take that as proof. It learns nothing before you allow it.
+
+`tabs` asks, prints the tabs as JSON and ends. `run` asks once for a whole command: until that ends,
+each `foxcultctl tabs` inside it uses the same answer, without another question. A tab keeps its
+number for as long as the grant lasts.
+
+While a program sees tabs, the toolbar shows **⇄**. Click it to see which programs those are and to
+revoke what you allowed. A grant also ends when the program does, when its tab closes and when you
+close Foxcult. It is never saved.
+
+`foxcultctl` ends with 3 if you did not allow it or the grant has ended, and with 4 if Foxcult is not
+running or does not take questions. In the build folder it is `./build/foxcultctl`.
+
+Programs talk to Foxcult through the socket `$XDG_RUNTIME_DIR/foxcult/agents`, which only your user
+can open, and [agents.h](src/agents.h) describes what they say. This keeps apart programs that go
+through it. It cannot hold back a program that reads Foxcult's profile from your disk, which any
+program of your user can do unless something else confines it.
+
 ## Profile
 
 Foxcult keeps logins, history and settings in `$XDG_DATA_HOME/foxcult/profile`, normally
 `~/.local/share/foxcult/profile`. The directory must be private to your user. Foxcult
 refuses linked paths and a directory with another program’s files. While the profile is in use, a
 second launch hands its address to the first. Your Spaces with their layouts, your Essentials, the
-shortcuts, your site rules and the tabs to reopen are saved there in `session.json`.
+shortcuts, your site rules, whether programs may ask for tabs, and the tabs to reopen are saved there
+in `session.json`.
 
 `./build/foxcult --disposable` uses a temporary profile and deletes it on exit.
 
@@ -375,16 +407,16 @@ ctest --test-dir build --output-on-failure
 tests/app.py build [SCREENSHOT_DIRECTORY [PART]]
 ```
 
-CTest checks the launcher, the profile rules and the handover to a running Foxcult without an
-engine. `tests/app.py` runs the real browser in a private headless Sway with its own home, and tests
+CTest checks the launcher, the profile rules, the handover to a running Foxcult and which program sees
+which tabs, all without an engine. It needs Python 3. `tests/app.py` runs the real browser in a private headless Sway with its own home, and tests
 sound with a private PipeWire that has no real sound card. It needs Sway, wtype, grim, wl-clipboard,
 PipeWire, WirePlumber, pipewire-pulse, libpulse, qtengine, dbus, xdg-utils, openssl and nss. It takes
-about two minutes, because Gecko checks for add-on updates at most twice a minute. Its thirty-three parts run
+about two minutes, because Gecko checks for add-on updates at most twice a minute. Its thirty-four parts run
 at the same time: `sessions`, `arranging`, `closing`, `ordering`, `grouping`, `splitting`,
 `halves`, `filling`, `linking`, `sending`, `interrupting`, `showing`, `essentials`, `assigning`,
 `pages`, `suggesting`, `finding`, `addons`, `updates`, `saving`, `starting`, `menus`, `clicking`,
 `installing`, `theming`, `signing`, `warning`, `choosing`, `rebinding`, `explaining`, `layouts`,
-`hovering` and `ruling`. Name one to run only that part, as in `tests/app.py build "" pages`.
+`hovering`, `ruling` and `granting`. Name one to run only that part, as in `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.
