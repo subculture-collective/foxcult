@@ -105,7 +105,8 @@ answer, a window says so and shows the address for you to copy.
 
 Only programs running as your user can send an address, through a socket in Foxcult's private data
 directory. Sending one can make Foxcult ask you about an `http` or `https` address and come to the
-front, but it cannot load a page, choose a Space or do anything else before you choose.
+front. A page loads only once you have chosen its Space, or at once if its host has a rule. So any of
+your programs can open a page of such a host with the logins that the rule's Space has.
 
 Each tab shows its site's icon, or the first letter of the site if it has none, and a spinner while
 the page loads. A tab you have not opened since launch shows the letter. While a tab plays sound it
