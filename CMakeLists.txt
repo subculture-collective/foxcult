@@ -14,7 +14,7 @@ endif()
 
 # The launcher reports problems with the engine. Test it against a stand-in engine.
 function(add_launcher name engine engine_build)
-    qt_add_executable(${name} src/launcher.cpp src/problem.cpp)
+    qt_add_executable(${name} src/launcher.cpp src/problem.cpp src/colors.cpp)
     target_link_libraries(${name} PRIVATE Qt6::Quick)
     target_compile_definitions(${name} PRIVATE FOXCULT_ENGINE="${engine}"
         FOXCULT_ENGINE_BUILD="${engine_build}" FOXCULT_BUILD="${CMAKE_BINARY_DIR}")
@@ -42,10 +42,10 @@ string(REPLACE "BuildID=" "" engine_build "${engine_build}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${FOXCULT_GECKO}/engine/platform.ini")
 add_launcher(foxcult "${FOXCULT_GECKO}/engine" "${engine_build}")
 
-find_package(Qt6 REQUIRED COMPONENTS GuiPrivate WaylandClient)
+find_package(Qt6 REQUIRED COMPONENTS GuiPrivate WaylandClient Widgets)
 pkg_check_modules(EngineLibraries REQUIRED IMPORTED_TARGET nspr egl gio-2.0)
 qt_add_executable(foxcult-browser src/main.cpp src/geckoview.cpp src/instance.cpp src/problem.cpp
-    src/profile.cpp src/programs.cpp src/awake.cpp
+    src/profile.cpp src/programs.cpp src/awake.cpp src/colors.cpp
     "${FOXCULT_GECKO}/view/src/qmessagepump.h" "${FOXCULT_GECKO}/view/src/qmessagepump.cpp"
     "${FOXCULT_GECKO}/view/src/EmbedQtKeyUtils.cpp"
     "${FOXCULT_GECKO}/view/src/runtime/qmozruntime_p.cpp")
@@ -66,7 +66,7 @@ set_target_properties(foxcult-browser PROPERTIES ENABLE_EXPORTS ON BUILD_RPATH "
 # libxul finds its own libraries through this executable, which only the older RPATH allows.
 target_link_options(foxcult-browser PRIVATE -Wl,--disable-new-dtags)
 target_link_directories(foxcult-browser PRIVATE "${FOXCULT_GECKO}/obj/dist/sdk/lib" "${FOXCULT_GECKO}/engine")
-target_link_libraries(foxcult-browser PRIVATE Qt6::Quick Qt6::GuiPrivate Qt6::WaylandClient PkgConfig::EngineLibraries
+target_link_libraries(foxcult-browser PRIVATE Qt6::Quick Qt6::Widgets Qt6::GuiPrivate Qt6::WaylandClient PkgConfig::EngineLibraries
     -Wl,--whole-archive mozglue -Wl,--no-whole-archive xul xpcomglue ${CMAKE_DL_LIBS})
 
 # `cmake --install build --prefix ~/.local` gives one user a Foxcult that needs no build folder:

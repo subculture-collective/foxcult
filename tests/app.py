@@ -200,7 +200,34 @@ def png(size, color):
 
 
 ICON = (0xC0, 0x30, 0x30)
-LETTER = (0x4A, 0x5B, 0x75)  # The square behind the letter of a site without an icon.
+
+
+def mix(under, over, share):
+    return tuple(round(a + (b - a) * share) for a, b in zip(under, over))
+
+
+# The desktop's theme: its window, field, text and accent colours.
+DARK = ((0x1A, 0x1B, 0x26), (0x24, 0x28, 0x3B), (0xF1, 0xF5, 0xFA), (0x7A, 0xA2, 0xF7))
+LIGHT = ((0xE3, 0xE4, 0xE8), (0xEF, 0xF1, 0xF5), (0x30, 0x33, 0x45), (0x1E, 0x66, 0xF5))
+TIP = (0xFF, 0xFF, 0xDC)
+START, FIELD, TEXT, _ = DARK
+BUTTON = (0x34, 0x38, 0x4C)  # The middle of its shades.
+LETTER = mix(START, TEXT, 0.3)  # The square behind the letter of a site without an icon.
+
+
+def on_button(color):
+    return all(abs(a - b) < 12 for a, b in zip(color, BUTTON))
+
+
+def colors(window, field, text, accent):
+    """A theme as Omarchy writes it for qtengine, which makes the Qt palette from it."""
+    parts = {"Window": (window, text), "View": (field, text), "Button": (field, text),
+             "Selection": (accent, field), "Tooltip": (TIP, (0, 0, 0))}
+    return "".join(f"[Colors:{name}]{group}\nBackgroundNormal={','.join(map(str, under))}\n"
+                   f"ForegroundNormal={','.join(map(str, over))}\n"
+                   for name, (under, over) in parts.items() for group in ("", "[Inactive]"))
+
+
 FILES = {
     # Without its table of contents, which the viewer rebuilds.
     "/fox.pdf": ("application/pdf", b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
@@ -414,7 +441,7 @@ def refused():
     return sum(near(at(x, y), REFUSED) for x in range(480, 636) for y in range(5, 35)) > 20
 
 
-QUESTION = (0x2B, 0x32, 0x45)
+QUESTION = mix(START, TEXT, 0.08)  # Also the find bar's.
 YES, NO, REMEMBER, ANSWERS = 550, 458, 353, 68  # Where the question bar has its answers.
 
 
@@ -430,12 +457,13 @@ def answer(*choices):
         click(choice, ANSWERS)
 
 
-def first_tab():
+def first_tab(scale=1):
     """Wait for the blank tab of a launch without tabs to reopen, or after the last tab closed."""
     title("", 60)
     def shown():
         at = pixels("first-tab")
-        return near(at(10, 510), START) and any(min(at(x, y)) > 100 for x in range(20, 140) for y in range(62, 76))
+        return near(at(10, 510), START) and any(
+            min(at(x * scale, y * scale)) > 100 for x in range(20, 140) for y in range(62, 76))
     wait("start page", shown, 60)
 
 
@@ -1460,10 +1488,10 @@ def asked_for():
 
 
 def answers():
-    """Whether the picker shows Cancel as ready: black text on a light button."""
+    """Whether the picker shows Cancel as ready, with its text in full brightness."""
     at = pixels("picker")
-    seen = [sum(at(x, y)) for x in range(535, 595) for y in range(346, 361)]
-    return min(seen) < 150 and sum(light > 600 for light in seen) > len(seen) // 2
+    seen = [at(x, y) for x in range(535, 595) for y in range(346, 361)]
+    return max(map(min, seen)) > 200 and sum(map(on_button, seen)) > len(seen) // 2
 
 
 def answer_picker(*pressed):
@@ -1906,9 +1934,9 @@ def showing():
 
 
 def dialog(shown=True):
-    """Wait until a dialog is open, which dims the white address field, or until it is closed."""
-    wait("dialog" if shown else "closed dialog", lambda: shown != near(
-        pixels("dialog")(500, 20), (0xFF, 0xFF, 0xFF)), 10)
+    """Wait until a dialog is open, which dims the address field a little, or until it is closed."""
+    wait("dialog" if shown else "closed dialog",
+         lambda: shown == (pixels("dialog")(500, 20) != FIELD), 10)
 
 
 def essential(number):
@@ -2089,7 +2117,7 @@ def assigning():
         session.pointer.move(650, 400)
         session.pointer.move(*essential(1))
         time.sleep(2)
-        assert near(pixels("tooltip")(560, 20), (0xFF, 0xFF, 0xDC)), "there is no tooltip"
+        assert near(pixels("tooltip")(560, 20), TIP), "there is no tooltip"
         assert not LOGINS, "a name with markup loaded something"
         space("Unassigned")
         title("")
@@ -2349,7 +2377,7 @@ def pages():
         visit("/size")  # A title of its own, so the page has loaded.
         title("600x480 at 1x")
         kill_pages(browser)
-        wait("crash notice", lambda: near(pixels("crashed")(300, 100), (0x1A, 0x1B, 0x26)), 10)
+        wait("crash notice", lambda: near(pixels("crashed")(300, 100), START), 10)
         click(300, 300)  # Reload
         wait("page again", lambda: near(pixels("reloaded")(300, 100), (0x57, 0x41, 0x77)), 10)
         print("PASS a page whose process stops says so, and Reload brings it back")
@@ -2357,7 +2385,7 @@ def pages():
 
     before = tree(data / "share")
     with foxcult("--disposable", scale=2) as browser:
-        first_tab()
+        first_tab(scale=2)
         space("Work")
         title("")
         visit("/size")
@@ -2522,8 +2550,8 @@ def addons():
         visit("/addon")
         title("get")
         click(300, 300)
-        time.sleep(3)
-        pixels("unsigned")
+        wait("refusal", lambda: on_button(pixels("unsigned")(470, 274)))  # Its OK button.
+        time.sleep(1.2)  # The button ignores clicks at first.
         click(498, 274)
         plain("plain")
         close_window(browser)
@@ -2811,7 +2839,7 @@ def filling():
         title(names)
         def shown():
             at = pixels("back")
-            return min(at(768, 8)) > 200 and near(at(300, 300), ONE) and max(at(1000, 700)) == 0
+            return on_button(at(768, 8)) and near(at(300, 300), ONE) and max(at(1000, 700)) == 0
         wait("the window as it was", shown, 10)
         rect = windows()[0]["rect"]
         assert (rect["width"], rect["height"]) == (800, 520), rect
@@ -2900,7 +2928,7 @@ def filling():
         filled("full 1200x800")
         close_tab()
         title("frame small 300x200")
-        wait("the controls", lambda: min(pixels("closed")(768, 8)) > 200, 10)
+        wait("the controls", lambda: on_button(pixels("closed")(768, 8)), 10)
         print("PASS a frame from another site and half of a split view fill the screen, and come back")
 
         def awake(on):
@@ -2940,7 +2968,6 @@ def filling():
         close_window(browser)
 
 
-START = (0x1A, 0x1B, 0x26)
 WRITTEN = (0x21, 0x56, 0x4C)
 
 
@@ -2952,7 +2979,7 @@ def starting():
         """Wait until the start page shows this many Essentials and pinned tabs."""
         def shown():
             at = pixels(f"start-{essentials}-{pinned}")
-            tile = lambda *place: min(at(place[0] - 57, place[1])) > 200  # Beside its text.
+            tile = lambda *place: on_button(at(place[0] - 57, place[1]))  # Beside its text.
             return near(at(10, 510), START) and all(
                 tile(*choice(i, row)) == (i < count)
                 for row, count in enumerate((essentials, pinned)) for i in range(count + 1))
@@ -3069,7 +3096,7 @@ ROW, NAME, OPEN = 128, 462, 497  # The chooser's first file, its file name and i
 
 
 def asks_to_save():
-    wait("download question", lambda: min(pixels("offered")(500, 250)) > 200, 10)
+    wait("download question", lambda: near(pixels("offered")(500, 250), START), 10)
 
 
 def ask_to_save(name):
@@ -3081,7 +3108,7 @@ def ask_to_save(name):
 
 def chooser(shown=True):
     wait(f"chooser {'shown' if shown else 'gone'}",
-         lambda: (min(pixels("chooser")(426, OPEN)) > 200) == shown, 10)  # Its Cancel button.
+         lambda: on_button(pixels("chooser")(426, OPEN)) == shown, 10)  # Its Cancel button.
 
 
 def saved(path, data):
@@ -3786,10 +3813,132 @@ def installing():
                 os.kill(left, signal.SIGKILL)
 
 
+def theming():
+    # Qt gives a new palette only to the dialogs and menus that are open.
+    for file in ("Browser.qml", "Chooser.qml"):
+        for popup in re.findall(r"^ *(?:Dialog|\w*Menu) \{\n.*\n.*\n",
+                                (Path(__file__).parents[1] / "src" / file).read_text(), re.M):
+            assert " palette: " in popup, f"does not follow the theme:\n{popup}"
+
+    def change(text):
+        """Replace the folder with the theme's files, as Omarchy does."""
+        following = theme.parent.with_name("next-theme")
+        following.mkdir()
+        if text is not None:
+            (following / theme.name).write_text(text)
+        shutil.rmtree(theme.parent)
+        following.rename(theme.parent)
+
+    def shown(name, window, field, text, accent):
+        def right():
+            at = pixels(name)
+            return (near(at(700, 510), window) and near(at(500, 20), field)
+                    and near(at(780, tab(0)[1] - 20), mix(window, accent, 0.2))
+                    and near(at(400, 484), mix(window, text, 0.08)))  # The find bar.
+        wait(f"{name} theme", right, 10)
+
+    def contrast(at, xs, ys):
+        """Between the lightest and the darkest pixel of an area, as WCAG counts it."""
+        def light(color):
+            parts = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+                     for v in (part / 255 for part in color)]
+            return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+        found = [light(at(x, y)) for x in xs for y in ys]
+        return (max(found) + 0.05) / (min(found) + 0.05)
+
+    PAGE = (0x57, 0x41, 0x77)
+    TOGGLE, ADDRESS = range(620, 740), range(244, 400)
+    def readable(name, *areas):
+        at = pixels(name)
+        return all(contrast(at, xs, ys) >= 4.5 for xs, ys in areas)
+
+    def controls(name):
+        """Whether a tab, the tabs button, the address and a Space can be read."""
+        y = tab(0)[1]
+        return readable(name, (range(632, 780), range(y - 14, y + 2)), (TOGGLE, range(8, 32)),
+                        (ADDRESS, range(8, 32)), (range(610, 700), range(84, 104)))
+
+    def popups(name, window, field):
+        """A menu and a dialog that were closed when the theme changed."""
+        click(780, 20)
+        def menu():
+            return (near(pixels(f"{name}-menu")(790, 230), field)
+                    and readable(f"{name}-menu", (range(640, 780), range(190, 210))))
+        wait("menu", menu, 10)
+        click(700, 55 + 29 * 5)  # Downloads
+        def downloads():
+            return (near(pixels(f"{name}-dialog")(300, 300), window)
+                    and readable(f"{name}-dialog", (range(150, 300), range(60, 100))))
+        wait("dialog", downloads, 10)
+        keys("-k", "Escape")
+
+    # A bus of its own, which starts no services.
+    (data / "bus.conf").write_text(
+        f"<busconfig><type>session</type><listen>unix:path={data}/bus</listen>"
+        "<policy context='default'><allow send_destination='*'/><allow receive_sender='*'/>"
+        "<allow own='*'/></policy></busconfig>")
+    with subprocess.Popen(["dbus-daemon", f"--config-file={data}/bus.conf", "--nofork",
+                           "--print-address"], stdout=subprocess.PIPE, text=True) as bus:
+        try:
+            # qtengine only watches the theme if there is a session bus.
+            environment = {"DBUS_SESSION_BUS_ADDRESS": bus.stdout.readline().strip()}
+            with foxcult(environment=environment) as browser:
+                first_tab()
+                space("Work")
+                title("")
+                visit("/size")
+                title("600x480 at 1x")
+                shortcut("f")
+                shown("dark", *DARK)
+                change(colors(*LIGHT))
+                shown("light", *LIGHT)
+                assert controls("light")
+                popups("light", *LIGHT[:2])
+                print("PASS a new desktop theme changes the controls at once, with closed menus")
+
+                broken = {"missing": None, "empty": "", "nonsense": "\0[Colors:Window\n=1,2",
+                          "unfinished": re.sub("ForegroundNormal=.*", "ForegroundNormal={{ x }}",
+                                               colors(*DARK)),
+                          "one colour": colors(*[START] * 4)}
+                for name, text in broken.items():
+                    change(text)
+                    wait(f"readable controls with a theme that is {name}", lambda:
+                         pixels(name)(700, 510) != LIGHT[0] and controls(name), 10)
+                    change(colors(*LIGHT))
+                    shown("light-again", *LIGHT)
+                change(broken["one colour"])
+                def marked():
+                    at = pixels("fallback")
+                    return (near(at(700, 510), START)
+                            and near(at(780, tab(0)[1] - 20), mix(START, DARK[3], 0.2)))
+                wait("the selected tab of the fallback", marked, 10)
+                assert readable("fallback", (range(10, 70), range(12, 28))), "Back cannot be read"
+                popups("fallback", START, (0, 0, 0))
+                print("PASS a theme that is missing or broken leaves the controls readable")
+
+                shortcut("f")
+                keys("-k", "Escape")  # Closes the find bar.
+                click(680, 20)  # Hide tabs
+                wait("page without tabs", lambda: near(pixels("hidden")(700, 510), PAGE), 10)
+                close_window(browser)
+            assert json.loads((profile / "session.json").read_text())["sidebar"] is False
+            with foxcult(environment=environment) as browser:
+                title("800x480 at 1x", 60)
+                wait("tabs button", lambda: readable("hidden", (TOGGLE, range(8, 32))), 10)
+                click(680, 20)  # Show tabs
+                wait("tabs", lambda: near(pixels("shown")(700, 510), START) and controls("shown"),
+                     10)
+                close_window(browser)
+            assert json.loads((profile / "session.json").read_text())["sidebar"] is True
+            print("PASS hidden tabs stay hidden at the next launch, also with a broken theme")
+        finally:
+            bus.terminate()
+
+
 # Each part has its own home, server and compositor, so they run at the same time.
 PARTS = [sessions, arranging, closing, ordering, grouping, linking, sending, interrupting, showing,
          essentials, assigning, pages, finding, addons, updates, saving, starting, splitting, filling,
-         menus, clicking, installing]
+         menus, clicking, installing, theming]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -3825,14 +3974,19 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
     untouched = tree(data / "home/.mozilla")
     profile = data / "share/foxcult/profile"
     (data / "tmp").mkdir()
+    theme = data / "theme/qtengine.colors"
+    theme.parent.mkdir()
+    theme.write_text(colors(*DARK))
+    os.environ["QTENGINE_CONFIG"] = str(data / "qtengine.json")
+    (data / "qtengine.json").write_text(json.dumps({"theme": {"colorScheme": str(theme)}}))
 
-    def foxcult(*arguments, **options):
+    def foxcult(*arguments, environment={}, **options):
         # Ask for what the launcher must refuse.
         return session.session(*arguments, command=[BUILD / "foxcult"], app_id="foxcult",
                                shots=SHOTS, environment={
                                    "HOME": str(data / "home"), "XDG_DATA_HOME": str(data / "share"),
                                    "MOZ_DISABLE_CONTENT_SANDBOX": "1",
-                                   "TMPDIR": str(data / "tmp")}, **options)
+                                   "TMPDIR": str(data / "tmp"), **environment}, **options)
 
     next(part for part in PARTS if part.__name__ == PART)()
     assert tree(data / "home/.mozilla") == untouched
