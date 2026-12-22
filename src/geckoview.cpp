@@ -948,6 +948,8 @@ void GeckoView::addOnEvent(const QVariantMap &event)
         markTab(event["tab"].toULongLong(), {{"playing", event["playing"]}});
     } else if (type == "muted") {
         markTab(event["tab"].toULongLong(), {{"muted", event["muted"]}});
+    } else if (type == "unsafe") {
+        markTab(event["tab"].toULongLong(), {{"unsafe", event["failure"]}});
     } else if (type == "address") {
         Q_EMIT addressResolved(event);
     } else if (type == "historyFound") {

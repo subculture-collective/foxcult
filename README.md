@@ -5,8 +5,8 @@ not need or change Firefox. The [roadmap](https://github.com/subculture-collecti
 tracks what is left before it can replace a daily browser.
 
 **Do not use it as your everyday browser yet.** [Security updates](tests/gecko/README.md#release-build-and-security-updates)
-are a manual rebuild, nothing warns about phishing or malware sites, and the parts under
-[Missing](#missing) are not built. Use it with test pages and test accounts.
+are a manual rebuild, and nothing warns about phishing or malware sites. Use it with test pages and
+test accounts.
 
 ## Build and run
 
@@ -242,8 +242,8 @@ The **☰** button opens a menu with Foxcult's tools and settings.
   matches without counting them.
 - **Zoom in** and **Zoom out** change the size of the page. So does Ctrl with the mouse wheel. Each
   site keeps its zoom, in every Space. A PDF has its own zoom.
-- **Site permissions** lists the answers that Foxcult remembers for the site. **Forget** makes the
-  site ask again.
+- **Site permissions** lists the answers that Foxcult remembers for the site, and whether you went on
+  without a valid certificate. **Forget** makes the site ask, or Foxcult warn, again.
 - **Downloads** lists the downloads since Foxcult started.
 - **Add-ons** opens the [add-on window](#add-ons). An orange dot on the button means that an add-on's
   update waits for you.
@@ -268,6 +268,14 @@ for the spot comes below these entries. A page that has its own right-click menu
 
 Ctrl+C and Ctrl+V copy and paste text with other programs, such as a terminal. Pasting pictures or
 files into a page does not work yet.
+
+Foxcult shows a warning instead of a page whose secure connection failed. It names the site and the
+reason, such as an expired certificate. **Go back** returns to the page before, or to a blank tab.
+If you know why it happens, for example on your own server, **Details** has **Go on anyway**. That
+counts for this certificate of the site in this Space until you close Foxcult, or until you choose
+**Forget** in **Site permissions**, which can also break off running downloads. A site that tells
+browsers to accept only secure connections (HSTS) offers no way to go on. Foxcult keeps no copies of
+such a site's files. Cookies and other data that it stores stay in the Space.
 
 A page that wants your location, wants to show notifications, wants to open a link in another program
 or opens a window without a click asks above the page. The question names the site, and for a link the
@@ -307,10 +315,6 @@ saved there in `session.json`.
 
 `./build/foxcult --disposable` uses a temporary profile and deletes it on exit.
 
-## Missing
-
-Certificate warnings are not built yet. The roadmap has an issue for them.
-
 ## Test
 
 ```sh
@@ -321,12 +325,12 @@ tests/app.py build [SCREENSHOT_DIRECTORY [PART]]
 CTest checks the launcher, the profile rules and the handover to a running Foxcult without an
 engine. `tests/app.py` runs the real browser in a private headless Sway with its own home, and tests
 sound with a private PipeWire that has no real sound card. It needs Sway, wtype, grim, wl-clipboard,
-PipeWire, WirePlumber, pipewire-pulse, libpulse, qtengine, dbus and xdg-utils. It takes about two
-minutes, because Gecko checks for add-on updates at most twice a minute. Its twenty-six parts run
+PipeWire, WirePlumber, pipewire-pulse, libpulse, qtengine, dbus, xdg-utils, openssl and nss. It takes
+about two minutes, because Gecko checks for add-on updates at most twice a minute. Its twenty-seven parts run
 at the same time: `sessions`, `arranging`, `closing`, `ordering`, `grouping`, `splitting`,
 `halves`, `filling`, `linking`, `sending`, `interrupting`, `showing`, `essentials`, `assigning`,
 `pages`, `suggesting`, `finding`, `addons`, `updates`, `saving`, `starting`, `menus`, `clicking`,
-`installing`, `theming` and `signing`. Name one to run only that part, as in
+`installing`, `theming`, `signing` and `warning`. Name one to run only that part, as in
 `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to

@@ -4,6 +4,7 @@
 // EmbedLite's own prompts send these to a phone browser's window messages and keep a request
 // that never gets an answer, which then holds up every later question from that site.
 import { commands, tell } from "chrome://foxcult/content/Extensions.sys.mjs";
+import { forgetCertificate, isAccepted } from "chrome://foxcult/content/Certificates.sys.mjs";
 import { setTimeout } from "resource://gre/modules/Timer.sys.mjs";
 
 const { FileUtils } = ChromeUtils.importESModule("resource://gre/modules/FileUtils.sys.mjs");
@@ -164,9 +165,11 @@ const remembered = principal => Services.perms.getAllForPrincipal(principal)
   .filter(({ type, capability }) => (PERMISSIONS[type] || type.startsWith(PROGRAM)) &&
                                     (capability === ALLOW_ACTION || capability === DENY_ACTION));
 
+const browserOf = tab => Services.wm.getMostRecentWindow("embedlite:browser")
+  .document.querySelector(`browser[embedlite-tab="${Number(tab)}"]`);
+
 function principalOf(tab) {
-  const { contentPrincipal, currentURI } = Services.wm.getMostRecentWindow("embedlite:browser")
-    .document.querySelector(`browser[embedlite-tab="${Number(tab)}"]`);
+  const { contentPrincipal, currentURI } = browserOf(tab);
   // An error page has no site of its own, only the address that failed.
   return siteOf(contentPrincipal) ? contentPrincipal : Services.scriptSecurityManager
     .createContentPrincipal(currentURI, contentPrincipal.originAttributes);
@@ -176,15 +179,23 @@ commands.listAnswers = async ({ tab }) => {
   const principal = principalOf(tab);
   tell("answers", {
     tab, site: siteOf(principal),
-    answers: remembered(principal).map(({ type, capability }) => ({
-      type, kind: PERMISSIONS[type] ?? "program", scheme: type.split("^")[1] ?? "",
-      yes: capability === ALLOW_ACTION,
-    })),
+    answers: [
+      ...isAccepted(principal) ? [{ type: "certificate", kind: "certificate", yes: true }] : [],
+      ...remembered(principal).map(({ type, capability }) => ({
+        type, kind: PERMISSIONS[type] ?? "program", scheme: type.split("^")[1] ?? "",
+        yes: capability === ALLOW_ACTION,
+      })),
+    ],
   });
 };
 
 commands.forgetAnswer = async ({ tab, type }) => {
-  for (const permission of remembered(principalOf(tab))) {
+  const principal = principalOf(tab);
+  if (type === "certificate" && isAccepted(principal)) {
+    forgetCertificate(principal);
+    browserOf(tab).reload(); // The warning comes back.
+  }
+  for (const permission of remembered(principal)) {
     if (permission.type === type) {
       Services.perms.removePermission(permission);
     }

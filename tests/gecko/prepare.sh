@@ -121,6 +121,10 @@ git apply "$here/retry-unclean-shutdown.patch"
 # one is ready, it must not take the tab back.
 git apply "$here/late-process.patch"
 
+# The user can go on to a site whose certificate is not valid. That must hold only in the container
+# they did it in, but Gecko ignores containers here, and loses them behind an HTTPS proxy.
+git apply "$here/certificate-exceptions.patch"
+
 # Containers for tabs, and what WebExtensions need from the embedder.
 cd ..
 git apply "$here/containers-and-extensions.patch"

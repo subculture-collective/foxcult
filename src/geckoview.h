@@ -241,7 +241,8 @@ private:
     std::atomic<quint64> m_epoch = 0;
     QVariantList m_tabs; // In the host's own order, pinned ones first and each group together.
     QSet<quint64> m_pinned;
-    // Each tab's icon and sound by tab ID, from extensions/Tabs.sys.mjs.
+    // Each tab's icon and sound by tab ID, from extensions/Tabs.sys.mjs, and why its secure
+    // connection failed, from extensions/Certificates.sys.mjs.
     QHash<quint64, QVariantMap> m_marks;
     QVariantMap m_leavePrompt;
     QVariantMap m_addOns;
