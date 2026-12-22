@@ -1538,6 +1538,11 @@ void GeckoView::mouseMoveEvent(QMouseEvent *event)
     mouse(event, EmbedLiteChromeMouseType::Move, 0);
 }
 
+void GeckoView::hoverEnterEvent(QHoverEvent *event)
+{
+    hoverMoveEvent(event);
+}
+
 void GeckoView::hoverMoveEvent(QHoverEvent *event)
 {
     if (!m_selected)
@@ -1545,6 +1550,16 @@ void GeckoView::hoverMoveEvent(QHoverEvent *event)
     const QPoint at = scaled(event->position());
     m_window->GetChromeContentSession()->SendMouseEvent(
         m_selected, EmbedLiteChromeMouseType::Move, at.x(), at.y(), event->timestamp(), 0, 0,
+        geckoModifiers(event->modifiers()), 0);
+}
+
+void GeckoView::hoverLeaveEvent(QHoverEvent *event)
+{
+    if (!m_selected)
+        return;
+    // Gecko has no such event here. A move to where no page is does the same.
+    m_window->GetChromeContentSession()->SendMouseEvent(
+        m_selected, EmbedLiteChromeMouseType::Move, -1, -1, event->timestamp(), 0, 0,
         geckoModifiers(event->modifiers()), 0);
 }
 
