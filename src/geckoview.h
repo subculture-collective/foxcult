@@ -80,6 +80,7 @@ public:
     // Moves a tab to the place of another one in the same Space, if both are pinned or neither is.
     Q_INVOKABLE void moveTab(quint64 tab, quint64 target);
     Q_INVOKABLE void pinTab(quint64 tab, bool pinned);
+    Q_INVOKABLE void muteTab(quint64 tab, bool muted);
     bool reopen() const { return m_reopen; }
     void setReopen(bool reopen);
 
@@ -130,6 +131,7 @@ private:
 
     void addOnEvent(const QVariantMap &event);
     qsizetype tabAt(quint64 tab) const;
+    void markTab(quint64 tab, const QVariantMap &marks);
     qsizetype spaceAt(int container) const;
     bool opens(int container) const;
     bool archived(int container) const;
@@ -153,6 +155,8 @@ private:
     std::atomic<quint64> m_epoch = 0;
     QVariantList m_tabs; // In the host's own order, pinned ones first.
     QSet<quint64> m_pinned;
+    // Each tab's icon and sound by tab ID, from extensions/Tabs.sys.mjs.
+    QHash<quint64, QVariantMap> m_marks;
     QVariantMap m_leavePrompt;
     QVariantMap m_addOns;
     QVariantMap m_buttons;

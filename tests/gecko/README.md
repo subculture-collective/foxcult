@@ -235,6 +235,15 @@ make a container with a given number, so the repair adds it to the service's own
 `containers.json` and starts again from 6 if that file is lost, so the module never lets a new
 Space take a number that another Space has used.
 
+`Tabs.sys.mjs` sends the host each tab's icon and whether the tab plays sound, and mutes tabs. The
+icon comes from Firefox's own `LinkHandlerChild` and `FaviconLoader`, which `build.sh` adds. They load
+it in the page's process and container, so a site's icon never gets another Space's cookies, and they
+decode it there. Gecko then draws it as a PNG of 32 by 32 pixels, so Qt never reads an image file from
+a site. The host drops the icon when the tab goes to another site, and does not save it. Gecko forgets
+that a tab is muted when a page needs a new browser, for example because it sends
+`Cross-Origin-Opener-Policy`. The module mutes the tab again as soon as sound starts, so a very short
+sound can still be heard.
+
 When a tab's page process stops, EmbedLite marks the tab, and the patch passes that mark on in the
 tab list. EmbedLite starts a new process when that tab loads again, but with a new history.
 

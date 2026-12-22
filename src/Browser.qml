@@ -368,8 +368,42 @@ Window {
                 height: list.rowHeight
                 opacity: list.from === index ? 0.5 : 1
                 color: modelData.active ? "#31435a" : "#171c26"
+                Item {
+                    id: icon
+                    anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
+                    width: 16
+                    height: 16
+                    BusyIndicator {
+                        anchors.fill: parent
+                        padding: 0
+                        visible: row.modelData.loading
+                        palette.dark: "#f1f5fa"
+                    }
+                    Image {
+                        anchors.fill: parent
+                        visible: !row.modelData.loading
+                        source: row.modelData.icon ?? ""
+                        sourceSize: Qt.size(32, 32)
+                    }
+                    // A page without an icon gets the first letter of its site.
+                    Rectangle {
+                        anchors.fill: parent
+                        visible: !row.modelData.loading && !row.modelData.icon && letter.text !== ""
+                        radius: 3
+                        color: "#4a5b75"
+                        Text {
+                            id: letter
+                            anchors.centerIn: parent
+                            text: (/^https?:\/\/(?:www\.)?([^/])/.exec(row.modelData.url)?.[1] ?? "")
+                                .toUpperCase()
+                            textFormat: Text.PlainText
+                            color: "#f1f5fa"
+                            font.pixelSize: 11
+                        }
+                    }
+                }
                 Column {
-                    anchors { left: parent.left; leftMargin: 10; right: close.left; verticalCenter: parent.verticalCenter }
+                    anchors { left: icon.right; leftMargin: 8; right: sound.left; verticalCenter: parent.verticalCenter }
                     Text {
                         width: parent.width
                         text: row.modelData.title || "New tab"
@@ -393,6 +427,20 @@ Window {
                     y: list.to > list.from ? parent.height - height : 0
                     height: 3
                     color: "#7aa2f7"
+                }
+                ToolButton {
+                    id: sound
+                    readonly property bool muted: row.modelData.muted ?? false
+                    visible: muted || (row.modelData.playing ?? false)
+                    width: visible ? implicitWidth : 0
+                    anchors { right: close.left; verticalCenter: parent.verticalCenter }
+                    text: "♪"
+                    font.pixelSize: 18
+                    font.strikeout: muted
+                    palette.buttonText: muted ? "#f7768e" : "#9ece6a"
+                    Accessible.name: muted ? "Unmute tab" : "Mute tab"
+                    focusPolicy: Qt.NoFocus
+                    onClicked: page.muteTab(row.modelData.id, !muted)
                 }
                 ToolButton {
                     id: close
