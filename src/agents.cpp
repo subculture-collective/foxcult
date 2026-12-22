@@ -1,5 +1,7 @@
 #include "agents.h"
 
+#include "address.h"
+
 #include <algorithm>
 
 #include <sys/socket.h>
@@ -69,6 +71,14 @@ static QJsonObject refusal(const char *error, const QString &message)
     return {{"ok", false}, {"error", error}, {"message", message}};
 }
 
+static QByteArray randomHex(int bytes)
+{
+    QByteArray random(bytes, Qt::Uninitialized);
+    for (char &byte : random)
+        byte = char(QRandomGenerator::system()->generate());
+    return random.toHex();
+}
+
 static void send(QLocalSocket *socket, const QJsonObject &message)
 {
     socket->write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
@@ -115,9 +125,14 @@ void Agents::setOn(bool on)
         m_server.close();
         const auto clients = m_clients;
         m_clients.clear();
+        for (const Call &call : std::as_const(m_calls))
+            delete call.limit;
+        m_calls.clear();
         for (auto client = clients.begin(); client != clients.end(); ++client) {
             client.key()->disconnect(this);
-            send(client.key(), refusal("ended", "Foxcult no longer takes requests from programs."));
+            QJsonObject said = refusal("ended", "Foxcult no longer takes requests from programs.");
+            said["over"] = true;
+            send(client.key(), said);
             client.key()->disconnectFromServer();
         }
         m_granted.clear();
@@ -133,6 +148,8 @@ void Agents::setTabs(const QVariantList &tabs)
 {
     m_tabs = tabs;
     Q_EMIT tabsChanged();
+    // First, so that the one who closed a tab hears of that before its grant ends with the tab.
+    settleAll();
     // A copy, because a grant without its tab ends here.
     for (const QVariant &item : QVariantList(m_grants)) {
         const QVariantMap grant = item.toMap();
@@ -141,6 +158,12 @@ void Agents::setTabs(const QVariantList &tabs)
                 return item.toMap()["id"].toULongLong() == tab; }))
             end(grant["number"].toInt(), "ended", "The tab was closed.");
     }
+}
+
+void Agents::setLeavePrompt(const QVariantMap &prompt)
+{
+    m_leavePrompt = prompt;
+    settleAll();
 }
 
 void Agents::connected()
@@ -165,8 +188,9 @@ void Agents::connected()
 
 void Agents::hear(QLocalSocket *socket)
 {
-    // Nothing more is read while its request waits for the user.
-    while (m_clients.contains(socket) && at(m_requests, m_clients[socket].number) < 0) {
+    // Nothing more is read while its request waits for the user, or its command for Foxcult.
+    while (m_clients.contains(socket) && !m_clients[socket].call
+           && at(m_requests, m_clients[socket].number) < 0) {
         if (!socket->canReadLine()) {
             if (socket->bytesAvailable() > LONGEST)
                 socket->abort();
@@ -201,36 +225,289 @@ QJsonObject Agents::answer(QLocalSocket *socket, const QJsonObject &question)
         for (auto grant = m_granted.cbegin(); grant != m_granted.cend(); ++grant) {
             if (grant->token == token) {
                 client.number = grant.key();
-                return {{"ok", true}};
+                return {{"ok", true}, {"session", grant->session}};
             }
         }
-        return refusal("ended", "This grant has ended.");
+        QJsonObject over = refusal("ended", "This grant has ended.");
+        over["over"] = true;
+        return over;
     }
-    if (what == "tabs" && client.number)
-        return {{"ok", true}, {"tabs", tabsOf(client.number)}};
-    if (what == "tabs")
-        return refusal("refused", "The user has not granted this program any tabs.");
+    if (what == "tabs" || what == "open" || what == "go" || what == "back" || what == "forward"
+        || what == "reload" || what == "focus" || what == "close") {
+        if (!client.number)
+            return refusal("refused", "The user has not granted this program any tabs.");
+        return control(socket, what, question);
+    }
     return refusal("invalid", "Foxcult does not know this request.");
 }
 
-QJsonArray Agents::tabsOf(int number)
+// Checks a command and begins it. Returns a refusal, or nothing if the reply comes later.
+QJsonObject Agents::control(QLocalSocket *socket, const QString &what, const QJsonObject &question)
+{
+    const int number = m_clients[socket].number;
+    if (what == "tabs") {
+        QVariantList ids;
+        for (const QVariantMap &tab : tabsOf(number))
+            ids.append(tab["id"]);
+        const int call = begin(socket, {socket, what});
+        Q_EMIT engineWanted({{"number", call}, {"what", what}, {"tabs", ids}});
+        return {};
+    }
+
+    const QVariantMap grant = m_grants[at(m_grants, number)].toMap();
+    const int container = grant["container"].toInt();
+    QVariantMap tab;
+    if (what == "open") {
+        if (grant["tab"].toULongLong())
+            return refusal("refused", "A grant for one tab cannot open new ones.");
+    } else {
+        // Only a number that this program was given counts.
+        const int given = question["tab"].toInt();
+        const quint64 id = given > 0 ? m_granted[number].ids.key(given) : 0;
+        tab = tabOf(number, id);
+        if (tab.isEmpty())
+            return refusal("missing", "This grant has no tab with this number.");
+    }
+    for (const QVariant &item : std::as_const(m_spaces)) {
+        const QVariantMap space = item.toMap();
+        if (space["container"].toInt() != container)
+            continue;
+        if (space["archived"].toBool())
+            return refusal("refused", "This Space is archived.");
+        if (space["missing"].toBool())
+            return refusal("refused", "This Space's container is missing.");
+    }
+
+    QVariantMap command{{"what", what}};
+    if (what == "open" || what == "go") {
+        const QString url = QString::fromUtf8(loadable(question["url"].toString()));
+        if (url.isEmpty())
+            return refusal("invalid", "Foxcult opens only http and https addresses.");
+        // A host that a rule gives to another Space, or the site of another Space's Essential.
+        const QString host = hostOf(url);
+        const auto elsewhere = [&](const QVariant &item, const char *key) {
+            const QVariantMap kept = item.toMap();
+            const int own = kept["container"].toInt();
+            return own >= 0 && own != container
+                   && (key ? hostOf(kept[key].toString()) : kept["host"].toString()) == host;
+        };
+        if (std::any_of(m_rules.cbegin(), m_rules.cend(),
+                        [&](const QVariant &rule) { return elsewhere(rule, nullptr); })
+            || std::any_of(m_essentials.cbegin(), m_essentials.cend(),
+                           [&](const QVariant &site) { return elsewhere(site, "url"); }))
+            return refusal("refused", "Foxcult does not open this address in this Space.");
+        command["url"] = url;
+        command["container"] = container;
+    }
+    if (question.contains("document") && what != "focus" && what != "close" && what != "open") {
+        if (!question["document"].isDouble())
+            return refusal("invalid", "A document is a number.");
+        command["document"] = question["document"].toDouble();
+    }
+
+    const quint64 id = tab["id"].toULongLong();
+    const bool asked = id && m_leavePrompt.value("tab").toULongLong() == id;
+    if (what != "open" && what != "focus" && asked)
+        return refusal("asks", "The page asks you whether to leave it.");
+    if (what == "go" || what == "back" || what == "forward" || what == "reload") {
+        // Gecko gives a tab a page only when it is first shown.
+        if (tab["discarded"].toBool())
+            return refusal("refused", "This tab has not loaded since Foxcult started. Focus it first.");
+        if (tab["crashed"].toBool())
+            return refusal("refused", "This tab's page has crashed.");
+    }
+    if (what == "focus" || (what == "close" && tab["active"].toBool())) {
+        Q_EMIT look();
+        if (m_busy)
+            return refusal("busy", "You are busy in Foxcult. Try again in a moment.");
+    }
+    // Gecko closes no tab while another one's page asks.
+    if (what == "close" && !m_leavePrompt.isEmpty())
+        return refusal("busy", "A page asks you whether to leave it. Try again after your answer.");
+
+    Call waiting{socket, what, id};
+    waiting.restored = what == "focus" && tab["discarded"].toBool();
+    const int call = begin(socket, waiting);
+    if (what == "focus") {
+        Q_EMIT focusWanted(id);
+        settle(call);
+    } else if (what == "close") {
+        Q_EMIT closeWanted(id);
+    } else {
+        command["number"] = call;
+        if (id)
+            command["tab"] = id;
+        Q_EMIT engineWanted(command);
+    }
+    return {};
+}
+
+int Agents::begin(QLocalSocket *socket, const Call &waiting)
+{
+    const int call = ++m_lastCall;
+    Call &added = m_calls[call] = waiting;
+    added.limit = new QTimer(this);
+    added.limit->setSingleShot(true);
+    connect(added.limit, &QTimer::timeout, this, [this, call] {
+        finish(call, refusal("timeout", "Nothing came in 30 seconds. It may still happen."));
+    });
+    added.limit->start(m_limit);
+    m_clients[socket].call = call;
+    return call;
+}
+
+void Agents::done(const QVariantMap &result)
+{
+    const int call = result["number"].toInt();
+    if (!m_calls.contains(call))
+        return;
+    m_calls[call].result = result;
+    const QString error = result["error"].toString();
+    if (error == "stale")
+        finish(call, refusal("stale", "The tab has another document by now."));
+    else if (!error.isEmpty())
+        finish(call, refusal("refused", "Foxcult could not do this."));
+    else
+        settle(call);
+}
+
+void Agents::settleAll()
+{
+    for (const int call : m_calls.keys())
+        settle(call);
+}
+
+// Answers a command once the engine and the tab list have what it waits for.
+void Agents::settle(int call)
+{
+    if (!m_calls.contains(call))
+        return;
+    const Call waiting = m_calls[call];
+    const int number = m_clients[waiting.socket].number;
+    const QString &what = waiting.what;
+    const QString session = m_granted[number].session;
+
+    if (what == "tabs") {
+        if (waiting.result.isEmpty())
+            return;
+        const QVariantMap documents = waiting.result["documents"].toMap();
+        QJsonArray tabs;
+        for (const QVariantMap &tab : tabsOf(number)) {
+            const QVariant document = documents.value(tab["id"].toString());
+            tabs.append(entry(number, tab, document.isValid()
+                ? QVariantMap{{"document", document}} : QVariantMap()));
+        }
+        return finish(call, {{"ok", true}, {"session", session}, {"tabs", tabs}});
+    }
+
+    // A new tab is known only from the engine's answer.
+    const quint64 id = what == "open" ? waiting.result["tab"].toULongLong() : waiting.tab;
+    if (!id)
+        return;
+    const QVariantMap tab = tabOf(number, id);
+    if (what == "close") {
+        if (std::none_of(m_tabs.cbegin(), m_tabs.cend(), [id](const QVariant &item) {
+                return item.toMap()["id"].toULongLong() == id; }))
+            return finish(call, {{"ok", true}, {"session", session},
+                                 {"tab", m_granted[number].ids.value(id)}});
+        // The page asks before it closes.
+        if (m_leavePrompt.value("tab").toULongLong() == id)
+            finish(call, refusal("asks", "The page asks you whether to leave it."));
+        return;
+    }
+    if (tab.isEmpty()) {
+        // The list can be a moment behind the engine for a new tab.
+        if (what != "open")
+            finish(call, refusal("missing", "The tab is gone."));
+        return;
+    }
+    if (what == "focus") {
+        if (!tab["active"].toBool())
+            return;
+        if (!waiting.looking) {
+            m_calls[call].looking = true;
+            Q_EMIT engineWanted({{"number", call}, {"what", "look"}, {"tab", id},
+                                 {"restored", waiting.restored}});
+            return;
+        }
+    } else if (what != "open" && m_leavePrompt.value("tab").toULongLong() == id) {
+        return finish(call, refusal("asks", "The page asks you whether to leave it."));
+    }
+    if (waiting.result.isEmpty())
+        return;
+    QJsonObject reply = entry(number, tab, waiting.result);
+    reply["ok"] = true;
+    reply["session"] = session;
+    finish(call, reply);
+}
+
+void Agents::finish(int call, const QJsonObject &reply)
+{
+    if (!m_calls.contains(call))
+        return;
+    const Call waiting = m_calls.take(call);
+    waiting.limit->deleteLater();
+    m_clients[waiting.socket].call = 0;
+    send(waiting.socket, reply);
+    hear(waiting.socket); // What it sent meanwhile.
+}
+
+// Drops the command that a connection waits for.
+void Agents::forget(QLocalSocket *socket)
+{
+    for (auto call = m_calls.begin(); call != m_calls.end();) {
+        if (call->socket == socket) {
+            call->limit->deleteLater();
+            call = m_calls.erase(call);
+        } else {
+            ++call;
+        }
+    }
+}
+
+// The granted tabs that are open.
+QList<QVariantMap> Agents::tabsOf(int number) const
 {
     const QVariantMap grant = m_grants[at(m_grants, number)].toMap();
     const quint64 only = grant["tab"].toULongLong();
-    Grant &granted = m_granted[number];
-    QJsonArray found;
-    for (const QVariant &item : std::as_const(m_tabs)) {
+    QList<QVariantMap> found;
+    for (const QVariant &item : m_tabs) {
         const QVariantMap tab = item.toMap();
-        const quint64 id = tab["id"].toULongLong();
-        if (only ? id != only : tab["container"].toInt() != grant["container"].toInt())
-            continue;
-        // Its own numbers, because Gecko's would tell how many other tabs there are.
-        if (!granted.ids.contains(id))
-            granted.ids.insert(id, int(granted.ids.size()) + 1);
-        found.append(QJsonObject{{"tab", granted.ids[id]}, {"title", tab["title"].toString()},
-                                 {"url", tab["url"].toString()}, {"active", tab["active"].toBool()}});
+        if (only ? tab["id"].toULongLong() == only
+                 : tab["container"].toInt() == grant["container"].toInt())
+            found.append(tab);
     }
     return found;
+}
+
+QVariantMap Agents::tabOf(int number, quint64 id) const
+{
+    for (const QVariantMap &tab : tabsOf(number)) {
+        if (tab["id"].toULongLong() == id)
+            return tab;
+    }
+    return {};
+}
+
+// Its own numbers, because Gecko's would tell how many other tabs there are.
+int Agents::numberOf(int number, quint64 id)
+{
+    QHash<quint64, int> &ids = m_granted[number].ids;
+    if (!ids.contains(id))
+        ids.insert(id, int(ids.size()) + 1);
+    return ids[id];
+}
+
+// A tab as a program sees it. The engine knows its page better than the list, which can lag.
+QJsonObject Agents::entry(int number, const QVariantMap &tab, const QVariantMap &page)
+{
+    QJsonObject entry{{"tab", numberOf(number, tab["id"].toULongLong())},
+                      {"title", page.value("title", tab["title"]).toString()},
+                      {"url", page.value("url", tab["url"]).toString()},
+                      {"active", tab["active"].toBool()}};
+    if (page.value("document").toDouble() > 0)
+        entry["document"] = page["document"].toDouble();
+    return entry;
 }
 
 void Agents::allow(int number, quint64 tab, int container)
@@ -242,16 +519,15 @@ void Agents::allow(int number, quint64 tab, int container)
     grant["tab"] = tab;
     grant["container"] = container;
     m_grants.append(grant);
-    QByteArray token(32, Qt::Uninitialized);
-    QRandomGenerator::system()->generate(token.begin(), token.end());
-    token = token.toHex();
-    m_granted.insert(number, {token, {}});
+    const QByteArray token = randomHex(32);
+    const QString session = QString::fromLatin1(randomHex(8));
+    m_granted.insert(number, {token, session, {}});
     Q_EMIT requestsChanged();
     Q_EMIT grantsChanged();
     for (auto client = m_clients.begin(); client != m_clients.end(); ++client) {
         if (client->number == number) {
             QLocalSocket *socket = client.key();
-            send(socket, {{"ok", true}, {"token", QString::fromLatin1(token)}});
+            send(socket, {{"ok", true}, {"token", QString::fromLatin1(token)}, {"session", session}});
             hear(socket); // What it sent meanwhile.
             break;
         }
@@ -291,8 +567,11 @@ void Agents::end(int number, const char *error, const QString &message)
             ++client;
         }
     }
+    QJsonObject said = refusal(error, message);
+    said["over"] = true;
     for (QLocalSocket *socket : std::as_const(gone)) {
-        send(socket, refusal(error, message));
+        forget(socket);
+        send(socket, said);
         socket->disconnectFromServer();
     }
 }
@@ -300,6 +579,7 @@ void Agents::end(int number, const char *error, const QString &message)
 void Agents::left(QLocalSocket *socket)
 {
     const Client client = m_clients.take(socket);
+    forget(socket);
     if (client.owner)
         end(client.number, "ended", "The program that held the grant has ended.");
 }
