@@ -252,6 +252,7 @@ private:
     void ChromeTabSessionDestroyed() override { m_selected = 0; }
 
     void addOnEvent(const QVariantMap &event);
+    void openAddress(const QByteArray &address, bool external, bool behind, int container);
     qsizetype tabAt(quint64 tab) const;
     void markTab(quint64 tab, const QVariantMap &marks);
     qsizetype spaceAt(int container) const;
@@ -308,6 +309,7 @@ private:
     QString m_popup;
     quint64 m_selected = 0;
     quint64 m_persistent = 0;
+    QSet<quint64> m_addressed; // New tabs, by their persistent IDs, that have a page to go to.
     // The session file, what it held at launch and what was last written to it.
     QString m_sessionPath;
     QJsonObject m_launched;
