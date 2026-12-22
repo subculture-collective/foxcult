@@ -5254,10 +5254,255 @@ def rebinding():
     print("PASS a damaged list of keys does no harm")
 
 
+PAGES["/rules"] = (
+    "<title>rules</title><style>body { margin: 0; background: #574177; height: 3000px } input, "
+    "button { position: absolute; margin: 0; box-sizing: border-box; left: 0; width: 200px; "
+    "height: 30px }</style><form action=/result method=post target=_top>"
+    "<input name=name id=name required style='top:0'>"
+    "<input name=mail id=mail type=email style='top:100px'><button style='top:200px'>Send</button>"
+    "</form><script>const say = text => { document.title = text; parent.postMessage(text, '*') };"
+    "addEventListener('focusin', event => event.target.id && say('at ' + event.target.id));"
+    "oninput = event => say(event.target.id + ' ' + event.target.value);"
+    "const form = document.forms[0];"
+    "if (location.search === '?novalidate') form.noValidate = true;"
+    "if (location.search === '?custom') { form.elements.name.value = 'x';"
+    "form.elements.name.setCustomValidity('<b>Not</b> that name,\\nanother one') }"
+    "say('rules')</script>")
+PAGES["/titles"] = (
+    "<title>titles</title><style>body { margin: 0; background: #574177; height: 3000px } a, div, "
+    "select { position: absolute; margin: 0; left: 0; width: 200px; height: 30px }</style>"
+    "<a href=/plain title='first line&#10;&lt;b&gt;second&lt;/b&gt;'>link</a>"
+    "<div style='top:100px' title='" + "A very long title that has to be wrapped. " * 40 + "'>"
+    "<span>long</span></div><div style='top:440px; left:400px' title='At the corner of the page, "
+    "where it has to move to stay inside.'>corner</div>"
+    "<select style='top:200px' title='Choose a fruit'><option>apple<option>lime</select>")
+for name in "rules", "titles":
+    PAGES[f"/framed-{name}"] = (
+        "<title>framing</title><body style='margin:0;background:#21564c'><script>"
+        "onmessage = event => document.title = event.data;"
+        "document.write(`<iframe style='position:absolute;left:100px;top:100px;width:300px;"
+        f"height:300px;border:0' src='http://localhost:${{location.port}}/{name}'></iframe>`)</script>")
+
+
+def explaining():
+    def note():
+        """The edges of what shows in the theme's tooltip colors, or None."""
+        at = pixels("note")
+        found = [(x, y) for x in range(0, 800, 2) for y in range(0, 520, 2) if near(at(x, y), TIP)]
+        if found:
+            xs, ys = zip(*found)
+            return min(xs), min(ys), max(xs), max(ys)
+
+    def shown(what="note", left=0, right=600, top=None):
+        """Wait for a note inside these edges, at this height."""
+        def check():
+            edges = note()
+            if edges and edges[0] >= left and edges[2] < right and edges[1] > 40 and (
+                    top is None or abs(edges[1] - top) <= 4):
+                return edges
+        return wait(f"{what} shows", check, 10)
+
+    def gone(what="note"):
+        wait(f"{what} goes", lambda: note() is None, 10)
+
+    def send(x=100, y=255):
+        click(x, y)
+
+    def rest(x, y, **where):
+        session.pointer.move(x + 1, y)  # A page hears nothing of the pointer's entering.
+        session.pointer.move(x, y)
+        return shown(**where)
+
+    def rules(query=""):
+        visit(f"/rules{query}")
+        title("rules")
+        pixel()
+
+    def pixel(x=500, y=450, color=CHOICE):
+        wait("drawn page", lambda: near(pixels("page")(x, y), color), 10)
+        time.sleep(0.5)
+
+    for folder in (profile.parent, profile):
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with foxcult() as browser:
+        first_tab()
+        rules()
+        FORMS.clear()
+        send()
+        title("at name", 10)
+        below = shown("message below the empty field", top=70)
+        pixels("required")
+        keys("a")
+        title("name a", 10)
+        gone()
+        click(100, 155)
+        keys("wrong")
+        title("mail wrong", 10)
+        send()
+        title("at mail", 10)
+        shown("message below the wrong address", top=170)
+        pixels("email")
+        assert not FORMS, FORMS
+        print("PASS a form with a missing or wrong value is not sent, and the field says why")
+
+        keys("-k", "Escape")
+        gone()
+        send()
+        shown()
+        click(500, 400)
+        gone()
+        send()
+        shown()
+        session.pointer.move(400, 400)
+        session.pointer.wheel(3)
+        gone()
+        session.pointer.wheel(-6)
+        time.sleep(1)
+        send()
+        shown()
+        new_tab()
+        gone()
+        close_tab()
+        title("at mail")
+        send()
+        shown()
+        keys("-M", "ctrl", "l", "-m", "ctrl")
+        gone()
+        click(100, 155)
+        keys("-M", "ctrl", "a", "-m", "ctrl")
+        keys("a@example.org")
+        title("mail a@example.org", 10)
+        send()
+        wait("sent form", lambda: FORMS == [b"name=a&mail=a%40example.org"], 10)
+        title("result")
+        gone()
+        print("PASS the message goes with Escape, a click, scrolling and another tab, and a "
+              "corrected form is sent")
+
+        FORMS.clear()
+        rules("?custom")
+        send()
+        title("at name", 10)
+        edges = shown("the page's own message", top=70)
+        assert edges[3] - edges[1] > 28, edges  # Two lines.
+        pixels("custom")
+        assert not FORMS, FORMS
+        rules("?novalidate")
+        send()
+        wait("unchecked form", lambda: FORMS == [b"name=&mail="], 10)
+        print("PASS a page's own message shows as plain text, and novalidate still sends")
+
+        FORMS.clear()
+        visit("/framed-rules")
+        title("rules")
+        pixel(300, 300)
+        send(200, 355)
+        title("at name", 10)
+        shown("message in a frame", left=100, top=170)
+        pixels("frame-message")
+        assert not FORMS, FORMS
+
+        rules()
+        new_tab()
+        visit("/plain")
+        title("plain")
+        tab_menu(0, 4)  # The rules, at the right of the plain page.
+        title("rules")
+        time.sleep(1)
+        send(350, 255)  # From the other half.
+        title("at name", 10)
+        shown("message in the right half", left=300, top=73)
+        pixels("split-message")
+        assert not FORMS, FORMS
+        click(150, 300)
+        title("plain")
+        gone()
+        close_tab()
+        title("at name")
+        print("PASS the message shows in another site's frame and in its half of a split view")
+
+        visit("/titles")
+        title("titles")
+        pixel()
+        edges = rest(100, 55, what="title")
+        assert 70 <= edges[1] <= 82, edges
+        assert edges[3] - edges[1] > 28, edges  # Two lines.
+        pixels("title")
+        session.pointer.move(400, 300)
+        gone("title")
+        rest(100, 55)
+        keys("x")
+        gone("title")
+        session.pointer.move(400, 300)
+        rest(100, 55)
+        session.pointer.wheel(1)
+        gone("title")
+        session.pointer.wheel(-4)
+        time.sleep(1)
+        session.pointer.move(400, 300)
+        rest(100, 55)
+        session.pointer.move(700, 300)  # To the sidebar.
+        gone("title")
+        session.pointer.move(400, 300)
+        session.pointer.move(410, 300)  # Off the link, which the page has to see.
+        rest(100, 55)
+        click(100, 55, right=True)
+        gone("title")
+        time.sleep(1.5)
+        assert note() is None
+        keys("-k", "Escape")
+        session.pointer.move(400, 300)
+        print("PASS a title shows as plain text where the pointer rests, and goes on moving away, "
+              "typing and scrolling")
+
+        edges = rest(20, 155, what="long title")
+        assert edges[2] - edges[0] <= 402 and edges[3] - edges[1] > 100, edges
+        pixels("long-title")
+        session.pointer.move(400, 300)
+        gone("title")
+        edges = rest(590, 495, what="title at the corner")
+        assert edges[3] < 495, edges  # Above the pointer.
+        pixels("corner-title")
+        session.pointer.move(400, 300)
+        gone("title")
+        click(100, 255)  # Opens the list.
+        session.pointer.move(20, 255)
+        time.sleep(1.5)
+        assert note() is None
+        keys("-k", "Escape")
+        session.pointer.move(400, 300)
+        rest(100, 55)
+        click(100, 55)  # Follows the link.
+        title("plain")
+        gone("title")
+        print("PASS a long title wraps inside the page, and none shows over a list or after leaving")
+
+        visit("/framed-titles")
+        title("framing")
+        pixel(300, 300)
+        rest(200, 155, what="title in a frame", left=100)
+        pixels("frame-title")
+        session.pointer.move(500, 300)
+        gone("title")
+        visit("/titles")
+        title("titles")
+        new_tab()
+        visit("/plain")
+        title("plain")
+        tab_menu(0, 4)
+        title("titles")
+        time.sleep(1)
+        rest(350, 55, what="title in the other half", left=300)
+        pixels("split-title")
+        session.pointer.move(150, 300)
+        gone("title")
+        print("PASS titles show in another site's frame and in either half of a split view")
+
+
 PARTS = [sessions, arranging, closing, ordering, grouping, linking, sending, interrupting, showing,
          essentials, assigning, pages, suggesting, finding, addons, updates, saving, starting,
          splitting, halves, filling, menus, clicking, installing, theming, signing, warning, choosing,
-         rebinding]
+         rebinding, explaining]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

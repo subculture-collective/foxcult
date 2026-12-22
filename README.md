@@ -298,6 +298,10 @@ text fields, as Gecko has no picker for them.
 
 Clicking elsewhere or scrolling closes a list or picker, and so does going to another tab or half.
 
+A form with a required field left empty, or with a value that a field does not accept, is not sent: the
+field gets the keyboard and a message beside it says why, until you type, click elsewhere, scroll or
+press Escape. Rest the pointer on a link or anything else that has a title to read it.
+
 A page that wants your location, wants to show notifications, wants to open a link in another program
 or opens a window without a click asks above the page. The question names the site, and for a link the
 program. It waits with its tab until you answer, and goes away when the page moves on. Tick **Remember** to keep the answer
@@ -347,12 +351,12 @@ CTest checks the launcher, the profile rules and the handover to a running Foxcu
 engine. `tests/app.py` runs the real browser in a private headless Sway with its own home, and tests
 sound with a private PipeWire that has no real sound card. It needs Sway, wtype, grim, wl-clipboard,
 PipeWire, WirePlumber, pipewire-pulse, libpulse, qtengine, dbus, xdg-utils, openssl and nss. It takes
-about two minutes, because Gecko checks for add-on updates at most twice a minute. Its twenty-nine parts run
+about two minutes, because Gecko checks for add-on updates at most twice a minute. Its thirty parts run
 at the same time: `sessions`, `arranging`, `closing`, `ordering`, `grouping`, `splitting`,
 `halves`, `filling`, `linking`, `sending`, `interrupting`, `showing`, `essentials`, `assigning`,
 `pages`, `suggesting`, `finding`, `addons`, `updates`, `saving`, `starting`, `menus`, `clicking`,
-`installing`, `theming`, `signing`, `warning`, `choosing` and `rebinding`. Name one to run only that part, as in
-`tests/app.py build "" pages`.
+`installing`, `theming`, `signing`, `warning`, `choosing`, `rebinding` and `explaining`. Name one to run
+only that part, as in `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.

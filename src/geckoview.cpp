@@ -890,6 +890,8 @@ void GeckoView::addOnEvent(const QVariantMap &event)
     } else if (type == "choice") {
         m_choice = event;
         Q_EMIT choiceChanged();
+    } else if (type == "fieldMessage" || type == "tooltip") {
+        Q_EMIT pageNote(event);
     } else if (type == "menu") {
         Q_EMIT pageMenu(event);
     } else if (type == "open") {
