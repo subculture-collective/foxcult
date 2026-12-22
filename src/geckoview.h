@@ -37,6 +37,9 @@ class GeckoView : public QQuickItem,
     Q_PROPERTY(QVariantList questions MEMBER m_questions NOTIFY questionsChanged)
     // Whether the next launch reopens the tabs. Saved in the profile with the tabs.
     Q_PROPERTY(bool reopen READ reopen WRITE setReopen NOTIFY reopenChanged)
+    // The Spaces in order, each a container with its name and colour. A Space whose container
+    // disappeared stays missing, and gets no new tabs.
+    Q_PROPERTY(QVariantList spaces MEMBER m_spaces NOTIFY spacesChanged)
 
 public:
     GeckoView();
@@ -56,6 +59,8 @@ public:
     Q_INVOKABLE void reload(quint64 tab);
     Q_INVOKABLE void answerLeavePrompt(bool leave);
     Q_INVOKABLE void commandAddOns(const QVariantMap &command);
+    Q_INVOKABLE void createSpace(const QString &name, const QString &color);
+    Q_INVOKABLE void editSpace(int container, const QString &name, const QString &color);
     bool reopen() const { return m_reopen; }
     void setReopen(bool reopen);
 
@@ -69,6 +74,9 @@ Q_SIGNALS:
     // A right click for which add-ons have menu entries.
     void addOnMenu(const QVariantList &entries);
     void reopenChanged();
+    void spacesChanged();
+    // A Space the user asked for is ready for its first tab.
+    void spaceCreated(int container);
     // What a resolveAddress command found: the tab, the text and its web address, if any.
     void addressResolved(const QVariantMap &address);
 
@@ -101,6 +109,9 @@ private:
     void ChromeTabSessionDestroyed() override { m_selected = 0; }
 
     void addOnEvent(const QVariantMap &event);
+    qsizetype spaceAt(int container) const;
+    bool opens(int container) const;
+    QJsonObject reopenable(const QJsonObject &tab) const;
     bool restoreSession();
     void saveSession();
     void stopDelivery();
@@ -134,6 +145,7 @@ private:
     // that was restored but has not loaded yet, by its persistent ID.
     QHash<quint64, QJsonObject> m_history;
     QHash<quint64, QJsonObject> m_restored;
+    QVariantList m_spaces;
     int m_container = 0;
     bool m_ready = false;
     bool m_delivering = false;

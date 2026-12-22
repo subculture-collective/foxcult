@@ -209,8 +209,24 @@ def titled(pattern):
         (name for name in (w["name"] for w in windows()) if re.fullmatch(pattern, name)), None))
 
 
+SPACES = ["Work", "Personal", "Unassigned"]  # The sidebar's Spaces, top to bottom.
+
+
 def space(name):
-    click(700, {"Work": 58, "Personal": 94, "Unassigned": 130}[name])
+    click(700, 58 + 36 * SPACES.index(name))
+
+
+def new_space(name):
+    """Create a Space, which opens its first tab."""
+    click(700, 52 + 36 * len(SPACES))  # + New Space
+    time.sleep(0.5)
+    keys(name, "-k", "Return")
+    SPACES.insert(-1, name)
+    title("")
+
+
+def spaces():
+    return json.loads((profile / "session.json").read_text())["spaces"]
 
 
 def go(text):
@@ -313,6 +329,7 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
     (programs / "mimeapps.list").write_text(
         "[Default Applications]\nx-scheme-handler/foxcult-test=foxcult-test.desktop\n")
     untouched = tree(data / "home/.mozilla")
+    profile = data / "share/foxcult/profile"
 
     def foxcult(*arguments, **options):
         # Ask for what the launcher must refuse.
@@ -349,6 +366,32 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         space("Unassigned")
         title("who")
         print("PASS Work, Personal and Unassigned keep separate logins")
+
+        new_space("Third")
+        visit("/login?user=Third")
+        title("login user=Third")
+        space("Work")
+        title("login user=Work")
+        space("Third")
+        title("login user=Third")
+        third = spaces()[2]
+        assert third["name"] == "Third" and third["container"] > 2, third
+        print("PASS a new Space opens its first tab in a container of its own")
+        click(775, 58 + 36 * SPACES.index("Third"))  # Edit
+        time.sleep(0.5)
+        keys("Renamed")
+        click(308, 274)  # Green
+        keys("-k", "Return")
+        SPACES[SPACES.index("Third")] = "Renamed"
+        renamed = {**third, "name": "Renamed", "color": "green"}
+        wait("renamed Space", lambda: spaces()[2] == renamed)
+        def stored():
+            listed = json.loads((profile / ".mozilla/containers.json").read_text())["identities"]
+            return next(entry for entry in listed if entry["userContextId"] == third["container"])
+        wait("saved container", lambda: (stored()["name"], stored()["color"]) == ("Renamed", "green"))
+        visit("/who")
+        title("who user=Third")
+        print("PASS renaming and recolouring a Space keeps its container and logins")
 
         space("Work")
         visit("/link")
@@ -482,11 +525,12 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         close_window(browser)
         print("PASS closing the window stops the engine with status 0")
 
-    profile = data / "share/foxcult/profile"
     saved = json.loads((profile / "session.json").read_text())
     with foxcult() as browser:
         title("who", 60)
         # Each Space selects its first tab, which loads only now.
+        space("Renamed")
+        title("who user=Third")
         for name, first, before in (("Work", "link", "login user=Work"),
                                     ("Personal", "login user=Personal", None)):
             space(name)
@@ -506,10 +550,25 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         browser.kill()
         browser.wait()
         wait("engine gone", lambda: not [pid for pid in children if Path(f"/proc/{pid}").exists()])
+    # Lose the Renamed Space's container, and let Gecko number containers from the start again, as
+    # it does when its file is lost.
+    containers = profile / ".mozilla/containers.json"
+    listed = json.loads(containers.read_text())
+    listed["identities"] = [entry for entry in listed["identities"]
+                            if entry["userContextId"] != renamed["container"]]
+    listed["lastUserContextId"] = 5
+    containers.write_text(json.dumps(listed))
     with foxcult() as browser:
         title("who user=Personal", 60)
         print("PASS after Foxcult is killed, nothing of it keeps running and the next launch reopens "
               "the tabs")
+        wait("missing Space", lambda: spaces()[2] == {**renamed, "missing": True})
+        space("Renamed")
+        title("who user=Third")
+        keys("-M", "ctrl", "t", "-m", "ctrl")
+        time.sleep(1)
+        title("who user=Third")
+        print("PASS a Space whose container disappeared keeps its tabs but opens no new ones")
         click(700, 480)  # Reopen tabs at launch
         close_window(browser)
     after = json.loads((profile / "session.json").read_text())
@@ -534,6 +593,14 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
     with foxcult() as browser:
         title("", 60)
         time.sleep(2)
+        new_space("Renamed")
+        visit("/who")
+        title("who")
+        replacement = spaces()[3]
+        assert spaces()[2]["missing"] and replacement["container"] > renamed["container"], spaces()
+        space("Unassigned")  # It still has only its blank tab.
+        title("")
+        print("PASS a new Space with a lost Space's name gets a new container, without its logins")
         visit("/addon")
         title("get")
         click(300, 300)
