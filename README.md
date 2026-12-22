@@ -221,6 +221,7 @@ If a page's process stops, the page says so. **Reload** starts it again, without
 
 | Action | Shortcut |
 | --- | --- |
+| Commands | Ctrl+Shift+P |
 | New tab in the current Space | Ctrl+T |
 | Close the tab | Ctrl+W |
 | Reopen the tab last closed in the current Space | Ctrl+Shift+T |
@@ -244,6 +245,11 @@ new one. Backspace leaves the action without a key, so pages get that key again.
 that another action has, a letter alone, and the keys that text fields need, such as Ctrl+C. **Reset**
 gives one action its first key back, and **Reset all** does so for every action. Hyprland takes its own
 shortcuts before Foxcult sees them. The keys for suggestions and for returning to the page are fixed.
+
+**Commands**, also the last entry in the menu, lists what these keys do, the menu's settings and
+**Go to** each Space. Type parts of a name, choose with Down and Up and press Enter, or click. What
+cannot be done now is grey and says why. Escape or a click outside cancels, and you are where you
+were, with what you had typed and selected.
 
 **Hide tabs** gives the page the full width, also after you start Foxcult again. The button still
 names the current Space, and the sidebar shows that Space's name in bold.
@@ -408,15 +414,16 @@ tests/app.py build [SCREENSHOT_DIRECTORY [PART]]
 ```
 
 CTest checks the launcher, the profile rules, the handover to a running Foxcult and which program sees
-which tabs, all without an engine. It needs Python 3. `tests/app.py` runs the real browser in a private headless Sway with its own home, and tests
-sound with a private PipeWire that has no real sound card. It needs Sway, wtype, grim, wl-clipboard,
-PipeWire, WirePlumber, pipewire-pulse, libpulse, qtengine, dbus, xdg-utils, openssl and nss. It takes
-about two minutes, because Gecko checks for add-on updates at most twice a minute. Its thirty-four parts run
-at the same time: `sessions`, `arranging`, `closing`, `ordering`, `grouping`, `splitting`,
-`halves`, `filling`, `linking`, `sending`, `interrupting`, `showing`, `essentials`, `assigning`,
-`pages`, `suggesting`, `finding`, `addons`, `updates`, `saving`, `starting`, `menus`, `clicking`,
-`installing`, `theming`, `signing`, `warning`, `choosing`, `rebinding`, `explaining`, `layouts`,
-`hovering`, `ruling` and `granting`. Name one to run only that part, as in `tests/app.py build "" pages`.
+which tabs, all without an engine. It needs Python 3. `tests/app.py` runs the real browser in a
+private headless Sway with its own home, and tests sound with a private PipeWire that has no real
+sound card. It needs Sway, wtype, grim, wl-clipboard, PipeWire, WirePlumber, pipewire-pulse, libpulse,
+qtengine, dbus, xdg-utils, openssl and nss. It takes about two minutes, because Gecko checks for
+add-on updates at most twice a minute. Its thirty-five parts run at the same time: `sessions`,
+`arranging`, `closing`, `ordering`, `grouping`, `splitting`, `halves`, `filling`, `linking`,
+`sending`, `interrupting`, `showing`, `essentials`, `assigning`, `pages`, `suggesting`, `finding`,
+`addons`, `updates`, `saving`, `starting`, `menus`, `clicking`, `installing`, `theming`, `signing`,
+`warning`, `choosing`, `rebinding`, `explaining`, `layouts`, `hovering`, `ruling`, `granting` and
+`commanding`. Name one to run only that part, as in `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.
