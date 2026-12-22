@@ -179,6 +179,8 @@ Ctrl+Shift+L and its menu entry each filled the login.
 
 - `NewTab` and `RestoreTabs` take a container ID, and a replaced browser keeps it. Each tab
   reports its container.
+- `SetNextTab` says which tab follows the selected one when it closes, or in which container a blank
+  one opens. EmbedLite's own choice can be in another container.
 - Tabs join the `browsers` message group. Without it Gecko skips content scripts.
 - A key press keeps its key code when it also has a character. Pages saw `keyCode` 0.
 - `prepare.sh` removes the Emacs keys that Gecko uses in text fields when it is built without GTK, so
@@ -217,7 +219,7 @@ which loads them only if the tab the user typed in is still selected.
 `Session.sys.mjs` sends the host each tab's Back and Forward history whenever the tab moves on or
 its title changes. EmbedLite keeps that history only for a restored tab that has not loaded yet.
 The host saves the tabs in `session.json` in the profile and passes them to `RestoreTabs` at the
-next launch.
+next launch. `used` orders the tabs by when each was last selected.
 
 `Spaces.sys.mjs` makes and renames the containers behind Spaces with Gecko's
 `ContextualIdentityService`, and sends the host the list of containers whenever one changes. The host

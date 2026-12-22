@@ -30,9 +30,12 @@ says what is wrong and which commands repair it.
 
 The sidebar on the right lists your Spaces. Each Space has its own Gecko container, so you can be
 signed in to one site with a different account in each. Foxcult starts with **Work** and
-**Personal**. **Unassigned** holds the tabs that are in no Space's container. Click a Space to show
-its tabs. If it has none, Foxcult opens one there. A link that opens a new tab stays in its Space.
-History is shared.
+**Personal**. **Unassigned** holds the tabs that are in no Space's container. Click a Space to go to
+the tab you last used there. If it has none, Foxcult opens one there. A link that opens a new tab
+stays in its Space. History is shared.
+
+When you close a tab, Foxcult goes to the tab you used before it in the same Space. Closing a
+Space's last tab leaves a blank one there.
 
 **+ New Space** asks for a name and a colour, makes a container for the Space and opens its first
 tab there. **Edit**, beside the current Space, renames or recolours it. The container stays, and so
@@ -43,7 +46,7 @@ was lost, the Space shows **Missing:** before its name. Its tabs stay, but Foxcu
 tabs in it. A Space created later with the same name gets a new container, without the old logins.
 
 Foxcult reopens your tabs at launch, in order and each in its Space, with the selected tab
-selected. Each tab keeps its Back and Forward history and loads when you first select it. Clear
+selected. It also remembers which tab you last used in each Space. Each tab keeps its Back and Forward history and loads when you first select it. Clear
 **Reopen tabs at launch** at the bottom of the sidebar to start with one blank tab instead. Your
 history and logins stay either way. Only `http` and `https` pages are reopened. Foxcult saves the
 tabs every 15 seconds and when you close it, so after a crash the next launch reopens them as they

@@ -35,6 +35,8 @@ PAGES = {
     "/leave": "<title>leave</title><body style='background:#574177'>"
               "<script>onbeforeunload = event => event.preventDefault();"
               "onclick = () => document.title = 'clicked'</script>",
+    "/shut": "<title>shut</title><body style='background:#574177'>"
+             "<script>onclick = () => close()</script>",
     "/frame": "<script>onmessage = event => document.title = 'frame ' + event.data;"
               "document.write(`<iframe src='http://localhost:${location.port}/framed'></iframe>`)"
               "</script>",
@@ -66,6 +68,7 @@ PAGES = {
               "onclick = () => { while (true); }</script>",
 }
 AGENTS = set()
+LOGINS = []  # The cookies of each page request.
 DOWNLOADS = []
 TUNNELS = []  # Hosts that Foxcult asked this server, as its proxy, to connect it to.
 offered = 1  # The newest version of the test add-on that the update server has.
@@ -142,6 +145,7 @@ class Server(BaseHTTPRequestHandler):
                 {"addons": {"test@foxcult": {"updates": [update]}}}).encode())
             return
         AGENTS.add(self.headers["User-Agent"])
+        LOGINS.append(self.headers["Cookie"])
         self.send_response(200 if url.path in PAGES else 404)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
@@ -227,6 +231,19 @@ def new_space(name):
 
 def spaces():
     return json.loads((profile / "session.json").read_text())["spaces"]
+
+
+def new_tab():
+    keys("-M", "ctrl", "t", "-m", "ctrl")
+    title("")
+
+
+def close_tab():
+    keys("-M", "ctrl", "w", "-m", "ctrl")
+
+
+def back():
+    keys("-M", "alt", "-k", "Left", "-m", "alt")
 
 
 def go(text):
@@ -400,8 +417,7 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         assert near(pixels("app")(300, 400), (0x21, 0x56, 0x4C)), "page not drawn"
         click(300, 300)
         title("who user=Work")
-        keys("-M", "ctrl", "t", "-m", "ctrl")
-        title("")
+        new_tab()
         keys(f"{site}/who", "-k", "Return")
         title("who user=Work")
         print("PASS a link to a new tab stays in its Space, and so does Ctrl+T after it")
@@ -410,19 +426,43 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         title("leave")
         click(300, 300)
         title("clicked")
-        keys("-M", "ctrl", "w", "-m", "ctrl")
+        close_tab()
         time.sleep(1)
         pixels("leave")
         keys("-k", "Escape")
         time.sleep(1)
         title("clicked")
-        keys("-M", "ctrl", "w", "-m", "ctrl")
+        close_tab()
         time.sleep(1)
         click(458, 298)
         wait("closed tab", lambda: "clicked — Foxcult" not in [w["name"] for w in windows()])
-        space("Unassigned")  # Which tab Gecko selects next is up to #44.
-        title("who")
+        title("who user=Work")
         print("PASS a page with unsaved input can keep its tab or let it go")
+        new_tab()
+        visit("/shut")
+        title("shut")
+        click(300, 300)
+        title("who user=Work")
+        print("PASS a closed tab, also one that its page closed, makes way for the one used before it "
+              "in its Space")
+
+        # A second Work tab at /who. Only this one can go back.
+        new_tab()
+        visit("/plain")
+        title("plain")
+        visit("/who")
+        title("who user=Work")
+        space("Unassigned")
+        title("who")
+        space("Work")
+        title("who user=Work")
+        back()
+        title("plain")
+        keys("-M", "alt", "-k", "Right", "-m", "alt")
+        title("who user=Work")
+        space("Unassigned")
+        title("who")
+        print("PASS a Space opens on the tab last used there, also when two have the same address")
 
         visit("/program")
         title("program")
@@ -522,30 +562,38 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         assert b"already running" in second.communicate()[1]
         title("who")
         print("PASS a second launch explains itself and leaves the first one alone")
+        space("Personal")
+        title("login user=Personal")
+        new_tab()  # A blank tab is not saved, so the next launch selects the one used before it.
         close_window(browser)
         print("PASS closing the window stops the engine with status 0")
 
     saved = json.loads((profile / "session.json").read_text())
     with foxcult() as browser:
-        title("who", 60)
-        # Each Space selects its first tab, which loads only now.
+        title("login user=Personal", 60)
+        # Each Space selects the tab last used there, which loads only now.
+        space("Unassigned")
+        title("who")
         space("Renamed")
         title("who user=Third")
-        for name, first, before in (("Work", "link", "login user=Work"),
-                                    ("Personal", "login user=Personal", None)):
-            space(name)
-            title(first)
-            if before:
-                keys("-M", "alt", "-k", "Left", "-m", "alt")
-                title(before)
-            visit("/who")
-            title(f"who user={name}")
-        print("PASS a relaunch reopens the tabs in order, in their Spaces and with their history")
+        space("Work")
+        title("who user=Work")
+        back()
+        title("plain")
+        visit("/login?user=Work")
+        title("login user=Work")
+        space("Personal")
+        title("login user=Personal")
+        visit("/who")
+        title("who user=Personal")
+        print("PASS a relaunch reopens the tabs in their Spaces, each on the tab last used there and "
+              "with its history")
         def saved_personal():  # Foxcult saves the tabs every 15 seconds.
             tabs = json.loads((profile / "session.json").read_text())["tabs"]
             personal = next(tab for tab in tabs if tab["container"] == 1)
             return personal["history"][personal["index"]]["url"] == f"{site}/who"
         wait("saved tabs", saved_personal)
+        killed = json.loads((profile / "session.json").read_text())
         children = descendants(browser.pid)
         browser.kill()
         browser.wait()
@@ -569,20 +617,41 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         time.sleep(1)
         title("who user=Third")
         print("PASS a Space whose container disappeared keeps its tabs but opens no new ones")
+        close_tab()
+        title("")
+        visit("/who")
+        title("who")  # Unassigned, because the missing Space gets no new tabs.
+        space("Work")
+        title("login user=Work")
+        LOGINS.clear()
+        close_tab()
+        title("who user=Work")  # The first tab in the list is the one with the link.
+        close_tab()
+        title("link")
+        close_tab()
+        title("")
+        visit("/who")
+        title("who user=Work")
+        assert set(LOGINS) == {"user=Work"}, LOGINS  # No other Space's tab loaded meanwhile.
+        print("PASS closing a Space's tabs goes through them as they were used before the relaunch, and "
+              "ends with a blank one there")
         click(700, 480)  # Reopen tabs at launch
         close_window(browser)
-    after = json.loads((profile / "session.json").read_text())
-    assert after["reopen"] is False
-    # Only the two tabs that moved on have changed, and their history is the engine's.
-    assert [tab["container"] for tab in after["tabs"]] == [tab["container"] for tab in saved["tabs"]]
-    firsts = {next(i for i, tab in enumerate(saved["tabs"]) if tab["container"] == container): name
-              for container, name in ((2, "Work"), (1, "Personal"))}
-    for number, (old, new) in enumerate(zip(saved["tabs"], after["tabs"])):
+    # Only the two tabs that moved on had changed, and their history is the engine's.
+    kept = [tab["container"] for tab in saved["tabs"]]
+    assert [tab["container"] for tab in killed["tabs"]] == kept
+    moved = {len(kept) - 1 - kept[::-1].index(2): ["/plain", "/login?user=Work"],
+             kept.index(1): ["/login?user=Personal", "/who"]}
+    for number, (old, new) in enumerate(zip(saved["tabs"], killed["tabs"])):
         pages = [entry["url"] for entry in new["history"]], new["index"]
-        if name := firsts.get(number):
-            assert pages == ([f"{site}/login?user={name}", f"{site}/who"], 1), new
+        if number in moved:
+            assert pages == ([site + path for path in moved[number]], 1), new
         else:
             assert pages == ([entry["url"] for entry in old["history"]], old["index"]), (old, new)
+    after = json.loads((profile / "session.json").read_text())
+    assert after["reopen"] is False
+    others = [container for container in kept if container not in (2, renamed["container"])]
+    assert [tab["container"] for tab in after["tabs"]] == others + [0, 2], after
     assert profile.stat().st_mode & 0o777 == 0o700
     shutil.copytree(profile / ".mozilla", data / "copy")
     with sqlite3.connect(data / "copy/places.sqlite") as database:
@@ -630,8 +699,9 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         title("")
         visit("/who")
         title("who user=Work")
-        keys("-M", "ctrl", "w", "-m", "ctrl")
+        close_tab()
         title("")
+        space("Unassigned")  # The add-on's button moves with the length of the Space's name.
         print("PASS with Reopen tabs off, a launch opens one blank tab and keeps the logins")
         go(f"localhost:{server.server_port}/plain")
         title("plain")
@@ -662,7 +732,7 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         keys("foxcult.test/who", "-k", "Return", "-M", "ctrl", "t", "-m", "ctrl")
         time.sleep(1.5)
         title("")
-        keys("-M", "ctrl", "w", "-m", "ctrl")
+        close_tab()
         titled("(plain|who) — Foxcult")
         print("PASS the address field opens addresses without a scheme, searches for anything else "
               "and refuses other schemes; Escape and a new tab drop the draft")
@@ -715,7 +785,7 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
             close()
             wait("closed popup", lambda: not popup_shown(), 5)
         title("")
-        keys("-M", "ctrl", "w", "-m", "ctrl")
+        close_tab()
         plain("add-on 1")
         print("PASS Escape, a click outside and a change of tab or focus close the popup")
 
@@ -788,7 +858,7 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
             pixels(f"optional-{answer}")
             click(choice, 300)
             title(f"granted {answer}")
-            keys("-M", "ctrl", "w", "-m", "ctrl")
+            close_tab()
             title("add-on 1")
         print("PASS an add-on that wants more permissions later gets the user's answer")
 

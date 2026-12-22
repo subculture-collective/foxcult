@@ -1,5 +1,5 @@
 diff --git a/embedding/embedlite/EmbedLiteChromeTabSession.h b/embedding/embedlite/EmbedLiteChromeTabSession.h
-index 9c28717..6d5b348 100644
+index 9c28717..d5f97b5 100644
 --- a/embedding/embedlite/EmbedLiteChromeTabSession.h
 +++ b/embedding/embedlite/EmbedLiteChromeTabSession.h
 @@ -26,6 +26,7 @@ struct EmbedLiteChromeRestoredTab
@@ -20,7 +20,7 @@ index 9c28717..6d5b348 100644
  };
  
  struct EmbedLiteChromeBeforeUnloadPrompt
-@@ -94,8 +98,10 @@ public:
+@@ -94,12 +98,18 @@ public:
    virtual bool RestoreTabs(const EmbedLiteChromeRestoredTab* aTabs,
                             uint32_t aTabCount,
                             int32_t aSelectedTabIndex) = 0;
@@ -32,6 +32,14 @@ index 9c28717..6d5b348 100644
    virtual bool AssociateTab(uint64_t aTabId,
                              uint64_t aPersistentId) = 0;
    virtual bool SelectTab(uint64_t aTabId) = 0;
+   virtual bool CloseTab(uint64_t aTabId) = 0;
++  // Which tab to select when the selected one closes, for whatever reason. If
++  // it is 0 or gone, a blank tab opens in that container. Until the first call
++  // the chrome session selects the opener or a neighbour.
++  virtual bool SetNextTab(uint64_t aTabId, uint32_t aUserContextId) = 0;
+   virtual bool ResolveBeforeUnloadPrompt(uint64_t aRequestId,
+                                          uint64_t aTabId,
+                                          bool aPermit) = 0;
 diff --git a/embedding/embedlite/EmbedLiteChromeTypes.ipdlh b/embedding/embedlite/EmbedLiteChromeTypes.ipdlh
 index a0fc83d..d8580c3 100644
 --- a/embedding/embedlite/EmbedLiteChromeTypes.ipdlh
@@ -78,7 +86,7 @@ index de035f5..15ed093 100644
      "chrome://embedlitechrome/content/find-parent.sys.mjs");
    const { getPdfjsActor } = ChromeUtils.importESModule(
 diff --git a/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.cpp b/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.cpp
-index f81de6c..0ad08ed 100644
+index f81de6c..88207d4 100644
 --- a/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.cpp
 +++ b/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.cpp
 @@ -1228,6 +1228,8 @@ nsresult EmbedLiteChromeSessionChild::CreateBrowserForTab(
@@ -170,7 +178,61 @@ index f81de6c..0ad08ed 100644
    if (NS_FAILED(rv) || !tab) {
      return false;
    }
-@@ -3168,6 +3181,7 @@ void EmbedLiteChromeSessionChild::SendTabSnapshot()
+@@ -2870,6 +2883,14 @@ bool EmbedLiteChromeSessionChild::CloseTab(uint64_t aTabId)
+   return true;
+ }
+ 
++void EmbedLiteChromeSessionChild::SetNextTab(
++    uint64_t aTabId, uint32_t aUserContextId)
++{
++  mHostPicksNextTab = true;
++  mSuccessorTabId = aTabId;
++  mSuccessorUserContextId = aUserContextId;
++}
++
+ void EmbedLiteChromeSessionChild::SendTabCloseResult(
+     uint64_t aTabId, bool aClosed)
+ {
+@@ -2887,6 +2908,10 @@ void EmbedLiteChromeSessionChild::SendTabCloseResult(
+ bool EmbedLiteChromeSessionChild::RemoveTab(uint64_t aTabId)
+ {
+   RefPtr<EmbedLiteChromeSessionChild> self(this);
++  if (mHostPicksNextTab && mTabSnapshotPending) {
++    // The host picks from the tabs it knows, so tell it the latest first.
++    SendTabSnapshot();
++  }
+   TabRecord* tab = FindTab(aTabId);
+   if (!tab) {
+     return false;
+@@ -2898,12 +2923,13 @@ bool EmbedLiteChromeSessionChild::RemoveTab(uint64_t aTabId)
+     MOZ_RELEASE_ASSERT(tab->id == mSelectedTabId);
+     mSelectedTabId = 0;
+   } else if (tab->id == mSelectedTabId) {
+-    TabRecord* replacement = tab->openerId
+-      ? FindTab(tab->openerId) : nullptr;
+-    if (replacement && replacement->closing) {
++    const uint64_t nextId = mHostPicksNextTab ? mSuccessorTabId : tab->openerId;
++    TabRecord* replacement = nextId ? FindTab(nextId) : nullptr;
++    if (replacement && (replacement == tab || replacement->closing)) {
+       replacement = nullptr;
+     }
+-    for (uint32_t index = 0; index < mTabs.Length(); ++index) {
++    for (uint32_t index = 0; !mHostPicksNextTab && index < mTabs.Length();
++         ++index) {
+       if (mTabs[index].get() != tab) {
+         continue;
+       }
+@@ -2925,7 +2951,8 @@ bool EmbedLiteChromeSessionChild::RemoveTab(uint64_t aTabId)
+     }
+     if (!replacement) {
+       if (NS_FAILED(CreateTab(
+-            nullptr, EmptyString(), false, true, 0, &replacement)) ||
++            nullptr, EmptyString(), false, true, 0, &replacement, nullptr,
++            nullptr, mSuccessorUserContextId)) ||
+           !replacement) {
+         tab->closing = false;
+         ScheduleTabSnapshot();
+@@ -3168,6 +3195,7 @@ void EmbedLiteChromeSessionChild::SendTabSnapshot()
      data.id() = tab->id;
      data.openerId() = tab->openerId;
      data.persistentId() = tab->persistentId;
@@ -178,7 +240,7 @@ index f81de6c..0ad08ed 100644
      data.locationRevision() = tab->locationRevision;
      data.location() = tab->location;
      data.title() = tab->title;
-@@ -3175,6 +3189,7 @@ void EmbedLiteChromeSessionChild::SendTabSnapshot()
+@@ -3175,6 +3203,7 @@ void EmbedLiteChromeSessionChild::SendTabSnapshot()
      data.closing() = tab->closing;
      data.discarded() = tab->discarded;
      data.mediaPlaying() = tab->mediaPlaying;
@@ -187,10 +249,10 @@ index f81de6c..0ad08ed 100644
      data.canGoForward() = tab->canGoForward;
      data.progress() = tab->progress;
 diff --git a/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.h b/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.h
-index 789f845..440ed61 100644
+index 789f845..e367fd6 100644
 --- a/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.h
 +++ b/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.h
-@@ -85,7 +85,7 @@ public:
+@@ -85,10 +85,11 @@ public:
    bool RestoreTabs(const nsTArray<EmbedLiteChromeTabRestoreData>& aTabs,
                     int32_t aSelectedTabIndex);
    bool NewTab(const nsACString& aURL, uint64_t aPersistentId,
@@ -199,7 +261,11 @@ index 789f845..440ed61 100644
    bool AssociateTab(uint64_t aTabId, uint64_t aPersistentId);
    bool SelectTab(uint64_t aTabId);
    bool CloseTab(uint64_t aTabId);
-@@ -137,6 +137,7 @@ private:
++  void SetNextTab(uint64_t aTabId, uint32_t aUserContextId);
+   bool LoadFrameScript(const nsACString&);
+   bool AddMessageListener(const nsACString&);
+   bool RemoveMessageListener(const nsACString&);
+@@ -137,6 +138,7 @@ private:
      uint64_t id;
      uint64_t openerId;
      uint64_t persistentId;
@@ -207,7 +273,7 @@ index 789f845..440ed61 100644
      uint64_t locationRevision;
      uint32_t endpointId;
      RefPtr<dom::Element> browser;
-@@ -205,7 +206,8 @@ private:
+@@ -205,7 +207,8 @@ private:
                       bool aSkipLoad, uint64_t aPersistentId,
                       TabRecord** aTab,
                       dom::Element** aBrowser = nullptr,
@@ -217,8 +283,19 @@ index 789f845..440ed61 100644
    nsresult CreateBrowserForTab(
      TabRecord& aTab, nsIOpenWindowInfo* aOpenWindowInfo,
      const nsAString& aName, bool aInBackground,
+@@ -289,6 +292,10 @@ private:
+   nsCString mInitialContentURI;
+   uint64_t mNextTabId;
+   uint64_t mSelectedTabId;
++  // What the host wants after the selected tab, once it has said so.
++  bool mHostPicksNextTab = false;
++  uint64_t mSuccessorTabId = 0;
++  uint32_t mSuccessorUserContextId = 0;
+   uint64_t mPendingSelectedTabId;
+   uint64_t mTabRevision;
+   uint64_t mContentRevision;
 diff --git a/embedding/embedlite/embedshared/EmbedLiteHostedWindow.cpp b/embedding/embedlite/embedshared/EmbedLiteHostedWindow.cpp
-index 23f7ae7..c5e23e6 100644
+index 23f7ae7..fb11200 100644
 --- a/embedding/embedlite/embedshared/EmbedLiteHostedWindow.cpp
 +++ b/embedding/embedlite/embedshared/EmbedLiteHostedWindow.cpp
 @@ -264,6 +264,7 @@ bool EmbedLiteHostedWindow::RestoreTabs(
@@ -244,11 +321,26 @@ index 23f7ae7..c5e23e6 100644
    }
  }
  
+@@ -312,6 +314,14 @@ void EmbedLiteHostedWindow::CloseTab(uint64_t aTabId)
+   }
+ }
+ 
++void EmbedLiteHostedWindow::SetNextTab(uint64_t aTabId,
++                                       uint32_t aUserContextId)
++{
++  if (mChromeSession && mInitialized && !mDestroying) {
++    mChromeSession->SetNextTab(aTabId, aUserContextId);
++  }
++}
++
+ void EmbedLiteHostedWindow::ResolveBeforeUnloadPrompt(
+     uint64_t aRequestId, uint64_t aTabId,
+     bool aPermit)
 diff --git a/embedding/embedlite/embedshared/EmbedLiteHostedWindow.h b/embedding/embedlite/embedshared/EmbedLiteHostedWindow.h
-index 1fc9c64..45506c0 100644
+index 1fc9c64..1cc1bfd 100644
 --- a/embedding/embedlite/embedshared/EmbedLiteHostedWindow.h
 +++ b/embedding/embedlite/embedshared/EmbedLiteHostedWindow.h
-@@ -89,7 +89,7 @@ private:
+@@ -89,10 +89,11 @@ private:
    bool RestoreTabs(const nsTArray<EmbedLiteChromeTabRestoreData>& aTabs,
                     int32_t aSelectedTabIndex);
    void NewTab(const nsACString& aURL, uint64_t aPersistentId,
@@ -257,8 +349,12 @@ index 1fc9c64..45506c0 100644
    void AssociateTab(uint64_t aTabId, uint64_t aPersistentId);
    void SelectTab(uint64_t aTabId);
    void CloseTab(uint64_t aTabId);
++  void SetNextTab(uint64_t aTabId, uint32_t aUserContextId);
+   void ResolveBeforeUnloadPrompt(uint64_t aRequestId, uint64_t aTabId,
+                                  bool aPermit);
+   bool LoadContentFrameScript(const nsACString& aURI);
 diff --git a/embedding/embedlite/embedshared/EmbedLiteWindowParent.cpp b/embedding/embedlite/embedshared/EmbedLiteWindowParent.cpp
-index 5ce5162..8f51235 100644
+index 5ce5162..e2dbca0 100644
 --- a/embedding/embedlite/embedshared/EmbedLiteWindowParent.cpp
 +++ b/embedding/embedlite/embedshared/EmbedLiteWindowParent.cpp
 @@ -778,6 +778,7 @@ bool EmbedLiteWindowParent::RestoreTabs(
@@ -287,7 +383,24 @@ index 5ce5162..8f51235 100644
    return true;
  }
  
-@@ -919,7 +922,8 @@ void EmbedLiteWindowParent::ReplayTabSnapshot()
+@@ -850,6 +853,16 @@ bool EmbedLiteWindowParent::CloseTab(uint64_t aTabId)
+   return true;
+ }
+ 
++bool EmbedLiteWindowParent::SetNextTab(uint64_t aTabId,
++                                       uint32_t aUserContextId)
++{
++  if (!CanSendChromeSessionCommand()) {
++    return false;
++  }
++  mHostedWindow->SetNextTab(aTabId, aUserContextId);
++  return true;
++}
++
+ bool EmbedLiteWindowParent::ResolveBeforeUnloadPrompt(
+     uint64_t aRequestId, uint64_t aTabId, bool aPermit)
+ {
+@@ -919,7 +932,8 @@ void EmbedLiteWindowParent::ReplayTabSnapshot()
        tab.id(), tab.openerId(), tab.persistentId(), tab.locationRevision(),
        tab.location().get(), tab.title().get(), tab.loading(), tab.closing(),
        tab.discarded(), tab.canGoBack(), tab.canGoForward(), tab.progress(),
@@ -298,10 +411,10 @@ index 5ce5162..8f51235 100644
    mChromeTabSessionListener->OnTabsChanged(
      mTabSnapshot.revision(), mTabSnapshot.selectedTabId(), tabs.Elements(),
 diff --git a/embedding/embedlite/embedshared/EmbedLiteWindowParent.h b/embedding/embedlite/embedshared/EmbedLiteWindowParent.h
-index 40159ab..5055ce2 100644
+index 40159ab..f4c1b8e 100644
 --- a/embedding/embedlite/embedshared/EmbedLiteWindowParent.h
 +++ b/embedding/embedlite/embedshared/EmbedLiteWindowParent.h
-@@ -103,7 +103,8 @@ public:
+@@ -103,11 +103,13 @@ public:
                     uint32_t aTabCount,
                     int32_t aSelectedTabIndex) override;
    bool NewTab(const char* aURL, uint64_t aPersistentId,
@@ -311,6 +424,11 @@ index 40159ab..5055ce2 100644
    bool AssociateTab(uint64_t aTabId,
                      uint64_t aPersistentId) override;
    bool SelectTab(uint64_t aTabId) override;
+   bool CloseTab(uint64_t aTabId) override;
++  bool SetNextTab(uint64_t aTabId, uint32_t aUserContextId) override;
+   bool ResolveBeforeUnloadPrompt(uint64_t aRequestId,
+                                  uint64_t aTabId,
+                                  bool aPermit) override;
 diff --git a/embedding/embedlite/embedshared/nsWindow.cpp b/embedding/embedlite/embedshared/nsWindow.cpp
 index 4df8488..ad67a2c 100644
 --- a/embedding/embedlite/embedshared/nsWindow.cpp

@@ -202,6 +202,31 @@ bool GeckoView::opens(int container) const
     return !container || (at >= 0 && !m_spaces[at].toMap()["missing"].toBool());
 }
 
+quint64 GeckoView::lastUsed(int container, quint64 except) const
+{
+    quint64 last = 0;
+    for (const QVariant &item : m_tabs) {
+        const QVariantMap tab = item.toMap();
+        const quint64 id = tab["id"].toULongLong();
+        const int own = tab["container"].toInt();
+        if (id != except && (spaceAt(own) < 0 ? 0 : own) == container
+            && (!last || m_used.value(id) > m_used.value(last)))
+            last = id;
+    }
+    return last;
+}
+
+// Tells Gecko what follows the selected tab when it closes: the tab used before it in the same
+// Space, or else a blank one there. A page can close its own tab, so Gecko has to know beforehand.
+void GeckoView::chooseNext()
+{
+    if (!m_selected)
+        return;
+    const int space = spaceAt(m_container) < 0 ? 0 : m_container;
+    m_window->GetChromeTabSession()->SetNextTab(lastUsed(space, m_selected),
+                                                opens(space) ? space : 0);
+}
+
 // Gecko's clipboard sends text here to copy, and asks here for text to paste.
 static bool clipboard(QMozRuntime *runtime, const char *topic, const char16_t *data)
 {
@@ -309,6 +334,7 @@ void GeckoView::addOnEvent(const QVariantMap &event)
             item = space;
         }
         Q_EMIT spacesChanged();
+        chooseNext();
         saveSession();
     } else if (type == "spaceCreated") {
         const int container = event["container"].toInt();
@@ -370,7 +396,8 @@ QJsonObject GeckoView::reopenable(const QJsonObject &tab) const
     }
     if (index < 0)
         return {};
-    return {{"container", container}, {"index", index}, {"history", kept}};
+    return {{"container", container}, {"index", index}, {"history", kept},
+            {"used", tab["used"].toDouble()}};
 }
 
 // Reopens the tabs saved at the last launch. Gecko loads each one when it is first selected.
@@ -383,9 +410,9 @@ bool GeckoView::restoreSession()
         const QJsonObject tab = reopenable(saved[i].toObject());
         if (tab.isEmpty())
             continue;
-        if (i == m_launched["selected"].toInt())
-            selected = tabs.size();
         tabs.append(tab);
+        if (tab["used"].toDouble() > tabs[selected]["used"].toDouble())
+            selected = tabs.size() - 1;
     }
     if (tabs.isEmpty())
         return false;
@@ -409,6 +436,7 @@ bool GeckoView::restoreSession()
         restored.push_back({++m_persistent, &entries[first], count, tab["index"].toInt(),
                             static_cast<uint32_t>(tab["container"].toInt())});
         m_restored[m_persistent] = tab;
+        m_clock = qMax(m_clock, tab["used"].toDouble());
         first += count;
     }
     // Once the window is ready, Gecko checks the tabs straight away and can refuse them.
@@ -428,7 +456,6 @@ void GeckoView::saveSession()
     QJsonObject session = m_launched; // Until Gecko lists the tabs, keep the saved ones.
     if (m_listed) {
         QJsonArray tabs;
-        int selected = 0;
         for (const QVariant &item : std::as_const(m_tabs)) {
             if (tabs.size() == MOST_TABS)
                 break;
@@ -449,14 +476,12 @@ void GeckoView::saveSession()
                                    {"url", url}, {"title", tab["title"].toString()}}}}};
             }
             history["container"] = tab["container"].toInt();
+            history["used"] = m_used.value(tab["id"].toULongLong());
             history = reopenable(history);
-            if (history.isEmpty())
-                continue;
-            if (tab["active"].toBool())
-                selected = tabs.size();
-            tabs.append(history);
+            if (!history.isEmpty())
+                tabs.append(history);
         }
-        session = {{"selected", selected}, {"tabs", tabs}};
+        session = {{"tabs", tabs}};
     }
     session["reopen"] = m_reopen;
     session["spaces"] = QJsonArray::fromVariantList(m_spaces);
@@ -510,6 +535,7 @@ void GeckoView::WindowInitialized()
 void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChromeTabSnapshot *tabs,
                               uint32_t count)
 {
+    const bool switched = selected != m_selected;
     m_selected = selected;
     m_tabs.clear();
     QSet<quint64> open;
@@ -520,6 +546,8 @@ void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChrome
             m_container = tabs[i].userContextId;
         prompting |= tabs[i].id == m_leavePrompt["tab"].toULongLong();
         open.insert(tabs[i].id);
+        if (!m_used.contains(tabs[i].id))
+            m_used[tabs[i].id] = m_restored.value(tabs[i].persistentId)["used"].toDouble();
         m_tabs.append(QVariantMap{
             {"id", QVariant::fromValue<quint64>(tabs[i].id)},
             {"persistent", QVariant::fromValue<quint64>(tabs[i].persistentId)},
@@ -530,8 +558,13 @@ void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChrome
             {"container", tabs[i].userContextId}, {"active", active},
             {"canGoBack", tabs[i].canGoBack}, {"canGoForward", tabs[i].canGoForward}});
     }
+    const auto closed = [&open](auto item) { return !open.contains(item.key()); };
+    m_history.removeIf(closed);
+    m_used.removeIf(closed);
+    if (switched && selected)
+        m_used[selected] = ++m_clock;
     Q_EMIT tabsChanged();
-    m_history.removeIf([&open](auto item) { return !open.contains(item.key()); });
+    chooseNext();
     m_listed |= count > 0;
     if (!m_saving.isActive() && !m_stopping)
         m_saving.start();
