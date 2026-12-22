@@ -36,8 +36,10 @@ FocusScope {
     }
 
     visible: number > 0
-    // Later, when the fields that the kind shows have followed it.
-    onNumberChanged: Qt.callLater(begin)
+    onNumberChanged: {
+        settle.restart() // At once, because the one before may have just been answered.
+        Qt.callLater(begin) // When the fields that the kind shows have followed it.
+    }
     Component.onCompleted: Qt.callLater(begin)
     Keys.onPressed: event => {
         const enter = event.key === Qt.Key_Return || event.key === Qt.Key_Enter

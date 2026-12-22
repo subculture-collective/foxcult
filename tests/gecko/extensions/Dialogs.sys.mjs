@@ -94,8 +94,8 @@ function show(browser, look, reply, { actor, key } = {}) {
 
 export class PromptParent extends JSWindowActorParent {
   receiveMessage({ data: args }) {
-    const kind = { alert: "alert", alertCheck: "alert", confirm: "confirm", confirmCheck: "confirm",
-                   confirmEx: "confirm", prompt: "prompt" }[args.promptType];
+    const kind = { __proto__: null, alert: "alert", alertCheck: "alert", confirm: "confirm",
+                   confirmCheck: "confirm", confirmEx: "confirm", prompt: "prompt" }[args.promptType];
     // Other kinds do not come from pages.
     if (!kind) {
       return { ok: false, buttonNumClicked: 1 };
@@ -108,7 +108,7 @@ export class PromptParent extends JSWindowActorParent {
       // confirmEx is Gecko asking, such as before it sends a form again, not the page.
       own: args.promptType === "confirmEx",
       text: String(args.text ?? "").slice(0, TEXT),
-      value: String(args.value ?? ""),
+      value: String(args.value ?? "").slice(0, TEXT),
       // Gecko offers to stop a page that asks again and again.
       check: String(args.checkLabel ?? ""),
       accept: args.button0Label ?? "",
@@ -160,7 +160,8 @@ class LoginPrompt {
     const browser = channel.loadInfo.browsingContext?.top.embedderElement;
     const proxy = !!(authInfo.flags & Ci.nsIAuthInformation.AUTH_PROXY);
     const info = proxy && channel.QueryInterface(Ci.nsIProxiedChannel).proxyInfo;
-    const from = proxy ? `${info.host}:${info.port}` : channel.URI.prePath;
+    const { scheme, hostPort } = channel.URI; // Not prePath, which has the address's own login too.
+    const from = proxy ? `${info.host}:${info.port}` : `${scheme}://${hostPort}`;
     const refused = browser && (refusals.get(browser) ?? refusals.set(browser, new Map()).get(browser));
     // Gecko expects the answer after this returns.
     Services.tm.dispatchToMainThread(() => {
