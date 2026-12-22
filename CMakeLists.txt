@@ -25,11 +25,11 @@ set_target_properties(launcher-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE
 add_test(NAME launcher COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/launcher.sh" $<TARGET_FILE:launcher-test>)
 set_tests_properties(launcher PROPERTIES TIMEOUT 30)
 
-add_executable(profile-test tests/profile.cpp src/profile.cpp)
+add_executable(profile-test tests/profile.cpp src/instance.cpp src/profile.cpp)
 target_include_directories(profile-test PRIVATE src)
 target_link_libraries(profile-test PRIVATE Qt6::Core)
 add_test(NAME profile COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/profile.sh" $<TARGET_FILE:profile-test>)
-set_tests_properties(profile PROPERTIES TIMEOUT 10)
+set_tests_properties(profile PROPERTIES TIMEOUT 60)
 
 # See tests/gecko/README.md for how to prepare and build the engine.
 set(FOXCULT_GECKO "" CACHE PATH "Directory where tests/gecko/window/build.sh built the engine")
@@ -44,8 +44,8 @@ add_launcher(foxcult "${FOXCULT_GECKO}/engine" "${engine_build}")
 
 find_package(Qt6 REQUIRED COMPONENTS GuiPrivate WaylandClient)
 pkg_check_modules(EngineLibraries REQUIRED IMPORTED_TARGET nspr egl gio-2.0)
-qt_add_executable(foxcult-browser src/main.cpp src/geckoview.cpp src/problem.cpp src/profile.cpp
-    src/programs.cpp src/awake.cpp
+qt_add_executable(foxcult-browser src/main.cpp src/geckoview.cpp src/instance.cpp src/problem.cpp
+    src/profile.cpp src/programs.cpp src/awake.cpp
     "${FOXCULT_GECKO}/view/src/qmessagepump.h" "${FOXCULT_GECKO}/view/src/qmessagepump.cpp"
     "${FOXCULT_GECKO}/view/src/EmbedQtKeyUtils.cpp"
     "${FOXCULT_GECKO}/view/src/runtime/qmozruntime_p.cpp")

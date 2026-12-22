@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import shutil
 import signal
+import socket
 import sqlite3
 import struct
 import subprocess
@@ -45,6 +46,9 @@ PAGES = {
               "document.write(`<iframe src='http://localhost:${location.port}/framed'></iframe>`)"
               "</script>",
     "/framed": "<script>parent.postMessage(document.cookie || 'no login', '*')</script>",
+    # Offers a download while something else is in the way.
+    "/later": "<title>later</title><body style='background:#574177'>"
+              "<script>setTimeout(() => location = '/file', 4000)</script>",
     "/plain": "<title>plain</title><body style='background:#574177'>",
     "/keys": "<body style='background:#574177'><input autofocus value=old><script>"
              "onkeydown = event => { if (event.key === 'b') document.title = "
@@ -218,6 +222,7 @@ LOGINS = []  # The cookies of each page request.
 ASKED = []  # The address, cookies, referrer and Sec-Fetch-Site of each request for /who.
 FORMS = []  # What each form sent.
 DOWNLOADS = []
+REQUESTS = []  # Every page asked for, with its cookies.
 TUNNELS = []  # Hosts that Foxcult asked this server, as its proxy, to connect it to.
 offered = 1  # The newest version of the test add-on that the update server has.
 
@@ -327,6 +332,7 @@ class Server(BaseHTTPRequestHandler):
                           self.headers["Sec-Fetch-Site"]))
         AGENTS.add(self.headers["User-Agent"])
         LOGINS.append(self.headers["Cookie"])
+        REQUESTS.append((self.path, self.headers["Cookie"]))
         self.send_response(200 if url.path in PAGES else 404)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         if url.path != "/icon":  # Gecko keeps this one as it is for Back.
@@ -670,8 +676,9 @@ def sessions():
                    if b"tab" in Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")]
         assert content and all(state["Seccomp"] == "2" and state["NoNewPrivs"] == "1"
                                for state in content), content
-        assert not listening(processes), listening(processes)
-        print("PASS only Foxcult and its engine run, pages are sandboxed and nothing listens")
+        found = listening(processes)  # The socket for later launches. No port.
+        assert len(found) == 1 and found[0].endswith("/socket"), found
+        print("PASS only Foxcult and its engine run, pages are sandboxed and no port is open")
 
         for name in ("Work", "Personal"):
             space(name)
@@ -762,13 +769,10 @@ def sessions():
 
         visit("/who")
         title("who")
-        second = subprocess.Popen([BUILD / "foxcult"], env=session.env, stderr=subprocess.PIPE)
-        wait("second window", lambda: len(windows()) == 2)
-        pixels("running")
-        second.kill()
-        assert b"already running" in second.communicate()[1]
+        send()
         title("who")
-        print("PASS a second launch explains itself and leaves the first one alone")
+        assert len(windows()) == 1, windows()
+        print("PASS a second launch without an address leaves it to the first one")
         space("Personal")
         title("login user=Personal")
         new_tab()  # A blank tab is not saved, so the next launch selects the one used before it.
@@ -1395,9 +1399,280 @@ def grouping():
         close_window(browser)
 
 
+def send(*arguments, **environment):
+    """Launch Foxcult while another launch has the profile. It hands over its address and ends."""
+    run = subprocess.run([BUILD / "foxcult", *arguments], env={**session.env, **environment},
+                         capture_output=True, timeout=30)
+    assert run.returncode == 0, run
+
+
+def browsers():
+    """The Foxcult processes that use this part's home."""
+    found = []
+    for process in Path("/proc").glob("[0-9]*"):
+        try:
+            if (os.readlink(process / "exe") == str(BUILD / "foxcult-browser")
+                    and f"HOME={session.env['HOME']}\0".encode()
+                    in (process / "environ").read_bytes()):
+                found.append(int(process.name))
+        except OSError:
+            pass
+    # Without the children that have not become the engine's page process yet.
+    return [pid for pid in found if int(status(pid)["PPid"]) not in found]
+
+
+def asked_for():
+    return [(path.removeprefix("/who?n="), cookie) for path, cookie in REQUESTS
+            if path.startswith("/who?n=")]
+
+
+def answers():
+    """Whether the picker shows Cancel as ready: black text on a light button."""
+    at = pixels("picker")
+    seen = [sum(at(x, y)) for x in range(535, 595) for y in range(346, 361)]
+    return min(seen) < 150 and sum(light > 600 for light in seen) > len(seen) // 2
+
+
+def answer_picker(*pressed):
+    wait("picker", answers)  # It answers nothing at first.
+    keys(*pressed)
+
+
+def requested(count):
+    wait(f"{count} requests", lambda: len(asked_for()) >= count)
+    time.sleep(0.5)
+    assert len(asked_for()) == count, asked_for()
+
+
+def sending():
+    def heard(message):
+        """Connect to the socket directly. Returns the answer, empty once it hangs up."""
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(10)
+            client.connect(str(listener))
+            with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+                client.sendall(message)
+                return client.recv(8)
+            return b""
+
+    listener = profile.parent / "socket"
+    with foxcult() as browser:
+        first_tab()
+        space("Work")
+        title("")
+        visit("/login?user=Work")
+        title("login user=Work")
+        close_window(browser)
+    assert not listener.exists()
+
+    with foxcult(f"{site}/who?n=first") as browser:
+        wait("socket", listener.is_socket)
+        senders = [subprocess.Popen([BUILD / "foxcult", f"{site}/who?n={name}"], env=session.env)
+                   for name in ("second", "third")]
+        assert [sender.wait(30) for sender in senders] == [0, 0]
+        title("login user=Work", 60)
+        time.sleep(1)
+        assert not asked_for(), asked_for()
+        # A child that Gecko is just starting looks like a second one for a moment.
+        wait("one browser process", lambda: browsers() == [browser.pid], 10)
+        pixels("queued")
+        answer_picker("-k", "Return")  # Work, the current Space.
+        title("who user=Work")
+        requested(1)
+        answer_picker("-k", "Down", "-k", "Return")  # Personal.
+        title("who")
+        requested(2)
+        assert asked_for()[0] == ("first", "user=Work"), asked_for()
+        assert asked_for()[1][0] in ("second", "third") and asked_for()[1][1] is None, asked_for()
+        answer_picker("-k", "Escape")  # Only the one that is showing.
+        send(f"{site}/who?n=running")
+        time.sleep(1)
+        requested(2)
+        answer_picker("-k", "Return")
+        requested(3)
+        assert asked_for()[2] == ("running", None), asked_for()
+        print("PASS links sent during a cold start and afterwards each wait for their own Space, "
+              "and cancelling drops only one")
+
+        for message in (b"javascript:alert(1)\n\n", b"file:///etc/passwd\n\n", b"nonsense\n\n",
+                        f"{site}/who?n=bad\n\nmore".encode(), f"{site}/who?n=bad\n".encode(),
+                        f"{site}/who?n=bad two\n\n".encode(), b"a" * 100_000 + b"\n\n", b""):
+            assert heard(message) == b"", message[:40]
+        slow = [socket.socket(socket.AF_UNIX) for _ in range(20)]
+        for client in slow:
+            client.connect(str(listener))
+            with contextlib.suppress(BrokenPipeError):
+                client.sendall(f"{site}/who?n=bad".encode())
+        started = time.monotonic()
+        # Waits until the slow ones are dropped. Its token is one that no desktop would make.
+        send(f"{site}/who?n=after", XDG_ACTIVATION_TOKEN="two words")
+        assert time.monotonic() - started < 8
+        for client in slow:
+            client.settimeout(5)
+            with contextlib.suppress(ConnectionResetError):
+                assert client.recv(8) == b""
+            client.close()
+        answer_picker("-k", "Return")
+        requested(4)
+        assert asked_for()[3][0] == "after", asked_for()
+        print("PASS malformed, oversized and slow senders are dropped without any effect")
+
+        other = subprocess.Popen([BUILD / "foxcult", f"{site}/who?n=other"],
+                                 env={**session.env, "XDG_DATA_HOME": str(data / "second")},
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        wait("a second Foxcult", lambda: len(windows()) == 2, 60)
+        other.kill()
+        other.wait()
+        wait("one window", lambda: len(windows()) == 1)
+        send()
+        time.sleep(1)
+        assert len(windows()) == 1 and browsers() == [browser.pid], (windows(), browsers())
+        requested(4)
+        print("PASS another data directory has its own Foxcult, and a launch without an address "
+              "starts nothing")
+        browser.kill()
+        browser.wait()
+    assert listener.is_socket()
+
+    real = data / "real"
+    with foxcult() as browser:
+        title("who", 60)  # The current Space's tab, saved before the crash.
+        send(f"{site}/who?n=recovered")
+        answer_picker("-k", "Escape")
+        print("PASS a socket left by a crash does not block the next launch")
+
+        listener.rename(real)
+        with socket.socket(socket.AF_UNIX) as trap:
+            trap.bind(str(data / "trap"))
+            trap.listen()
+            trap.setblocking(False)
+            listener.symlink_to(data / "trap")
+            second = subprocess.Popen([BUILD / "foxcult", f"{site}/who?n=link"], env=session.env,
+                                      stderr=subprocess.PIPE)
+            wait("second window", lambda: len(windows()) == 2)
+            pixels("unreachable")
+            second.kill()
+            assert b"already running" in second.communicate()[1]
+            try:
+                trap.accept()
+                raise SystemExit("FAIL a link in place of the socket was followed")
+            except BlockingIOError:
+                pass
+        print("PASS a link in place of the socket is not followed, and the address is shown")
+
+        # A launch while the window closes starts a Foxcult of its own.
+        wait("one window", lambda: len(windows()) == 1)
+        session.sway('[app_id="foxcult"] kill')
+        next_one = subprocess.Popen([BUILD / "foxcult", f"{site}/who?n=next"], env=session.env,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            assert browser.wait(30) == 0
+            wait("the next Foxcult", lambda: browsers() == [next_one.pid] and listener.is_socket()
+                 and not listener.is_symlink() and len(windows()) == 1, 60)
+            title("who", 60)
+            answer_picker("-k", "Return")
+            wait("its link", lambda: asked_for()[-1][0] == "next")
+            assert [name for name, _ in asked_for()].count("next") == 1, asked_for()
+            session.sway('[app_id="foxcult"] kill')
+            assert next_one.wait(30) == 0
+        finally:
+            next_one.kill()
+    print("PASS a launch while Foxcult closes starts it again with the address")
+
+
+def interrupting():
+    with foxcult() as browser:
+        first_tab()
+        space("Work")
+        title("")
+        visit("/login?user=Work")
+        title("login user=Work")
+        space("Personal")
+        title("")
+        visit("/who")
+        title("who")
+        send(f"{site}/who?n=typed")
+        # Someone typing as the picker appeared. Up would choose Work, which has a login.
+        keys("-k", "Up", "-k", "Return", "-s", "300", "-k", "Escape")
+        time.sleep(1)
+        requested(0)
+        answer_picker("-k", "Return")
+        requested(1)
+        click(700, 52 + 36 * len(SPACES))  # + New Space, whose name has the keys.
+        time.sleep(0.5)
+        send(f"{site}/who?n=dialog")
+        time.sleep(1.5)
+        pixels("dialog-first")
+        keys("name", "-k", "Escape")  # Closes that dialog, not the picker.
+        answer_picker("-k", "Return")
+        requested(2)
+        click(700, 226, right=True)  # A tab's menu.
+        send(f"{site}/who?n=menu")
+        time.sleep(1.5)
+        keys("-k", "Escape")
+        answer_picker("-k", "Return")
+        requested(3)
+        assert [name for name, _ in asked_for()] == ["typed", "dialog", "menu"], asked_for()
+        assert asked_for()[0][1] is None, asked_for()
+        print("PASS a link that arrives during typing or another dialog is not answered by it")
+
+        visit("/later")
+        title("later")
+        send(f"{site}/who?n=download")
+        time.sleep(5)  # The download's question comes on top of the picker.
+        pixels("download-over-picker")
+        keys("-k", "Escape")
+        answer_picker("-k", "Return")
+        requested(4)
+        visit("/later")
+        title("later")
+        click(700, 52 + 36 * len(SPACES))  # + New Space
+        send(f"{site}/who?n=under")
+        time.sleep(5)
+        keys("-k", "Escape")  # Only the download, on top of New Space.
+        time.sleep(1.5)
+        pixels("download-over-dialog")
+        keys("-k", "Return")  # To the name, which is still empty.
+        time.sleep(1)
+        requested(4)
+        keys("name", "-k", "Escape")
+        answer_picker("-k", "Return")
+        requested(5)
+        assert [name for name, _ in asked_for()[3:]] == ["download", "under"], asked_for()
+        print("PASS a download's question leaves the keys with the picker or dialog under it")
+
+        keys("-M", "ctrl", "l", "-m", "ctrl")
+        keys(f"{site}/who?n=half")
+        send(f"{site}/who?n=dropped")
+        answer_picker("-k", "Escape")
+        keys("typed", "-k", "Return")
+        requested(6)
+        assert asked_for()[5][0] == "halftyped", asked_for()
+        visit("/plain")
+        title("plain")
+        ask_to_save("/file")
+        click(SAVE_AS, ANSWER)
+        chooser()
+        replaced((300, NAME), "half")
+        send(f"{site}/who?n=dropped")
+        answer_picker("-k", "Escape")
+        keys("typed", "-k", "Return")
+        saved(data / "home/Downloads/halftyped", REPORT)
+        requested(6)
+        print("PASS a link that arrives leaves a half-typed address or file name as it was")
+
+        label = "a" * 60
+        send(f"http://accounts.bank.example.{label}.{label}.evil.localhost/{label}")
+        time.sleep(1.5)
+        pixels("long")
+        keys("-k", "Escape")
+        close_window(browser)
+
+
 def linking():
     with foxcult(f"{site}/who") as browser:
         first_tab()
+        time.sleep(1.2)  # The picker answers nothing at first.
         keys("-k", "Return")  # Unassigned, where the blank tab is.
         title("who")
         space("Work")
@@ -1428,10 +1703,9 @@ def linking():
         print("PASS a link given at launch waits for a Space, and cancelling asks no site for it")
         for address in ("javascript:alert(1)", "file:///etc/passwd", "http:///who", "nonsense"):
             refused(address, b"cannot open this address")
-        refused(f"{site}/who", b"already running")
         title("login user=Work")
         assert LOGINS == ["user=Work"], LOGINS
-        print("PASS Foxcult refuses other addresses, and a second launch does not lose the link")
+        print("PASS Foxcult refuses other addresses")
         close_window(browser)
 
     with foxcult(f"{site}/who") as browser:
@@ -3298,8 +3572,9 @@ def menus():
 
 
 # Each part has its own home, server and compositor, so they run at the same time.
-PARTS = [sessions, arranging, closing, ordering, grouping, linking, showing, essentials, assigning,
-         pages, finding, addons, updates, saving, starting, splitting, filling, menus]
+PARTS = [sessions, arranging, closing, ordering, grouping, linking, sending, interrupting, showing,
+         essentials, assigning, pages, finding, addons, updates, saving, starting, splitting, filling,
+         menus]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
