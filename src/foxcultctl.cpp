@@ -1,0 +1,113 @@
+// Asks a running Foxcult for the tabs that the user grants, see agents.h.
+#include "agents.h"
+
+#include <cerrno>
+#include <csignal>
+#include <cstdio>
+#include <cstring>
+
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <QCoreApplication>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QLocalSocket>
+
+constexpr int USAGE = 2;
+constexpr int REFUSED = 3; // Or a grant that has ended.
+constexpr int ABSENT = 4;
+
+static int usage()
+{
+    std::fputs("Usage: foxcultctl [--name NAME] tabs\n"
+               "       foxcultctl [--name NAME] run COMMAND [ARGUMENT…]\n\n"
+               "Foxcult asks you which tab or Space the program may see.\n\n"
+               "  tabs  prints the granted tabs as JSON.\n"
+               "  run   runs a command, whose own calls of foxcultctl share one grant until it ends.\n",
+               stderr);
+    return USAGE;
+}
+
+static int fail(int code, const QString &message)
+{
+    std::fprintf(stderr, "foxcultctl: %s\n", qPrintable(message));
+    return code;
+}
+
+static QJsonObject ask(QLocalSocket &foxcult, const QJsonObject &question)
+{
+    foxcult.write(QJsonDocument(question).toJson(QJsonDocument::Compact) + '\n');
+    foxcult.flush();
+    while (!foxcult.canReadLine()) {
+        if (!foxcult.waitForReadyRead(-1))
+            return {{"message", "Foxcult has closed the connection."}};
+    }
+    return QJsonDocument::fromJson(foxcult.readLine()).object();
+}
+
+// Runs the command while this process holds the grant, and returns its exit code.
+static int run(const QByteArrayList &command)
+{
+    QList<char *> arguments;
+    for (const QByteArray &argument : command)
+        arguments.append(const_cast<char *>(argument.constData()));
+    arguments.append(nullptr);
+    // Ctrl+C goes to the command too, which decides what it does.
+    std::signal(SIGINT, SIG_IGN);
+    std::signal(SIGQUIT, SIG_IGN);
+    const pid_t child = fork();
+    if (child == 0) {
+        std::signal(SIGINT, SIG_DFL);
+        std::signal(SIGQUIT, SIG_DFL);
+        execvp(arguments[0], arguments.data());
+        std::fprintf(stderr, "foxcultctl: %s: %s\n", arguments[0], std::strerror(errno));
+        _exit(errno == ENOENT ? 127 : 126);
+    }
+    int status = 0;
+    if (child < 0 || waitpid(child, &status, 0) != child)
+        return fail(1, qt_error_string());
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+}
+
+int main(int argc, char **argv)
+{
+    QCoreApplication app(argc, argv);
+    QStringList arguments = app.arguments().mid(1);
+    QString name;
+    if (arguments.value(0) == "--name" && arguments.size() > 1) {
+        name = arguments[1];
+        arguments.remove(0, 2);
+    }
+    const QString what = arguments.value(0);
+    const bool runs = what == "run" && arguments.size() > 1;
+    if (!runs && (what != "tabs" || arguments.size() > 1))
+        return usage();
+    if (name.isEmpty())
+        name = runs ? QFileInfo(arguments[1]).fileName() : QStringLiteral("foxcultctl");
+
+    QLocalSocket foxcult;
+    foxcult.connectToServer(agentSocket());
+    if (!foxcult.waitForConnected())
+        return fail(ABSENT, "Foxcult is not running, or Agent access is off in its menu.");
+    // Inside `run`, whose grant this call shares.
+    const QByteArray token = qgetenv("FOXCULT_GRANT");
+    const bool joins = !token.isEmpty() && !runs;
+    if (!joins)
+        std::fputs("foxcultctl: Waiting for your answer in Foxcult…\n", stderr);
+    const QJsonObject grant = ask(foxcult, joins
+        ? QJsonObject{{"do", "join"}, {"token", QString::fromLatin1(token)}}
+        : QJsonObject{{"do", "ask"}, {"name", name}});
+    if (!grant["ok"].toBool())
+        return fail(REFUSED, grant["message"].toString());
+    if (runs) {
+        qputenv("FOXCULT_GRANT", grant["token"].toString().toLatin1());
+        return run(QByteArrayList(argv + argc - (arguments.size() - 1), argv + argc));
+    }
+    const QJsonObject reply = ask(foxcult, {{"do", "tabs"}});
+    if (!reply["ok"].toBool())
+        return fail(REFUSED, reply["message"].toString());
+    std::fputs(QJsonDocument(reply["tabs"].toArray()).toJson().constData(), stdout);
+    return 0;
+}

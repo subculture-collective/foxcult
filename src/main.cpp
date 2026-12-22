@@ -1,3 +1,4 @@
+#include "agents.h"
 #include "colors.h"
 #include "geckoview.h"
 #include "instance.h"
@@ -81,6 +82,7 @@ int main(int argc, char **argv)
     app.setQuitOnLastWindowClosed(false);
     std::setlocale(LC_NUMERIC, "C"); // Gecko parses numbers with the C library.
     qmlRegisterType<GeckoView>("Foxcult", 1, 0, "GeckoView");
+    qmlRegisterType<Agents>("Foxcult", 1, 0, "Agents");
     QQmlApplicationEngine engine;
     engine.load(QUrl("qrc:/src/Browser.qml"));
     if (engine.rootObjects().isEmpty())

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 project(foxcult LANGUAGES C CXX)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Quick)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Network Quick)
 find_package(PkgConfig REQUIRED)
 qt_standard_project_setup()
 enable_testing()
@@ -31,6 +31,16 @@ target_link_libraries(profile-test PRIVATE Qt6::Core)
 add_test(NAME profile COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/profile.sh" $<TARGET_FILE:profile-test>)
 set_tests_properties(profile PROPERTIES TIMEOUT 60)
 
+# Asks a running Foxcult for the tabs that the user grants.
+add_executable(foxcultctl src/foxcultctl.cpp)
+target_link_libraries(foxcultctl PRIVATE Qt6::Network)
+add_executable(agents-test tests/agents.cpp src/agents.cpp)
+target_include_directories(agents-test PRIVATE src)
+target_link_libraries(agents-test PRIVATE Qt6::Network)
+add_test(NAME agents COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/tests/agents.py"
+    $<TARGET_FILE:agents-test> $<TARGET_FILE:foxcultctl>)
+set_tests_properties(agents PROPERTIES TIMEOUT 60)
+
 # See tests/gecko/README.md for how to prepare and build the engine.
 set(FOXCULT_GECKO "" CACHE PATH "Directory where tests/gecko/window/build.sh built the engine")
 if(NOT FOXCULT_GECKO)
@@ -45,7 +55,7 @@ add_launcher(foxcult "${FOXCULT_GECKO}/engine" "${engine_build}")
 find_package(Qt6 REQUIRED COMPONENTS GuiPrivate WaylandClient Widgets)
 pkg_check_modules(EngineLibraries REQUIRED IMPORTED_TARGET nspr egl gio-2.0)
 qt_add_executable(foxcult-browser src/main.cpp src/geckoview.cpp src/layouts.cpp src/instance.cpp
-    src/problem.cpp src/profile.cpp src/programs.cpp src/awake.cpp src/colors.cpp
+    src/problem.cpp src/profile.cpp src/programs.cpp src/awake.cpp src/colors.cpp src/agents.cpp
     "${FOXCULT_GECKO}/view/src/qmessagepump.h" "${FOXCULT_GECKO}/view/src/qmessagepump.cpp"
     "${FOXCULT_GECKO}/view/src/EmbedQtKeyUtils.cpp"
     "${FOXCULT_GECKO}/view/src/runtime/qmozruntime_p.cpp")
@@ -54,7 +64,8 @@ pkg_get_variable(protocols wayland-protocols pkgdatadir)
 qt_generate_wayland_protocol_client_sources(foxcult-browser PRIVATE_CODE
     FILES "${protocols}/unstable/idle-inhibit/idle-inhibit-unstable-v1.xml")
 qt_add_resources(foxcult-browser browser PREFIX "/" FILES src/Browser.qml src/Chooser.qml
-    src/Choices.qml src/PageDialog.qml src/Problem.qml src/Shortcuts.qml src/Notes.qml)
+    src/Choices.qml src/PageDialog.qml src/Problem.qml src/Shortcuts.qml src/Notes.qml
+    src/CommandPalette.qml)
 target_compile_features(foxcult-browser PRIVATE cxx_std_20)
 target_compile_options(foxcult-browser PRIVATE -include mozilla-config.h)
 target_compile_definitions(foxcult-browser PRIVATE FOXCULT_ENGINE="${FOXCULT_GECKO}/engine"
@@ -66,13 +77,13 @@ set_target_properties(foxcult-browser PROPERTIES ENABLE_EXPORTS ON BUILD_RPATH "
 # libxul finds its own libraries through this executable, which only the older RPATH allows.
 target_link_options(foxcult-browser PRIVATE -Wl,--disable-new-dtags)
 target_link_directories(foxcult-browser PRIVATE "${FOXCULT_GECKO}/obj/dist/sdk/lib" "${FOXCULT_GECKO}/engine")
-target_link_libraries(foxcult-browser PRIVATE Qt6::Quick Qt6::Widgets Qt6::GuiPrivate Qt6::WaylandClient PkgConfig::EngineLibraries
+target_link_libraries(foxcult-browser PRIVATE Qt6::Quick Qt6::Network Qt6::Widgets Qt6::GuiPrivate Qt6::WaylandClient PkgConfig::EngineLibraries
     -Wl,--whole-archive mozglue -Wl,--no-whole-archive xul xpcomglue ${CMAKE_DL_LIBS})
 
 # `cmake --install build --prefix ~/.local` gives one user a Foxcult that needs no build folder:
-# both programs beside their own copy of the engine, a command, a desktop entry and an icon.
+# its programs beside their own copy of the engine, two commands, a desktop entry and an icon.
 # The launcher knows an installed Foxcult by the lib/foxcult folder.
-install(TARGETS foxcult foxcult-browser RUNTIME DESTINATION lib/foxcult)
+install(TARGETS foxcult foxcult-browser foxcultctl RUNTIME DESTINATION lib/foxcult)
 set_target_properties(foxcult-browser PROPERTIES INSTALL_RPATH "$ORIGIN/engine")
 # Files of an older engine must not stay, and a running Foxcult keeps the ones it has open.
 install(CODE [[file(REMOVE_RECURSE "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/lib/foxcult/engine")]])

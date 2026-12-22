@@ -73,6 +73,8 @@ void GeckoView::start(const QByteArray &engine, const QByteArray &profile)
     Q_EMIT suggestHistoryChanged();
     m_sidebar = m_launched.value("sidebar").toBool(true);
     Q_EMIT sidebarChanged();
+    m_agentAccess = m_launched.value("agentAccess").toBool();
+    Q_EMIT agentAccessChanged();
     // One key does one thing, whatever the file says.
     QSet<QString> used;
     const QJsonObject shortcuts = m_launched.value("shortcuts").toObject();
@@ -1152,6 +1154,14 @@ QJsonObject GeckoView::savedTab(const QVariantMap &tab) const
         else
             history = {{"index", 0}, {"history", QJsonArray{QJsonObject{
                            {"url", url}, {"title", tab["title"].toString()}}}}};
+    } else if (QJsonArray entries = history["history"].toArray(); url.startsWith("http")
+               && entries.at(history["index"].toInt())["url"].toString() != url) {
+        // Gecko tells the history a moment after the tab's new address.
+        while (entries.size() > history["index"].toInt() + 1)
+            entries.removeLast();
+        history["index"] = int(entries.size());
+        entries.append(QJsonObject{{"url", url}, {"title", tab["title"].toString()}});
+        history["history"] = entries;
     }
     history["container"] = tab["container"].toInt();
     history["used"] = m_used.value(tab["id"].toULongLong());
@@ -1250,6 +1260,7 @@ void GeckoView::saveSession()
     session["startPage"] = m_startPage;
     session["suggestHistory"] = m_suggestHistory;
     session["sidebar"] = m_sidebar;
+    session["agentAccess"] = m_agentAccess;
     session["shortcuts"] = QJsonObject::fromVariantMap(m_shortcuts);
     session["rules"] = QJsonArray::fromVariantList(m_rules);
     session["spaces"] = QJsonArray::fromVariantList(m_spaces);
@@ -1298,6 +1309,15 @@ void GeckoView::setSidebar(bool sidebar)
         return;
     m_sidebar = sidebar;
     Q_EMIT sidebarChanged();
+    saveSession();
+}
+
+void GeckoView::setAgentAccess(bool agentAccess)
+{
+    if (agentAccess == m_agentAccess)
+        return;
+    m_agentAccess = agentAccess;
+    Q_EMIT agentAccessChanged();
     saveSession();
 }
 

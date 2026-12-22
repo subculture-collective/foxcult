@@ -71,7 +71,8 @@ Foxcult.
 Go back to your former browser if you chose Foxcult, close it, then delete what was installed:
 
 ```sh
-rm -r ~/.local/lib/foxcult ~/.local/bin/foxcult ~/.local/share/applications/foxcult.desktop \
+rm -r ~/.local/lib/foxcult ~/.local/bin/foxcult ~/.local/bin/foxcultctl \
+  ~/.local/share/applications/foxcult.desktop \
   ~/.local/share/icons/hicolor/scalable/apps/foxcult.svg
 ```
 
@@ -105,7 +106,8 @@ answer, a window says so and shows the address for you to copy.
 
 Only programs running as your user can send an address, through a socket in Foxcult's private data
 directory. Sending one can make Foxcult ask you about an `http` or `https` address and come to the
-front, but it cannot load a page, choose a Space or do anything else before you choose.
+front. A page loads only once you have chosen its Space, or at once if its host has a rule. So any of
+your programs can open a page of such a host with the logins that the rule's Space has.
 
 Each tab shows its site's icon, or the first letter of the site if it has none, and a spinner while
 the page loads. A tab you have not opened since launch shows the letter. While a tab plays sound it
@@ -219,6 +221,8 @@ If a page's process stops, the page says so. **Reload** starts it again, without
 
 | Action | Shortcut |
 | --- | --- |
+| Commands | Ctrl+Shift+P |
+| Find a tab in any Space | Ctrl+Shift+F |
 | New tab in the current Space | Ctrl+T |
 | Close the tab | Ctrl+W |
 | Reopen the tab last closed in the current Space | Ctrl+Shift+T |
@@ -242,6 +246,15 @@ new one. Backspace leaves the action without a key, so pages get that key again.
 that another action has, a letter alone, and the keys that text fields need, such as Ctrl+C. **Reset**
 gives one action its first key back, and **Reset all** does so for every action. Hyprland takes its own
 shortcuts before Foxcult sees them. The keys for suggestions and for returning to the page are fixed.
+
+**Commands**, also the last entry in the menu, lists what these keys do, the menu's settings and
+**Go to** each Space. Type parts of a name, choose with Down and Up and press Enter, or click. What
+cannot be done now is grey and says why. Escape or a click outside cancels, and you are where you
+were, with what you had typed and selected.
+
+**Find a tab** does the same for the open tabs of all Spaces. Type parts of a title or an address. Each
+tab shows its Space, and choosing one goes there. If a tab closes while you search, it stays in the
+list in grey, so you never end up in another one by mistake.
 
 **Hide tabs** gives the page the full width, also after you start Foxcult again. The button still
 names the current Space, and the sidebar shows that Space's name in bold.
@@ -368,13 +381,44 @@ login. Foxcult's own shortcuts win: Ctrl+Shift+A opens the add-on window unless 
 A right click in a page also shows what add-ons offer for that spot. An add-on with several entries
 has them in a submenu under its name.
 
+## Agent access
+
+A script or an AI agent on your computer can see tabs that you choose. So far it sees only their
+titles and addresses. This is off until you turn it on under **Agent access** in the **☰** menu.
+
+```sh
+foxcultctl tabs
+foxcultctl --name "My script" run ./script.sh
+```
+
+Foxcult then asks what the program may see: only the current tab, or all tabs of one Space, also ones
+you open there later. The question names what started the program. A program chooses its own name, so
+do not take that as proof. It learns nothing before you allow it.
+
+`tabs` asks, prints the tabs as JSON and ends. `run` asks once for a whole command: until that ends,
+each `foxcultctl tabs` inside it uses the same answer, without another question. A tab keeps its
+number for as long as the grant lasts.
+
+While a program sees tabs, the toolbar shows **⇄**. Click it to see which programs those are and to
+revoke what you allowed. A grant also ends when the program does, when its tab closes and when you
+close Foxcult. It is never saved.
+
+`foxcultctl` ends with 3 if you did not allow it or the grant has ended, and with 4 if Foxcult is not
+running or does not take questions. In the build folder it is `./build/foxcultctl`.
+
+Programs talk to Foxcult through the socket `$XDG_RUNTIME_DIR/foxcult/agents`, which only your user
+can open, and [agents.h](src/agents.h) describes what they say. This keeps apart programs that go
+through it. It cannot hold back a program that reads Foxcult's profile from your disk, which any
+program of your user can do unless something else confines it.
+
 ## Profile
 
 Foxcult keeps logins, history and settings in `$XDG_DATA_HOME/foxcult/profile`, normally
 `~/.local/share/foxcult/profile`. The directory must be private to your user. Foxcult
 refuses linked paths and a directory with another program’s files. While the profile is in use, a
 second launch hands its address to the first. Your Spaces with their layouts, your Essentials, the
-shortcuts, your site rules and the tabs to reopen are saved there in `session.json`.
+shortcuts, your site rules, whether programs may ask for tabs, and the tabs to reopen are saved there
+in `session.json`.
 
 `./build/foxcult --disposable` uses a temporary profile and deletes it on exit.
 
@@ -385,16 +429,18 @@ ctest --test-dir build --output-on-failure
 tests/app.py build [SCREENSHOT_DIRECTORY [PART]]
 ```
 
-CTest checks the launcher, the profile rules and the handover to a running Foxcult without an
-engine. `tests/app.py` runs the real browser in a private headless Sway with its own home, and tests
-sound with a private PipeWire that has no real sound card. It needs Sway, wtype, grim, wl-clipboard,
-PipeWire, WirePlumber, pipewire-pulse, libpulse, qtengine, dbus, xdg-utils, openssl and nss. It takes
-about two minutes, because Gecko checks for add-on updates at most twice a minute. Its thirty-four parts run
-at the same time: `sessions`, `arranging`, `closing`, `ordering`, `grouping`, `splitting`,
-`halves`, `filling`, `linking`, `sending`, `interrupting`, `showing`, `essentials`, `assigning`,
-`pages`, `suggesting`, `finding`, `addons`, `updates`, `saving`, `starting`, `menus`, `clicking`,
-`installing`, `theming`, `signing`, `warning`, `choosing`, `rebinding`, `explaining`, `layouts`,
-`hovering`, `ruling` and `dialogs`. Name one to run only that part, as in `tests/app.py build "" pages`.
+CTest checks the launcher, the profile rules, the handover to a running Foxcult and which program sees
+which tabs, all without an engine. It needs Python 3. `tests/app.py` runs the real browser in a
+private headless Sway with its own home, and tests sound with a private PipeWire that has no real
+sound card. It needs Sway, wtype, grim, wl-clipboard, PipeWire, WirePlumber, pipewire-pulse, libpulse,
+qtengine, dbus, xdg-utils, openssl and nss. It takes about two minutes, because Gecko checks for
+add-on updates at most twice a minute. Its thirty-seven parts run at the same time: `sessions`,
+`arranging`, `closing`, `ordering`, `grouping`, `splitting`, `halves`, `filling`, `linking`,
+`sending`, `interrupting`, `showing`, `essentials`, `assigning`, `pages`, `suggesting`, `finding`,
+`addons`, `updates`, `saving`, `starting`, `menus`, `clicking`, `installing`, `theming`, `signing`,
+`warning`, `choosing`, `rebinding`, `explaining`, `layouts`, `hovering`, `ruling`, `granting`,
+`commanding`, `seeking` and `dialogs`. Name one to run only that part, as in
+`tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.

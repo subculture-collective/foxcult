@@ -54,6 +54,8 @@ class GeckoView : public QQuickItem,
                    suggestHistoryChanged)
     // Whether the sidebar shows. Saved in the same place.
     Q_PROPERTY(bool sidebar READ sidebar WRITE setSidebar NOTIFY sidebarChanged)
+    // Whether programs may ask for tabs, see agents.h. Saved in the same place.
+    Q_PROPERTY(bool agentAccess READ agentAccess WRITE setAgentAccess NOTIFY agentAccessChanged)
     // The keys that the user gave to actions of the host, by action. See Shortcuts.qml.
     Q_PROPERTY(QVariantMap shortcuts READ shortcuts WRITE setShortcuts NOTIFY shortcutsChanged)
     // The Spaces in order, each a container with its name and colour. A Space whose container
@@ -174,6 +176,8 @@ public:
     void setSuggestHistory(bool suggestHistory);
     bool sidebar() const { return m_sidebar; }
     void setSidebar(bool sidebar);
+    bool agentAccess() const { return m_agentAccess; }
+    void setAgentAccess(bool agentAccess);
     QVariantMap shortcuts() const { return m_shortcuts; }
     void setShortcuts(const QVariantMap &shortcuts);
 
@@ -195,6 +199,7 @@ Q_SIGNALS:
     void startPageChanged();
     void suggestHistoryChanged();
     void sidebarChanged();
+    void agentAccessChanged();
     void shortcutsChanged();
     void linkChanged();
     void rulesChanged();
@@ -315,6 +320,7 @@ private:
     bool m_startPage = true;
     bool m_suggestHistory = true;
     bool m_sidebar = true;
+    bool m_agentAccess = false;
     QVariantMap m_shortcuts;
     bool m_listed = false; // Gecko has listed its tabs.
     bool m_removingDownloads = false; // Unfinished ones, before Gecko stops.
