@@ -2,12 +2,16 @@
 
 #include <cstring>
 
+#include <vector>
+
 #include <QClipboard>
+#include <QFile>
 #include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLoggingCategory>
 #include <QMimeData>
+#include <QSaveFile>
 #include <QUrl>
 
 #include "EmbedQtKeyUtils.h"
@@ -27,12 +31,21 @@ GeckoView::GeckoView()
     setFlag(ItemIsFocusScope);
     setAcceptedMouseButtons(Qt::AllButtons);
     setAcceptHoverEvents(true);
+    // Save at most every 15 seconds, as Firefox does, and when the window closes.
+    m_saving.setSingleShot(true);
+    m_saving.setInterval(15000);
+    connect(&m_saving, &QTimer::timeout, this, &GeckoView::saveSession);
 }
 
 void GeckoView::start(const QByteArray &engine, const QByteArray &profile)
 {
     if (m_stopping)
         return;
+    m_sessionPath = QString::fromUtf8(profile) + "/session.json";
+    QFile session(m_sessionPath);
+    if (session.open(QIODevice::ReadOnly))
+        m_launched = QJsonDocument::fromJson(session.readAll()).object();
+    m_reopen = m_launched.value("reopen").toBool(true);
     m_runtime = new QMozRuntime(this, qApp);
     auto *app = m_runtime->embedLiteApp();
     app->SetProfilePath(profile.constData());
@@ -49,6 +62,9 @@ bool GeckoView::stop()
     if (!m_runtime)
         QMetaObject::invokeMethod(qApp, &QCoreApplication::quit, Qt::QueuedConnection);
     if (!m_stopping) {
+        // The tabs close while Gecko stops, so save them first.
+        m_saving.stop();
+        saveSession();
         m_stopping = true;
         if (m_window && m_delivering)
             update(); // Continues in stopDelivery() once Qt has released its frame.
@@ -220,6 +236,10 @@ void GeckoView::addOnEvent(const QVariantMap &event)
             m_questions.append(question);
         }
         Q_EMIT questionsChanged();
+    } else if (type == "history") {
+        m_history[event["tab"].toULongLong()] = QJsonObject::fromVariantMap(event);
+        if (!m_saving.isActive())
+            m_saving.start();
     } else if (type == "address") {
         Q_EMIT addressResolved(event);
     } else if (type == "launch") {
@@ -243,6 +263,140 @@ void GeckoView::Initialized()
         pixels().width(), pixels().height(), this);
     m_window->SetPlatformFrameListener(this);
     m_window->GetChromeTabSession()->SetTabListener(this);
+}
+
+// EmbedLite refuses more tabs than this, and longer addresses.
+constexpr qsizetype MOST_TABS = 256;
+constexpr qsizetype LONGEST_ADDRESS = 1024 * 1024;
+
+// The part of a tab's history that can be reopened: http and https pages, in one of the three
+// Spaces. Empty if the tab's current page cannot be reopened.
+static QJsonObject reopenable(const QJsonObject &tab)
+{
+    const int container = tab["container"].toInt(-1);
+    if (container < 0 || container > 2)
+        return {};
+    const QJsonArray entries = tab["history"].toArray();
+    QJsonArray kept;
+    int index = -1;
+    for (qsizetype i = 0; i < entries.size(); ++i) {
+        const QString address = entries[i]["url"].toString();
+        const QUrl url(address);
+        if ((url.scheme() != "http" && url.scheme() != "https") || url.host().isEmpty()
+            || address.toUtf8().size() > LONGEST_ADDRESS)
+            continue;
+        if (i == tab["index"].toInt(-1))
+            index = kept.size();
+        kept.append(QJsonObject{{"url", address}, {"title", entries[i]["title"].toString()}});
+    }
+    if (index < 0)
+        return {};
+    return {{"container", container}, {"index", index}, {"history", kept}};
+}
+
+// Reopens the tabs saved at the last launch. Gecko loads each one when it is first selected.
+bool GeckoView::restoreSession()
+{
+    QList<QJsonObject> tabs;
+    int selected = 0;
+    const QJsonArray saved = m_launched["tabs"].toArray();
+    for (qsizetype i = 0; i < saved.size() && tabs.size() < MOST_TABS; ++i) {
+        const QJsonObject tab = reopenable(saved[i].toObject());
+        if (tab.isEmpty())
+            continue;
+        if (i == m_launched["selected"].toInt())
+            selected = tabs.size();
+        tabs.append(tab);
+    }
+    if (tabs.isEmpty())
+        return false;
+    // EmbedLite borrows these strings until RestoreTabs() returns.
+    QList<QByteArray> urls;
+    QList<QString> titles;
+    for (const QJsonObject &tab : std::as_const(tabs)) {
+        for (const QJsonValue entry : tab["history"].toArray()) {
+            urls.append(entry["url"].toString().toUtf8());
+            titles.append(entry["title"].toString());
+        }
+    }
+    std::vector<EmbedLiteChromeHistoryEntry> entries;
+    for (qsizetype i = 0; i < urls.size(); ++i)
+        entries.push_back({std::as_const(urls)[i].constData(),
+                           reinterpret_cast<const char16_t *>(std::as_const(titles)[i].utf16())});
+    std::vector<EmbedLiteChromeRestoredTab> restored;
+    size_t first = 0;
+    for (const QJsonObject &tab : std::as_const(tabs)) {
+        const auto count = static_cast<uint32_t>(tab["history"].toArray().size());
+        restored.push_back({++m_persistent, &entries[first], count, tab["index"].toInt(),
+                            static_cast<uint32_t>(tab["container"].toInt())});
+        m_restored[m_persistent] = tab;
+        first += count;
+    }
+    // Once the window is ready, Gecko checks the tabs straight away and can refuse them.
+    if (m_window->GetChromeTabSession()->RestoreTabs(restored.data(), restored.size(), selected))
+        return true;
+    qWarning("Gecko refused the saved tabs in %s", qUtf8Printable(m_sessionPath));
+    m_restored.clear();
+    return false;
+}
+
+// Saves the tabs in order, each with its Space and the part of its history that can be reopened.
+void GeckoView::saveSession()
+{
+    // Gecko empties the tab list as it stops.
+    if (m_stopping)
+        return;
+    QJsonObject session = m_launched; // Until Gecko lists the tabs, keep the saved ones.
+    if (m_listed) {
+        QJsonArray tabs;
+        int selected = 0;
+        for (const QVariant &item : std::as_const(m_tabs)) {
+            if (tabs.size() == MOST_TABS)
+                break;
+            const QVariantMap tab = item.toMap();
+            const QString url = tab["url"].toString();
+            QJsonObject history = m_history.value(tab["id"].toULongLong());
+            if (history.isEmpty()) {
+                // A restored tab has no history of its own until it loads and Gecko tells it,
+                // unless it has moved on since.
+                const QJsonObject restored = m_restored.value(tab["persistent"].toULongLong());
+                const QString current = restored["history"][restored["index"].toInt()]["url"]
+                                            .toString();
+                if (!restored.isEmpty()
+                    && (tab["discarded"].toBool() || url == current || !url.startsWith("http")))
+                    history = restored;
+                else
+                    history = {{"index", 0}, {"history", QJsonArray{QJsonObject{
+                                   {"url", url}, {"title", tab["title"].toString()}}}}};
+            }
+            history["container"] = tab["container"].toInt();
+            history = reopenable(history);
+            if (history.isEmpty())
+                continue;
+            if (tab["active"].toBool())
+                selected = tabs.size();
+            tabs.append(history);
+        }
+        session = {{"selected", selected}, {"tabs", tabs}};
+    }
+    session["reopen"] = m_reopen;
+    const QByteArray json = QJsonDocument(session).toJson();
+    if (json == m_saved)
+        return;
+    QSaveFile file(m_sessionPath);
+    if (file.open(QIODevice::WriteOnly) && file.write(json) == json.size() && file.commit())
+        m_saved = json;
+    else
+        qWarning("Could not save the tabs in %s", qUtf8Printable(m_sessionPath));
+}
+
+void GeckoView::setReopen(bool reopen)
+{
+    if (reopen == m_reopen)
+        return;
+    m_reopen = reopen;
+    Q_EMIT reopenChanged();
+    saveSession();
 }
 
 void GeckoView::LastWindowDestroyed()
@@ -269,7 +423,8 @@ void GeckoView::WindowInitialized()
     m_delivering = m_window->SetPlatformFrameDeliveryEnabled(true);
     if (!m_delivering)
         qWarning("Gecko did not start drawing");
-    newTab(0);
+    if (!m_reopen || !restoreSession())
+        newTab(0);
 }
 
 void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChromeTabSnapshot *tabs,
@@ -277,20 +432,28 @@ void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChrome
 {
     m_selected = selected;
     m_tabs.clear();
+    QSet<quint64> open;
     bool prompting = false;
     for (uint32_t i = 0; i < count; ++i) {
         const bool active = tabs[i].id == selected;
         if (active)
             m_container = tabs[i].userContextId;
         prompting |= tabs[i].id == m_leavePrompt["tab"].toULongLong();
+        open.insert(tabs[i].id);
         m_tabs.append(QVariantMap{
             {"id", QVariant::fromValue<quint64>(tabs[i].id)},
+            {"persistent", QVariant::fromValue<quint64>(tabs[i].persistentId)},
+            {"discarded", tabs[i].discarded},
             {"title", QString::fromUtf16(tabs[i].title)},
             {"url", QString::fromUtf8(tabs[i].location)},
             {"container", tabs[i].userContextId}, {"active", active},
             {"canGoBack", tabs[i].canGoBack}, {"canGoForward", tabs[i].canGoForward}});
     }
     Q_EMIT tabsChanged();
+    m_history.removeIf([&open](auto item) { return !open.contains(item.key()); });
+    m_listed |= count > 0;
+    if (!m_saving.isActive() && !m_stopping)
+        m_saving.start();
     if (!prompting && !m_leavePrompt.isEmpty()) {
         m_leavePrompt.clear();
         Q_EMIT leavePromptChanged();

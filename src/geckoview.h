@@ -2,8 +2,12 @@
 
 #include <atomic>
 
+#include <QHash>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QQuickItem>
 #include <QSet>
+#include <QTimer>
 #include <QVariantList>
 
 #include "mozilla/embedlite/EmbedLiteApp.h"
@@ -31,6 +35,8 @@ class GeckoView : public QQuickItem,
     Q_PROPERTY(QVariantMap leavePrompt MEMBER m_leavePrompt NOTIFY leavePromptChanged)
     // What pages ask: a permission, a link to another program or what to do with a stuck script.
     Q_PROPERTY(QVariantList questions MEMBER m_questions NOTIFY questionsChanged)
+    // Whether the next launch reopens the tabs. Saved in the profile with the tabs.
+    Q_PROPERTY(bool reopen READ reopen WRITE setReopen NOTIFY reopenChanged)
 
 public:
     GeckoView();
@@ -50,6 +56,8 @@ public:
     Q_INVOKABLE void reload(quint64 tab);
     Q_INVOKABLE void answerLeavePrompt(bool leave);
     Q_INVOKABLE void commandAddOns(const QVariantMap &command);
+    bool reopen() const { return m_reopen; }
+    void setReopen(bool reopen);
 
 Q_SIGNALS:
     void tabsChanged();
@@ -60,6 +68,7 @@ Q_SIGNALS:
     void questionsChanged();
     // A right click for which add-ons have menu entries.
     void addOnMenu(const QVariantList &entries);
+    void reopenChanged();
     // What a resolveAddress command found: the tab, the text and its web address, if any.
     void addressResolved(const QVariantMap &address);
 
@@ -92,6 +101,8 @@ private:
     void ChromeTabSessionDestroyed() override { m_selected = 0; }
 
     void addOnEvent(const QVariantMap &event);
+    bool restoreSession();
+    void saveSession();
     void stopDelivery();
     void updateScreen();
     void resize();
@@ -112,6 +123,17 @@ private:
     QString m_popup;
     quint64 m_selected = 0;
     quint64 m_persistent = 0;
+    // The session file, what it held at launch and what was last written to it.
+    QString m_sessionPath;
+    QJsonObject m_launched;
+    QByteArray m_saved;
+    QTimer m_saving;
+    bool m_reopen = true;
+    bool m_listed = false; // Gecko has listed its tabs.
+    // Each tab's history by tab ID, from extensions/Session.sys.mjs, and the history of each tab
+    // that was restored but has not loaded yet, by its persistent ID.
+    QHash<quint64, QJsonObject> m_history;
+    QHash<quint64, QJsonObject> m_restored;
     int m_container = 0;
     bool m_ready = false;
     bool m_delivering = false;

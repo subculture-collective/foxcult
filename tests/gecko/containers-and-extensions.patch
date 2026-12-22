@@ -1,8 +1,16 @@
 diff --git a/embedding/embedlite/EmbedLiteChromeTabSession.h b/embedding/embedlite/EmbedLiteChromeTabSession.h
-index 9c28717..0b696df 100644
+index 9c28717..458311c 100644
 --- a/embedding/embedlite/EmbedLiteChromeTabSession.h
 +++ b/embedding/embedlite/EmbedLiteChromeTabSession.h
-@@ -45,6 +45,7 @@ struct EmbedLiteChromeTabSnapshot
+@@ -26,6 +26,7 @@ struct EmbedLiteChromeRestoredTab
+   const EmbedLiteChromeHistoryEntry* history;
+   uint32_t historyCount;
+   int32_t selectedHistoryIndex;
++  uint32_t userContextId = 0;
+ };
+ 
+ struct EmbedLiteChromeTabSnapshot
+@@ -45,6 +46,7 @@ struct EmbedLiteChromeTabSnapshot
    int64_t current;
    int64_t total;
    bool mediaPlaying = false;
@@ -10,7 +18,7 @@ index 9c28717..0b696df 100644
  };
  
  struct EmbedLiteChromeBeforeUnloadPrompt
-@@ -94,8 +95,10 @@ public:
+@@ -94,8 +96,10 @@ public:
    virtual bool RestoreTabs(const EmbedLiteChromeRestoredTab* aTabs,
                             uint32_t aTabCount,
                             int32_t aSelectedTabIndex) = 0;
@@ -23,10 +31,17 @@ index 9c28717..0b696df 100644
                              uint64_t aPersistentId) = 0;
    virtual bool SelectTab(uint64_t aTabId) = 0;
 diff --git a/embedding/embedlite/EmbedLiteChromeTypes.ipdlh b/embedding/embedlite/EmbedLiteChromeTypes.ipdlh
-index a0fc83d..0c87c5c 100644
+index a0fc83d..d488c9f 100644
 --- a/embedding/embedlite/EmbedLiteChromeTypes.ipdlh
 +++ b/embedding/embedlite/EmbedLiteChromeTypes.ipdlh
-@@ -20,6 +20,7 @@ struct EmbedLiteChromeTabData {
+@@ -14,12 +14,14 @@ struct EmbedLiteChromeTabRestoreData {
+   uint64_t persistentId;
+   EmbedLiteChromeHistoryData[] history;
+   int32_t selectedHistoryIndex;
++  uint32_t userContextId;
+ };
+ 
+ struct EmbedLiteChromeTabData {
    uint64_t id;
    uint64_t openerId;
    uint64_t persistentId;
@@ -35,7 +50,7 @@ index a0fc83d..0c87c5c 100644
    nsCString location;
    nsString title;
 diff --git a/embedding/embedlite/content/browser.js b/embedding/embedlite/content/browser.js
-index de035f5..d3a28d8 100644
+index de035f5..15ed093 100644
 --- a/embedding/embedlite/content/browser.js
 +++ b/embedding/embedlite/content/browser.js
 @@ -6,6 +6,13 @@
@@ -53,7 +68,7 @@ index de035f5..d3a28d8 100644
      "chrome://embedlitechrome/content/find-parent.sys.mjs");
    const { getPdfjsActor } = ChromeUtils.importESModule(
 diff --git a/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.cpp b/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.cpp
-index f81de6c..76301a4 100644
+index f81de6c..59c80ce 100644
 --- a/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.cpp
 +++ b/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.cpp
 @@ -1228,6 +1228,8 @@ nsresult EmbedLiteChromeSessionChild::CreateBrowserForTab(
@@ -118,7 +133,15 @@ index f81de6c..76301a4 100644
    TabRecord* tab = record.get();
    uint32_t insertionIndex = mTabs.Length();
    if (openerId) {
-@@ -2331,7 +2342,7 @@ bool EmbedLiteChromeSessionChild::AssociateTab(
+@@ -2236,6 +2247,7 @@ bool EmbedLiteChromeSessionChild::RestoreTabs(
+     UniquePtr<TabRecord> record =
+       MakeUnique<TabRecord>(tabId, source.persistentId());
+     record->discarded = true;
++    record->userContextId = source.userContextId();
+ 
+     const size_t historyLength = source.history().Length();
+     const size_t selectedHistoryIndex =
+@@ -2331,7 +2343,7 @@ bool EmbedLiteChromeSessionChild::AssociateTab(
  
  bool EmbedLiteChromeSessionChild::NewTab(
      const nsACString& aURL, uint64_t aPersistentId,
@@ -127,7 +150,7 @@ index f81de6c..76301a4 100644
  {
    if (!mReady) {
      return false;
-@@ -2339,7 +2350,8 @@ bool EmbedLiteChromeSessionChild::NewTab(
+@@ -2339,7 +2351,8 @@ bool EmbedLiteChromeSessionChild::NewTab(
  
    TabRecord* tab = nullptr;
    nsresult rv = CreateTab(
@@ -137,7 +160,7 @@ index f81de6c..76301a4 100644
    if (NS_FAILED(rv) || !tab) {
      return false;
    }
-@@ -3168,6 +3180,7 @@ void EmbedLiteChromeSessionChild::SendTabSnapshot()
+@@ -3168,6 +3181,7 @@ void EmbedLiteChromeSessionChild::SendTabSnapshot()
      data.id() = tab->id;
      data.openerId() = tab->openerId;
      data.persistentId() = tab->persistentId;
@@ -177,10 +200,18 @@ index 789f845..440ed61 100644
      TabRecord& aTab, nsIOpenWindowInfo* aOpenWindowInfo,
      const nsAString& aName, bool aInBackground,
 diff --git a/embedding/embedlite/embedshared/EmbedLiteHostedWindow.cpp b/embedding/embedlite/embedshared/EmbedLiteHostedWindow.cpp
-index 23f7ae7..e0d05a0 100644
+index 23f7ae7..c5e23e6 100644
 --- a/embedding/embedlite/embedshared/EmbedLiteHostedWindow.cpp
 +++ b/embedding/embedlite/embedshared/EmbedLiteHostedWindow.cpp
-@@ -282,11 +282,12 @@ bool EmbedLiteHostedWindow::RestoreTabs(
+@@ -264,6 +264,7 @@ bool EmbedLiteHostedWindow::RestoreTabs(
+       EmbedLiteChromeTabRestoreData tab;
+       tab.persistentId() = source.persistentId();
+       tab.selectedHistoryIndex() = source.selectedHistoryIndex();
++      tab.userContextId() = source.userContextId();
+       tab.history().SetCapacity(source.history().Length());
+       for (const EmbedLiteChromeHistoryData& sourceEntry :
+            source.history()) {
+@@ -282,11 +283,12 @@ bool EmbedLiteHostedWindow::RestoreTabs(
  void EmbedLiteHostedWindow::NewTab(const nsACString& aURL,
                                     uint64_t aPersistentId,
                                     bool aFromExternal,
@@ -209,10 +240,18 @@ index 1fc9c64..45506c0 100644
    void SelectTab(uint64_t aTabId);
    void CloseTab(uint64_t aTabId);
 diff --git a/embedding/embedlite/embedshared/EmbedLiteWindowParent.cpp b/embedding/embedlite/embedshared/EmbedLiteWindowParent.cpp
-index 5ce5162..8ae0fa0 100644
+index 5ce5162..75f6ce4 100644
 --- a/embedding/embedlite/embedshared/EmbedLiteWindowParent.cpp
 +++ b/embedding/embedlite/embedshared/EmbedLiteWindowParent.cpp
-@@ -807,13 +807,15 @@ bool EmbedLiteWindowParent::RestoreTabs(
+@@ -778,6 +778,7 @@ bool EmbedLiteWindowParent::RestoreTabs(
+     EmbedLiteChromeTabRestoreData data;
+     data.persistentId() = tab.persistentId;
+     data.selectedHistoryIndex() = tab.selectedHistoryIndex;
++    data.userContextId() = tab.userContextId;
+     data.history().SetCapacity(tab.historyCount);
+     for (uint32_t historyIndex = 0; historyIndex < tab.historyCount;
+          ++historyIndex) {
+@@ -807,13 +808,15 @@ bool EmbedLiteWindowParent::RestoreTabs(
  bool EmbedLiteWindowParent::NewTab(const char* aURL,
                                     uint64_t aPersistentId,
                                     bool aFromExternal,
@@ -230,7 +269,7 @@ index 5ce5162..8ae0fa0 100644
    return true;
  }
  
-@@ -919,7 +921,7 @@ void EmbedLiteWindowParent::ReplayTabSnapshot()
+@@ -919,7 +922,7 @@ void EmbedLiteWindowParent::ReplayTabSnapshot()
        tab.id(), tab.openerId(), tab.persistentId(), tab.locationRevision(),
        tab.location().get(), tab.title().get(), tab.loading(), tab.closing(),
        tab.discarded(), tab.canGoBack(), tab.canGoForward(), tab.progress(),
@@ -253,6 +292,19 @@ index 40159ab..5055ce2 100644
    bool AssociateTab(uint64_t aTabId,
                      uint64_t aPersistentId) override;
    bool SelectTab(uint64_t aTabId) override;
+diff --git a/embedding/embedlite/embedshared/nsWindow.cpp b/embedding/embedlite/embedshared/nsWindow.cpp
+index 4df8488..ad67a2c 100644
+--- a/embedding/embedlite/embedshared/nsWindow.cpp
++++ b/embedding/embedlite/embedshared/nsWindow.cpp
+@@ -155,7 +155,7 @@ void InitializeChromeKeyEvent(WidgetKeyboardEvent& aEvent,
+ {
+   aEvent.mModifiers =
+     Modifiers(aModifiers) | ChromeKeyModifiers(aCharCode);
+-  aEvent.mKeyCode = aCharCode ? 0 : aDomKeyCode;
++  aEvent.mKeyCode = aDomKeyCode;
+   aEvent.mCharCode = aCharCode;
+   aEvent.mLocation = eKeyLocationStandard;
+   aEvent.mRefPoint = LayoutDeviceIntPoint(0, 0);
 diff --git a/embedding/embedlite/utils/EmbedLiteXulAppInfo.cpp b/embedding/embedlite/utils/EmbedLiteXulAppInfo.cpp
 index 2cad054..8ecbb9e 100644
 --- a/embedding/embedlite/utils/EmbedLiteXulAppInfo.cpp
@@ -288,15 +340,3 @@ index 2cad054..8ecbb9e 100644
  
    return NS_OK;
  }
-diff --git a/embedding/embedlite/embedshared/nsWindow.cpp b/embedding/embedlite/embedshared/nsWindow.cpp
---- a/embedding/embedlite/embedshared/nsWindow.cpp
-+++ b/embedding/embedlite/embedshared/nsWindow.cpp
-@@ -155,7 +155,7 @@
- {
-   aEvent.mModifiers =
-     Modifiers(aModifiers) | ChromeKeyModifiers(aCharCode);
--  aEvent.mKeyCode = aCharCode ? 0 : aDomKeyCode;
-+  aEvent.mKeyCode = aDomKeyCode;
-   aEvent.mCharCode = aCharCode;
-   aEvent.mLocation = eKeyLocationStandard;
-   aEvent.mRefPoint = LayoutDeviceIntPoint(0, 0);

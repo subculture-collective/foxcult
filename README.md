@@ -33,6 +33,11 @@ Gecko container, so you can be signed in to one site with two accounts. **Unassi
 has neither. Click a Space to show its tabs. If it has none, Foxcult opens one there. A link that
 opens a new tab stays in its Space. History is shared.
 
+Foxcult reopens your tabs at launch, in order and each in its Space, with the selected tab
+selected. Each tab keeps its Back and Forward history and loads when you first select it. Clear
+**Reopen tabs at launch** at the bottom of the sidebar to start with one blank tab instead. Your
+history and logins stay either way. Only `http` and `https` pages are reopened.
+
 | Action | Shortcut |
 | --- | --- |
 | New tab in the current Space | Ctrl+T |
@@ -85,14 +90,13 @@ has them in a submenu under its name.
 Foxcult keeps logins, history and settings in `$XDG_DATA_HOME/foxcult/profile`, normally
 `~/.local/share/foxcult/profile`. The directory must be private to your user. Foxcult
 refuses linked paths, a directory with another program’s files, and a second launch while
-the profile is in use. Each launch starts with one blank tab.
+the profile is in use. The tabs to reopen are saved there in `session.json`.
 
 `./build/foxcult --disposable` uses a temporary profile and deletes it on exit.
 
 ## Missing
 
-Certificate warnings, downloads, menus, page fullscreen and restoring tabs are not
-built or not tested yet. The roadmap has an issue for most of these.
+Certificate warnings, downloads, menus and page fullscreen are not built or not tested yet. The roadmap has an issue for most of these.
 
 ## Test
 

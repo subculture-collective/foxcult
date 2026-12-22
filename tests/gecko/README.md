@@ -177,8 +177,8 @@ Ctrl+Shift+L and its menu entry each filled the login.
 
 `containers-and-extensions.patch` changes EmbedLite in these ways.
 
-- `NewTab` takes a container ID, and a replaced browser is meant to keep it.
-  Restoring a session does not save container IDs yet. Each tab reports its container.
+- `NewTab` and `RestoreTabs` take a container ID, and a replaced browser keeps it. Each tab
+  reports its container.
 - Tabs join the `browsers` message group. Without it Gecko skips content scripts.
 - A key press keeps its key code when it also has a character. Pages saw `keyCode` 0.
 - `prepare.sh` removes the Emacs keys that Gecko uses in text fields when it is built without GTK, so
@@ -213,6 +213,11 @@ in Firefox.
 and default search engine, as Firefox's address bar does. EmbedLite leaves the search service
 out of `Services`, so the module imports it. Only `http` and `https` results go back to the host,
 which loads them only if the tab the user typed in is still selected.
+
+`Session.sys.mjs` sends the host each tab's Back and Forward history whenever the tab moves on or
+its title changes. EmbedLite keeps that history only for a restored tab that has not loaded yet.
+The host saves the tabs in `session.json` in the profile and passes them to `RestoreTabs` at the
+next launch.
 
 - Gecko grants an add-on's later requests for permissions silently unless
   `extensions.webextOptionalPermissionPrompts` is set. `prepare.sh` sets it.
@@ -285,7 +290,7 @@ beside it, and the directory took up 9 GB. Changing one C++ file took about a mi
 
 ## Still untested
 
-Certificate warnings and restoring containers after a restart remain untested.
+Certificate warnings remain untested.
 
 - For [#28](https://github.com/subculture-collective/foxcult/issues/28),
   `LoadFrameScript` registers across a window, including future tabs.
