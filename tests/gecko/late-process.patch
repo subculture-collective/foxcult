@@ -1,0 +1,15 @@
+--- a/dom/ipc/WindowGlobalParent.cpp
++++ b/dom/ipc/WindowGlobalParent.cpp
+@@ -258,7 +258,11 @@
+     (void)otherContent->SendCreateWindowContext(ipcinit);
+   });
+ 
+-  if (!BrowsingContext()->IsDiscarded()) {
++  // A process that this BrowsingContext has already left can still create a
++  // window, for example if it was slow to start. That window must not replace
++  // the one in the current process.
++  if (!BrowsingContext()->IsDiscarded() &&
++      (!cp || BrowsingContext()->IsOwnedByProcess(processId))) {
+     MOZ_ALWAYS_SUCCEEDS(
+         BrowsingContext()->SetCurrentInnerWindowId(InnerWindowId()));
+   }

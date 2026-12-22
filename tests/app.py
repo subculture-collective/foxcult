@@ -50,6 +50,7 @@ PAGES = {
     "/later": "<title>later</title><body style='background:#574177'>"
               "<script>setTimeout(() => location = '/file', 4000)</script>",
     "/plain": "<title>plain</title><body style='background:#574177'>",
+    "/late": "<title>late</title>",
     "/keys": "<body style='background:#574177'><input autofocus value=old><script>"
              "onkeydown = event => { if (event.key === 'b') document.title = "
              "`${event.ctrlKey} ${event.shiftKey} ${event.keyCode} ${event.target.value}`};"
@@ -333,6 +334,8 @@ class Server(BaseHTTPRequestHandler):
         AGENTS.add(self.headers["User-Agent"])
         LOGINS.append(self.headers["Cookie"])
         REQUESTS.append((self.path, self.headers["Cookie"]))
+        if url.path == "/late":
+            time.sleep(1.5)
         self.send_response(200 if url.path in PAGES else 404)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         if url.path != "/icon":  # Gecko keeps this one as it is for Back.
@@ -409,21 +412,27 @@ def answer(*choices):
 
 
 def first_tab():
-    """Wait for the blank tab of a launch without tabs to reopen. What is typed before is lost."""
+    """Wait for the blank tab of a launch without tabs to reopen, or after the last tab closed."""
     title("", 60)
     def shown():
         at = pixels("first-tab")
-        return any(min(at(x, y)) > 100 for x in range(20, 140) for y in range(62, 76))
+        return near(at(10, 510), START) and any(min(at(x, y)) > 100 for x in range(20, 140) for y in range(62, 76))
     wait("start page", shown, 60)
 
 
-def kill_pages(browser):
+def page_processes(browser):
+    found = set()
     for pid in descendants(browser.pid):
-        try:
+        with contextlib.suppress(FileNotFoundError, ProcessLookupError):
             if b"tab" in Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0"):
-                os.kill(pid, signal.SIGKILL)
-        except (FileNotFoundError, ProcessLookupError):
-            pass
+                found.add(pid)
+    return found
+
+
+def kill_pages(browser):
+    for pid in page_processes(browser):
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
 
 
 def titled(pattern):
@@ -668,12 +677,13 @@ def sessions():
         title("who")
         print("PASS a first launch opens one tab that takes an address straight away")
 
+        # The process that the tab started in goes once the page has its own.
+        wait("one page process", lambda: len(page_processes(browser)) == 1)
         processes = [browser.pid, *descendants(browser.pid)]
         programs = {os.readlink(f"/proc/{pid}/exe") for pid in processes}
         assert {Path(program).name for program in programs} == {
             "foxcult-browser", "plugin-container"}, programs
-        content = [status(pid) for pid in processes
-                   if b"tab" in Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")]
+        content = [status(pid) for pid in page_processes(browser)]
         assert content and all(state["Seccomp"] == "2" and state["NoNewPrivs"] == "1"
                                for state in content), content
         found = listening(processes)  # The socket for later launches. No port.
@@ -716,8 +726,7 @@ def sessions():
         space("Work")
         visit("/link")
         title("link")
-        time.sleep(0.5)
-        assert near(pixels("app")(300, 400), (0x21, 0x56, 0x4C)), "page not drawn"
+        wait("drawn page", lambda: near(pixels("app")(300, 400), (0x21, 0x56, 0x4C)), 10)
         click(300, 300)
         title("who user=Work")
         new_tab()
@@ -983,13 +992,16 @@ def closing():
         space("Work")
         title("plain")
         close_tab()
-        title("")
+        first_tab()
         undo()
-        title("plain")
+        title("plain")  # The tab has its title before the page is there.
+        wait("reopened page", lambda: near(pixels("reopened")(300, 300), (0x57, 0x41, 0x77)), 10)
         back()
         title("login user=Work")
+        LOGINS.clear()
         undo()
         title("who user=Work")
+        wait("reopened page", lambda: LOGINS, 10)
         click(*tab(0))  # The blank tab made way for the first one.
         title("login user=Work")
         click(*tab(1))
@@ -1004,6 +1016,7 @@ def closing():
         LOGINS.clear()
         undo()
         title("who user=Personal")
+        wait("reopened page", lambda: LOGINS, 10)
         time.sleep(1)
         assert LOGINS == ["user=Personal"], LOGINS
         print("PASS Ctrl+Shift+T reopens the tabs closed in this Space only, the last one first, with "
@@ -1949,6 +1962,7 @@ def essentials():
         title("login user=Personal")
         undo()
         title("who user=Personal")
+        wait("reopened page", lambda: len(LOGINS) == 3, 10)
         click(*tab(0))
         title("login user=Personal")
         LOGINS.clear()
@@ -2283,6 +2297,34 @@ def pages():
         titled("(plain|who) — Foxcult")
         print("PASS the address field opens addresses without a scheme, searches for anything else "
               "and refuses other schemes; Escape and a new tab drop the draft")
+        visit("/late")
+        wait("request", lambda: REQUESTS[-1][0] == "/late")
+        keys("-M", "ctrl", "l", "-m", "ctrl")
+        title("late")
+        keys(site + "/plain", "-k", "Return")
+        title("plain")
+        print("PASS a page that arrives after Ctrl+L leaves its address selected to type over")
+
+        # Hold up the process that a new tab starts in. The page gets another one.
+        before = page_processes(browser)
+        opening = threading.Thread(target=new_tab)
+        opening.start()
+        end = time.monotonic() + 10
+        while not (slow := page_processes(browser) - before) and time.monotonic() < end:
+            pass
+        assert slow, "the new tab started no process"
+        for pid in slow:
+            os.kill(pid, signal.SIGSTOP)
+        opening.join()
+        visit("/plain")
+        title("plain")
+        for pid in slow:
+            os.kill(pid, signal.SIGCONT)
+        time.sleep(2)
+        title("plain")
+        close_tab()
+        title("plain")
+        print("PASS a page stays when the process that its tab started in turns up late")
 
         visit("/size")  # A title of its own, so the page has loaded.
         title("600x480 at 1x")
@@ -2469,7 +2511,7 @@ def addons():
 
     allow_unsigned()
     with foxcult() as browser:
-        first_tab()
+        title("plain", 60)
         visit("/addon")
         title("get")
         click(300, 300)
@@ -2638,7 +2680,7 @@ def updates():
         plain("add-on 3")
         close_window(browser)
     with foxcult() as browser:
-        first_tab()
+        titled("add-on [34] — Foxcult")
         plain("add-on 4")
         print("PASS an update that an add-on puts off is installed at the next launch")
         close_window(browser)
@@ -2942,10 +2984,12 @@ def starting():
         print("PASS a new tab shows the Essentials and pinned tabs, and makes way for the one chosen")
 
         new_tab()
+        start(2, 1)
         click(*choice(0))
         title("icon")
         rows(3)
         new_tab()
+        start(2, 1)
         click(*choice(1))
         title("plain")
         rows(1)

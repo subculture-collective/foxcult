@@ -71,8 +71,9 @@ Window {
     function focusPage() { if (!covered()) (chooser.visible ? chooser : page).forceActiveFocus() }
     function bytes(count) { return Qt.locale().formattedDataSize(count) }
     // A new tab has no address at first. A tab opened by a page may stay that way for a while,
-    // so only one the user asked for takes the focus straight away.
-    property bool opening: false
+    // so only one the user asked for takes the focus straight away. The first one at launch and
+    // the one after the only tab closed count as asked for.
+    property bool opening: true
     function openSpace(container) {
         const tab = page.lastUsed(container)
         if (tab) page.selectTab(tab)
@@ -103,8 +104,9 @@ Window {
         page.newTab(container)
     }
     function focusNewTab() {
-        if (linkPicker.visible) return
-        if (opening && loaded === "" || loaded === "about:blank") address.forceActiveFocus()
+        if (!tabId) return
+        if (!linkPicker.visible && (opening && loaded === "" || loaded === "about:blank"))
+            address.forceActiveFocus()
         opening = false
     }
     function zoom(step) { page.commandAddOns({ command: "zoom", tab: tabId, step }) }
@@ -114,6 +116,7 @@ Window {
         if (address.activeFocus || findText.activeFocus) focusPage()
         findBar.close()
         address.reset()
+        if (!tabId) opening = true
         // Let both the tab ID and URL settle before moving focus.
         Qt.callLater(focusNewTab)
     }
@@ -203,6 +206,8 @@ Window {
                 pending = ""
                 text = host.loaded === "about:blank" ? "" : host.loaded
                 cursorPosition = 0
+                // The user is about to type over the old address.
+                if (activeFocus) selectAll()
             }
             onTextEdited: {
                 editing = true
