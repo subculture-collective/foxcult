@@ -50,6 +50,9 @@ class GeckoView : public QQuickItem,
     Q_PROPERTY(QVariantList essentials MEMBER m_essentials NOTIFY essentialsChanged)
     // Tab groups, each with an ID, a name, its Space's container and whether it is collapsed.
     Q_PROPERTY(QVariantList groups MEMBER m_groups NOTIFY groupsChanged)
+    // Tabs that show side by side while one of them is selected: the left and the right tab's ID,
+    // and the left one's part of the width. A tab is in one of these at most.
+    Q_PROPERTY(QVariantList splits MEMBER m_splits NOTIFY splitsChanged)
     // The address that Foxcult was started with, until the user picks a Space for it or cancels.
     Q_PROPERTY(QString link MEMBER m_link NOTIFY linkChanged)
 
@@ -96,6 +99,11 @@ public:
     Q_INVOKABLE void duplicateTab(quint64 tab);
     // Puts a tab before another one in the same Space, or last if that is 0, and in this group.
     Q_INVOKABLE void moveTab(quint64 tab, quint64 before, const QString &group);
+    // Shows a tab at the right of the selected one, and goes to it.
+    Q_INVOKABLE void splitTab(quint64 tab);
+    Q_INVOKABLE void resizeSplit(quint64 tab, double ratio);
+    // Both tabs stay open.
+    Q_INVOKABLE void endSplit(quint64 tab);
     // Puts a tab in a group of its Space, or in none.
     Q_INVOKABLE void groupTab(quint64 tab, const QString &group);
     Q_INVOKABLE void createGroup(const QString &name, quint64 tab);
@@ -138,6 +146,7 @@ Q_SIGNALS:
     void spacesChanged();
     void essentialsChanged();
     void groupsChanged();
+    void splitsChanged();
     // A Space the user asked for is ready for its first tab.
     void spaceCreated(int container);
     // What a resolveAddress command found: the tab, the text and its web address, if any.
@@ -237,6 +246,7 @@ private:
     QList<QJsonObject> m_closed; // Tabs closed since the launch, the last one at the end.
     QVariantList m_spaces;
     QVariantList m_groups;
+    QVariantList m_splits;
     QHash<quint64, QString> m_grouped; // Each grouped tab's group, by tab ID.
     QVariantList m_essentials;
     QHash<quint64, QString> m_essentialTabs; // The Essential that a tab belongs to, by tab ID.
