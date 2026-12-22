@@ -91,7 +91,8 @@ void GeckoView::closeTab(quint64 tab)
 
 bool GeckoView::load(quint64 tab, const QString &address)
 {
-    const QUrl url(address, QUrl::StrictMode);
+    // Gecko leaves characters such as | and { unescaped, which QUrl's strict mode refuses.
+    const QUrl url(address, QUrl::TolerantMode);
     if (!tab || tab != m_selected || !url.isValid() || url.host().isEmpty()
         || (url.scheme() != "http" && url.scheme() != "https"))
         return false;

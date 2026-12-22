@@ -179,6 +179,14 @@ def click(x, y, right=False):
     time.sleep(0.3)
 
 
+REFUSED = (0xF8, 0x87, 0x87)  # The address field's "Not a web address".
+
+
+def refused():
+    at = pixels("refused")
+    return sum(near(at(x, y), REFUSED) for x in range(480, 636) for y in range(5, 35)) > 20
+
+
 QUESTION = (0x2B, 0x32, 0x45)
 YES, NO, REMEMBER, ANSWERS = 550, 458, 353, 68  # Where the question bar has its answers.
 
@@ -527,28 +535,28 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         # Gecko's default engine for en-US. The proxy turns the search away.
         wait("search", lambda: "www.google.com:443" in TUNNELS)
         title("Problem loading page")
-        for refused in ("javascript:document.title='ran'", "data:text/html,<title>ran</title>",
-                        "file:///etc/hostname"):
-            go(refused)
-            time.sleep(1.5)
+        for text in ("javascript:document.title='ran'", "data:text/html,<title>ran</title>",
+                     "file:///etc/hostname"):
+            TUNNELS.clear()
+            go(text)
+            wait(f"refused {text}", refused, 10)
             title("Problem loading page")
-            pixels(f"refused {refused[:4]}")
+            assert "www.google.com:443" not in TUNNELS, text
             keys("-k", "Escape")
-        go("foxcult.test/plain")
+        go("foxcult.test/plain?a|b={c}")  # Characters that Gecko leaves unescaped.
         title("plain")
         keys("-M", "ctrl", "l", "-m", "ctrl")
         keys("foxcult.test/who", "-k", "Escape")
         keys("-M", "ctrl", "l", "-m", "ctrl", "-k", "Return")
         time.sleep(1.5)
         title("plain")
+        # The answer may come before or after the new tab, but never loads in it.
         keys("-M", "ctrl", "l", "-m", "ctrl")
-        keys("foxcult.test/who", "-M", "ctrl", "t", "-m", "ctrl")
-        time.sleep(1)
-        keys("-k", "Return")
+        keys("foxcult.test/who", "-k", "Return", "-M", "ctrl", "t", "-m", "ctrl")
         time.sleep(1.5)
         title("")
         keys("-M", "ctrl", "w", "-m", "ctrl")
-        title("plain")
+        titled("(plain|who) — Foxcult")
         print("PASS the address field opens addresses without a scheme, searches for anything else "
               "and refuses other schemes; Escape and a new tab drop the draft")
         visit("/addon")

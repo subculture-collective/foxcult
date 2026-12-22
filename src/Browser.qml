@@ -118,6 +118,8 @@ Window {
             }
             Keys.onEscapePressed: host.focusPage()
             onAccepted: {
+                // Also for an unchanged address, so a change of page does not drop it.
+                editing = true
                 pending = text.trim()
                 invalid = !pending
                 if (pending)
