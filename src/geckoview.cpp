@@ -13,6 +13,7 @@
 #include <QMimeData>
 #include <QSaveFile>
 #include <QUrl>
+#include <QUuid>
 
 #include "EmbedQtKeyUtils.h"
 #include "framenode.h"
@@ -22,6 +23,7 @@
 #include "runtime/qmozruntime_p.h"
 
 using namespace mozilla::embedlite;
+using namespace Qt::StringLiterals;
 
 Q_LOGGING_CATEGORY(lcEmbedLiteExt, "foxcult.gecko")
 
@@ -35,6 +37,14 @@ GeckoView::GeckoView()
     m_saving.setSingleShot(true);
     m_saving.setInterval(15000);
     connect(&m_saving, &QTimer::timeout, this, &GeckoView::saveSession);
+}
+
+// Icons come from extensions/Tabs.sys.mjs as this. Qt would load any other address.
+constexpr auto ICON = "data:image/png;base64,"_L1;
+
+static bool sameSite(const QVariant &one, const QVariant &other)
+{
+    return QUrl(one.toString()).authority() == QUrl(other.toString()).authority();
 }
 
 void GeckoView::start(const QByteArray &engine, const QByteArray &profile)
@@ -64,6 +74,16 @@ void GeckoView::start(const QByteArray &engine, const QByteArray &profile)
                     QVariantMap{{"container", 1}, {"name", "Personal"}, {"color", "blue"},
                                 {"missing", false}, {"archived", false}}};
     }
+    for (const QJsonValue item : m_launched.value("essentials").toArray()) {
+        const QString id = item["id"].toString();
+        const QString icon = item["icon"].toString();
+        const QByteArray url = webAddress(item["url"].toString());
+        if (!id.isEmpty() && essentialAt(id) < 0 && !url.isEmpty())
+            m_essentials.append(QVariantMap{
+                {"id", id}, {"name", item["name"].toString()}, {"url", QString::fromUtf8(url)},
+                {"icon", icon.startsWith(ICON) ? icon : QString()}});
+    }
+    Q_EMIT essentialsChanged();
     m_runtime = new QMozRuntime(this, qApp);
     auto *app = m_runtime->embedLiteApp();
     app->SetProfilePath(profile.constData());
@@ -138,14 +158,30 @@ void GeckoView::reopenTab(int container)
     for (qsizetype i = m_closed.size() - 1; i >= 0; --i) {
         if (m_closed[i]["container"].toInt() != container)
             continue;
-        // A blank tab that is alone in the Space, as after its last tab closed, makes way.
-        const quint64 alone = lastUsed(container, m_selected) ? 0 : m_selected;
-        const qsizetype at = tabAt(alone);
-        const bool blank = at >= 0 && m_tabs[at].toMap()["url"].toString() == "about:blank";
-        if (restoreTabs({m_closed.takeAt(i)}, 0) && blank)
-            closeTab(alone);
+        QJsonObject tab = m_closed.takeAt(i);
+        // Its Essential may be gone by now, or have another tab here.
+        const QString essential = tab["essential"].toString();
+        if (essentialAt(essential) < 0 || essentialTab(essential, container))
+            tab.remove("essential");
+        addTab(tab);
         return;
     }
+}
+
+// Opens a tab with its history in its Space.
+bool GeckoView::addTab(const QJsonObject &tab)
+{
+    // A blank tab that is alone in the Space, as after its last tab closed, makes way.
+    const int container = tab["container"].toInt();
+    const quint64 alone = container != m_container || lastUsed(container, m_selected) ? 0
+                                                                                      : m_selected;
+    const qsizetype at = tabAt(alone);
+    const bool blank = at >= 0 && m_tabs[at].toMap()["url"].toString() == "about:blank";
+    if (!restoreTabs({tab}, 0))
+        return false;
+    if (blank)
+        closeTab(alone);
+    return true;
 }
 
 bool GeckoView::hasClosed(int container) const
@@ -162,6 +198,7 @@ void GeckoView::duplicateTab(quint64 id)
         return;
     QVariantMap tab = m_tabs[at].toMap();
     tab["pinned"] = false;
+    tab.remove("essential");
     const int container = tab["container"].toInt();
     if (!opens(container))
         return;
@@ -220,6 +257,120 @@ void GeckoView::markTab(quint64 id, const QVariantMap &marks)
     tab.insert(marks);
     m_tabs[at] = tab;
     Q_EMIT tabsChanged();
+    // An Essential shows the icon that its site last had.
+    const qsizetype essential = essentialAt(tab["essential"].toString());
+    const QString icon = marks["icon"].toString();
+    if (essential < 0 || icon.isEmpty())
+        return;
+    QVariantMap site = m_essentials[essential].toMap();
+    if (site["icon"] == icon || !sameSite(site["url"], marks["iconPage"]))
+        return;
+    site["icon"] = icon;
+    m_essentials[essential] = site;
+    Q_EMIT essentialsChanged();
+    saveSession();
+}
+
+qsizetype GeckoView::essentialAt(const QString &id) const
+{
+    for (qsizetype i = 0; i < m_essentials.size(); ++i) {
+        if (m_essentials[i].toMap()["id"].toString() == id)
+            return i;
+    }
+    return -1;
+}
+
+// The tab that an Essential opened in a container, or 0.
+quint64 GeckoView::essentialTab(const QString &id, int container) const
+{
+    for (const QVariant &item : m_tabs) {
+        const QVariantMap tab = item.toMap();
+        if (tab["essential"].toString() == id && tab["container"].toInt() == container)
+            return tab["id"].toULongLong();
+    }
+    return 0;
+}
+
+void GeckoView::setEssentialTab(quint64 id, const QString &essential)
+{
+    const qsizetype at = tabAt(id);
+    if (at < 0)
+        return;
+    QVariantMap tab = m_tabs[at].toMap();
+    tab["essential"] = essential;
+    m_tabs[at] = tab;
+    m_essentialTabs[id] = essential;
+    Q_EMIT tabsChanged();
+}
+
+void GeckoView::addEssential(const QString &name, const QString &address, quint64 tab)
+{
+    const QByteArray url = webAddress(address.trimmed());
+    if (name.trimmed().isEmpty() || url.isEmpty())
+        return;
+    const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const QVariantMap marks = m_marks.value(tab);
+    const bool same = sameSite(url, marks["iconPage"]);
+    m_essentials.append(QVariantMap{{"id", id}, {"name", name.trimmed()},
+                                    {"url", QString::fromUtf8(url)},
+                                    {"icon", same ? marks["icon"].toString() : QString()}});
+    Q_EMIT essentialsChanged();
+    setEssentialTab(tab, id);
+    saveSession();
+}
+
+void GeckoView::editEssential(const QString &id, const QString &name, const QString &address)
+{
+    const qsizetype at = essentialAt(id);
+    const QByteArray url = webAddress(address.trimmed());
+    if (at < 0 || name.trimmed().isEmpty() || url.isEmpty())
+        return;
+    QVariantMap essential = m_essentials[at].toMap();
+    if (!sameSite(essential["url"], url))
+        essential["icon"] = QString();
+    essential["name"] = name.trimmed();
+    essential["url"] = QString::fromUtf8(url);
+    m_essentials[at] = essential;
+    Q_EMIT essentialsChanged();
+    saveSession();
+}
+
+void GeckoView::moveEssential(const QString &id, int step)
+{
+    const qsizetype from = essentialAt(id);
+    const qsizetype to = from + step;
+    if (from < 0 || to < 0 || to >= m_essentials.size())
+        return;
+    m_essentials.move(from, to);
+    Q_EMIT essentialsChanged();
+    saveSession();
+}
+
+void GeckoView::removeEssential(const QString &id)
+{
+    const qsizetype at = essentialAt(id);
+    if (at < 0)
+        return;
+    m_essentials.removeAt(at);
+    Q_EMIT essentialsChanged();
+    for (const quint64 tab : m_essentialTabs.keys(id))
+        setEssentialTab(tab, {});
+    saveSession();
+}
+
+void GeckoView::openEssential(const QString &id, int container)
+{
+    const qsizetype at = essentialAt(id);
+    if (!m_selected || at < 0 || m_openingEssential)
+        return;
+    const QVariantMap essential = m_essentials[at].toMap();
+    if (const quint64 tab = essentialTab(id, container))
+        selectTab(tab);
+    else if (opens(container) && !archived(container))
+        m_openingEssential = addTab(
+            {{"container", container}, {"index", 0}, {"essential", id},
+             {"history", QJsonArray{QJsonObject{{"url", essential["url"].toString()},
+                                                {"title", essential["name"].toString()}}}}});
 }
 
 qsizetype GeckoView::tabAt(quint64 id) const
@@ -587,7 +738,8 @@ QJsonObject GeckoView::reopenable(const QJsonObject &tab) const
     if (index < 0)
         return {};
     return {{"container", container}, {"index", index}, {"history", kept},
-            {"used", tab["used"].toDouble()}, {"pinned", tab["pinned"].toBool()}};
+            {"used", tab["used"].toDouble()}, {"pinned", tab["pinned"].toBool()},
+            {"essential", tab["essential"].toString()}};
 }
 
 // What it takes to reopen a listed tab. Empty if its page cannot be reopened.
@@ -610,6 +762,7 @@ QJsonObject GeckoView::savedTab(const QVariantMap &tab) const
     history["container"] = tab["container"].toInt();
     history["used"] = m_used.value(tab["id"].toULongLong());
     history["pinned"] = tab["pinned"].toBool();
+    history["essential"] = tab["essential"].toString();
     return reopenable(history);
 }
 
@@ -698,6 +851,7 @@ void GeckoView::saveSession()
     }
     session["reopen"] = m_reopen;
     session["spaces"] = QJsonArray::fromVariantList(m_spaces);
+    session["essentials"] = QJsonArray::fromVariantList(m_essentials);
     const QByteArray json = QJsonDocument(session).toJson();
     if (json == m_saved)
         return;
@@ -748,6 +902,7 @@ void GeckoView::WindowInitialized()
 void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChromeTabSnapshot *tabs,
                               uint32_t count)
 {
+    m_openingEssential = false;
     const bool switched = selected != m_selected;
     m_selected = selected;
     const QVariantList before = std::exchange(m_tabs, {});
@@ -766,6 +921,13 @@ void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChrome
             m_used[tabs[i].id] = restored["used"].toDouble();
             if (restored["pinned"].toBool())
                 m_pinned.insert(tabs[i].id);
+            // Only one tab in each Space can be the Essential's.
+            if (const QString id = restored["essential"].toString(); essentialAt(id) >= 0
+                && std::none_of(open.begin(), open.end(), [&](const QVariantMap &tab) {
+                       return tab["essential"] == id
+                           && tab["container"].toUInt() == tabs[i].userContextId;
+                   }))
+                m_essentialTabs[tabs[i].id] = id;
             // After the tab that opened it, or else last.
             const qsizetype opener = order.indexOf(tabs[i].openerId);
             order.insert(opener < 0 ? order.size() : opener + 1, tabs[i].id);
@@ -779,11 +941,11 @@ void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChrome
             {"url", QString::fromUtf8(tabs[i].location)},
             {"container", tabs[i].userContextId}, {"active", active},
             {"pinned", m_pinned.contains(tabs[i].id)}, {"loading", tabs[i].loading},
+            {"essential", m_essentialTabs.value(tabs[i].id)},
             {"canGoBack", tabs[i].canGoBack}, {"canGoForward", tabs[i].canGoForward}};
         if (const auto marks = m_marks.find(tabs[i].id); marks != m_marks.end()) {
             // Keep the icon while the tab stays on the site. The next page may have none.
-            if (QUrl(marks->value("iconPage").toString()).authority()
-                != QUrl(open[tabs[i].id]["url"].toString()).authority())
+            if (!sameSite(marks->value("iconPage"), open[tabs[i].id]["url"]))
                 marks->remove("icon");
             open[tabs[i].id].insert(*marks);
         }
@@ -807,6 +969,7 @@ void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChrome
     m_history.removeIf(closed);
     m_used.removeIf(closed);
     m_marks.removeIf(closed);
+    m_essentialTabs.removeIf(closed);
     m_pinned.removeIf([&open](quint64 id) { return !open.contains(id); });
     if (switched && selected)
         m_used[selected] = ++m_clock;

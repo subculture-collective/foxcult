@@ -226,14 +226,85 @@ Window {
         }
     }
 
+    component SiteIcon: Item {
+        id: siteIcon
+        property string source
+        property string url
+        property bool loading: false
+        width: 16
+        height: 16
+        BusyIndicator {
+            anchors.fill: parent
+            padding: 0
+            visible: siteIcon.loading
+            palette.dark: "#f1f5fa"
+        }
+        Image {
+            anchors.fill: parent
+            visible: !siteIcon.loading
+            source: siteIcon.source
+            sourceSize: Qt.size(32, 32)
+        }
+        // A site without an icon gets its first letter.
+        Rectangle {
+            anchors.fill: parent
+            visible: !siteIcon.loading && !siteIcon.source && letter.text !== ""
+            radius: 3
+            color: "#4a5b75"
+            Text {
+                id: letter
+                anchors.centerIn: parent
+                text: (/^https?:\/\/(?:www\.)?([^/])/.exec(siteIcon.url)?.[1] ?? "").toUpperCase()
+                textFormat: Text.PlainText
+                color: "#f1f5fa"
+                font.pixelSize: 11
+            }
+        }
+    }
+
     Rectangle {
         id: sidebar
         anchors { top: navigation.bottom; right: parent.right; bottom: parent.bottom }
         visible: !toggle.checked
         width: visible ? Math.min(236, host.width * 0.25) : 0
         color: "#171c26"
+        Flow {
+            id: essentials
+            width: parent.width
+            Repeater {
+                model: page.essentials
+                Button {
+                    id: essential
+                    required property var modelData
+                    width: 36
+                    height: 36
+                    highlighted: host.selected?.essential === modelData.id
+                    focusPolicy: Qt.NoFocus
+                    Accessible.name: modelData.name
+                    ToolTip.text: modelData.name
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 800
+                    contentItem: Item {
+                        SiteIcon {
+                            anchors.centerIn: parent
+                            source: essential.modelData.icon
+                            url: essential.modelData.url
+                        }
+                    }
+                    onClicked: {
+                        host.focusPage()
+                        page.openEssential(modelData.id, host.space.container)
+                    }
+                    TapHandler {
+                        acceptedButtons: Qt.RightButton
+                        onTapped: essentialEditor.edit(essential.modelData, 0)
+                    }
+                }
+            }
+        }
         Column {
             id: spaceList
+            anchors.top: essentials.bottom
             width: parent.width
             Repeater {
                 // Something else, such as an add-on, can select a tab in an archived Space.
@@ -368,39 +439,12 @@ Window {
                 height: list.rowHeight
                 opacity: list.from === index ? 0.5 : 1
                 color: modelData.active ? "#31435a" : "#171c26"
-                Item {
+                SiteIcon {
                     id: icon
                     anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
-                    width: 16
-                    height: 16
-                    BusyIndicator {
-                        anchors.fill: parent
-                        padding: 0
-                        visible: row.modelData.loading
-                        palette.dark: "#f1f5fa"
-                    }
-                    Image {
-                        anchors.fill: parent
-                        visible: !row.modelData.loading
-                        source: row.modelData.icon ?? ""
-                        sourceSize: Qt.size(32, 32)
-                    }
-                    // A page without an icon gets the first letter of its site.
-                    Rectangle {
-                        anchors.fill: parent
-                        visible: !row.modelData.loading && !row.modelData.icon && letter.text !== ""
-                        radius: 3
-                        color: "#4a5b75"
-                        Text {
-                            id: letter
-                            anchors.centerIn: parent
-                            text: (/^https?:\/\/(?:www\.)?([^/])/.exec(row.modelData.url)?.[1] ?? "")
-                                .toUpperCase()
-                            textFormat: Text.PlainText
-                            color: "#f1f5fa"
-                            font.pixelSize: 11
-                        }
-                    }
+                    source: row.modelData.icon ?? ""
+                    url: row.modelData.url
+                    loading: row.modelData.loading
                 }
                 Column {
                     anchors { left: icon.right; leftMargin: 8; right: sound.left; verticalCenter: parent.verticalCenter }
@@ -498,16 +542,20 @@ Window {
             id: tabMenu
             property var tab
             property string url
+            property string name
             property bool pinned: false
+            property bool essential: false
             property bool closed: false
             function show(row) {
                 tab = row.id
                 url = row.url
+                name = row.title
+                essential = row.essential !== ""
                 pinned = row.pinned
                 closed = page.hasClosed(host.space.container)
                 popup()
             }
-            onClosed: host.focusPage()
+            onClosed: if (!essentialEditor.visible) host.focusPage()
             MenuItem {
                 text: "Duplicate tab"
                 enabled: !host.space.missing
@@ -531,6 +579,12 @@ Window {
             MenuItem {
                 text: tabMenu.pinned ? "Unpin tab" : "Pin tab"
                 onTriggered: page.pinTab(tabMenu.tab, !tabMenu.pinned)
+            }
+            MenuItem {
+                text: "Add to Essentials"
+                enabled: !tabMenu.essential && /^https?:/.test(tabMenu.url)
+                onTriggered: essentialEditor.edit({ id: "", name: tabMenu.name, url: tabMenu.url },
+                                                  tabMenu.tab)
             }
             MenuItem {
                 text: "Close tab"
@@ -1026,6 +1080,83 @@ Window {
                 id: save
                 text: spaceEditor.container ? "Save" : "Create"
                 enabled: spaceName.text.trim() !== ""
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+    }
+
+    Dialog {
+        id: essentialEditor
+        property string essential
+        property var tab // The tab that a new Essential is made from.
+        function edit(site, from) {
+            essential = site.id
+            tab = from
+            siteName.text = site.name
+            siteAddress.text = site.url
+            open()
+        }
+        anchors.centerIn: parent
+        width: Math.min(360, parent.width - 40)
+        modal: true
+        focus: true
+        title: essential ? "Edit Essential" : "New Essential"
+        onOpened: {
+            siteName.forceActiveFocus()
+            siteName.selectAll()
+        }
+        onClosed: host.focusPage()
+        onAccepted: {
+            if (essential) page.editEssential(essential, siteName.text, siteAddress.text)
+            else page.addEssential(siteName.text, siteAddress.text, tab)
+        }
+        Column {
+            width: parent.width
+            spacing: 12
+            TextField {
+                id: siteName
+                width: parent.width
+                placeholderText: "Name"
+                maximumLength: 64
+                onAccepted: if (keep.enabled) essentialEditor.accept()
+            }
+            TextField {
+                id: siteAddress
+                width: parent.width
+                placeholderText: "https://example.com"
+                onAccepted: if (keep.enabled) essentialEditor.accept()
+            }
+            // These act at once, also without Save.
+            Row {
+                visible: essentialEditor.essential !== ""
+                spacing: 6
+                Button {
+                    text: "Move left"
+                    onClicked: page.moveEssential(essentialEditor.essential, -1)
+                }
+                Button {
+                    text: "Move right"
+                    onClicked: page.moveEssential(essentialEditor.essential, 1)
+                }
+                Button {
+                    text: "Remove"
+                    onClicked: {
+                        essentialEditor.close()
+                        page.removeEssential(essentialEditor.essential)
+                    }
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: "Cancel"
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                id: keep
+                text: essentialEditor.essential ? "Save" : "Add"
+                enabled: siteName.text.trim() !== ""
+                         && page.webAddress(siteAddress.text.trim()).byteLength > 0
                 DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
             }
         }
