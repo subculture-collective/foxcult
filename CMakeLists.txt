@@ -50,7 +50,8 @@ qt_add_executable(foxcult-browser src/main.cpp src/geckoview.cpp src/problem.cpp
     "${FOXCULT_GECKO}/view/src/EmbedQtKeyUtils.cpp"
     "${FOXCULT_GECKO}/view/src/runtime/qmozruntime_p.cpp")
 add_dependencies(foxcult foxcult-browser)
-qt_add_resources(foxcult-browser browser PREFIX "/" FILES src/Browser.qml src/Problem.qml)
+qt_add_resources(foxcult-browser browser PREFIX "/" FILES src/Browser.qml src/Chooser.qml
+    src/Problem.qml)
 target_compile_features(foxcult-browser PRIVATE cxx_std_20)
 target_compile_options(foxcult-browser PRIVATE -include mozilla-config.h)
 target_compile_definitions(foxcult-browser PRIVATE FOXCULT_ENGINE="${FOXCULT_GECKO}/engine"

@@ -1,3 +1,4 @@
+import QtCore
 import QtQuick
 import QtQuick.Controls
 import Foxcult
@@ -16,6 +17,13 @@ Window {
                                      pink: "#ff4bda", purple: "#af51f5", violet: "#764edd",
                                      gray: "#7c7c7d" })
 
+    // Downloads that the user has answered, newest first.
+    readonly property var downloaded: page.downloads.filter(d => d.state !== "asking").reverse()
+    // The download whose place the user is choosing with Save as.
+    property real saving: 0
+    readonly property var savingDownload: page.downloads.find(
+        download => download.id === saving && download.state === "asking")
+
     title: selected?.title ? selected.title + " — Foxcult" : "Foxcult"
     width: 1100
     height: 760
@@ -25,7 +33,8 @@ Window {
     function spaceOf(tab) {
         return spaces.find(space => space.container === tab?.container) ?? spaces[spaces.length - 1]
     }
-    function focusPage() { page.forceActiveFocus() }
+    function focusPage() { (chooser.visible ? chooser : page).forceActiveFocus() }
+    function bytes(count) { return Qt.locale().formattedDataSize(count) }
     // A new tab has no address at first. A tab opened by a page may stay that way for a while,
     // so only one the user asked for takes the focus straight away.
     property bool opening: false
@@ -84,6 +93,7 @@ Window {
     Shortcut { sequence: "Ctrl+Shift+PgUp"; onActivated: list.moveSelected(-1) }
     Shortcut { sequence: "Ctrl+Shift+PgDown"; onActivated: list.moveSelected(1) }
     Shortcut { sequence: "Ctrl+Shift+A"; onActivated: addOns.open() }
+    Shortcut { sequence: "Ctrl+Shift+Y"; onActivated: downloads.open() }
     Shortcut { sequence: "Ctrl+F"; onActivated: findBar.open() }
     Shortcut { sequences: ["F3", "Ctrl+G"]; onActivated: findBar.next(false) }
     Shortcut { sequences: ["Shift+F3", "Ctrl+Shift+G"]; onActivated: findBar.next(true) }
@@ -121,7 +131,8 @@ Window {
         }
         TextField {
             id: address
-            width: Math.max(0, navigation.width - 240 - buttons.width - toggle.width - tools.width)
+            width: Math.max(0, navigation.width - 240 - buttons.width - toggle.width - tools.width
+                               - (showDownloads.visible ? showDownloads.width : 0))
             height: navigation.height
             property bool editing: false
             property bool invalid: false
@@ -227,6 +238,23 @@ Window {
                     }
                 }
             }
+        }
+        Button {
+            id: showDownloads
+            visible: host.downloaded.length > 0
+            width: navigation.height
+            height: navigation.height
+            hoverEnabled: true // Some desktop themes turn this off.
+            focusPolicy: Qt.NoFocus
+            text: "↓"
+            font.pixelSize: 18
+            highlighted: host.downloaded.some(download => download.state === "running")
+            Accessible.name: "Downloads"
+            PlainToolTip {
+                text: showDownloads.Accessible.name
+                visible: showDownloads.hovered
+            }
+            onClicked: downloads.open()
         }
         Button {
             id: toggle
@@ -791,6 +819,10 @@ Window {
             onTriggered: page.commandAddOns({ command: "listAnswers", tab: host.tabId })
         }
         MenuItem {
+            text: "Downloads"
+            onTriggered: downloads.open()
+        }
+        MenuItem {
             text: "Add-ons" + (addOns.updates.length ? ` · ${addOns.updates.length} to review` : "")
             onTriggered: addOns.open()
         }
@@ -956,7 +988,9 @@ Window {
     // The selected tab's first question. Others wait with their tabs.
     Rectangle {
         id: ask
-        readonly property var asked: page.questions.find(question => question.tab === host.tabId)
+        // The chooser asks for files.
+        readonly property var asked: page.questions.find(
+            question => question.tab === host.tabId && question.kind !== "file")
         readonly property int number: asked?.number ?? 0
         readonly property var words: ({
             location: ["wants to know your location.", "Allow", "Block"],
@@ -1031,6 +1065,189 @@ Window {
                 text: ask.words[1]
                 focusPolicy: Qt.NoFocus
                 onClicked: ask.answer(true)
+            }
+        }
+    }
+
+    // Files to upload, or the place to save a download in. It covers only the page, so another
+    // tab can be chosen meanwhile.
+    Chooser {
+        id: chooser
+        readonly property var upload: page.questions.find(
+            question => question.tab === host.tabId && question.kind === "file")
+        // Which request is showing. Another one starts the chooser afresh.
+        readonly property string request: host.savingDownload ? "save " + host.saving
+            : upload ? "open " + upload.number : ""
+        anchors.fill: page
+        visible: request !== ""
+        saves: host.savingDownload !== undefined
+        multiple: upload?.multiple ?? false
+        title: saves ? "Save as"
+            : `${upload?.site || "This page"} wants ${multiple ? "files" : "a file"}.`
+        exists: path => page.isFile(path)
+        isFolder: path => page.isFolder(path)
+        list: path => page.entries(path)
+        onRequestChanged: {
+            // Later, because Save as's Cancel brings the download's question back.
+            if (!request) return Qt.callLater(() => {
+                if (!download.visible && !address.activeFocus && !findText.activeFocus) host.focusPage()
+            })
+            // Not `saves`, which may not have followed the request yet.
+            const entry = host.savingDownload
+            if (entry) start(entry.folder, entry.name)
+            else start(decodeURIComponent(StandardPaths.writableLocation(StandardPaths.HomeLocation)
+                                          .toString().replace("file://", "")), "")
+        }
+        onChosen: paths => {
+            if (saves) {
+                page.commandAddOns({ command: "saveDownload", id: host.saving, path: paths[0] })
+                host.saving = 0
+            } else {
+                page.commandAddOns({ command: "answerQuestion", number: upload.number,
+                                     files: paths })
+            }
+        }
+        // Leaving Save as returns to the download's question.
+        onCanceled: {
+            if (saves) host.saving = 0
+            else page.commandAddOns({ command: "answerQuestion", number: upload.number })
+        }
+    }
+
+    // A download waits for the user. One at a time, in the order they started.
+    Dialog {
+        id: download
+        readonly property var asked: host.savingDownload ? undefined
+            : page.downloads.find(download => download.state === "asking")
+        readonly property real number: asked?.id ?? 0
+        // Keep the text while the dialog closes.
+        property var shown: ({})
+        anchors.centerIn: parent
+        width: Math.min(420, parent.width - 40)
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape
+        title: "Save this file?"
+        // A click meant for the page must not save a file that was just offered.
+        onNumberChanged: {
+            close()
+            if (!number) return
+            shown = asked
+            wait.restart()
+            open()
+        }
+        onOpened: fileName.forceActiveFocus()
+        onRejected: page.commandAddOns({ command: "cancelDownload", id: shown.id })
+        // Save as closes it for the chooser, which then has the focus.
+        onClosed: if (!chooser.visible) host.focusPage()
+        Timer { id: wait; interval: 1000 }
+        Column {
+            width: parent.width
+            spacing: 8
+            Label {
+                id: fileName
+                width: parent.width
+                text: download.shown.name ?? ""
+                textFormat: Text.PlainText
+                // The end of a long name says what kind of file it is.
+                elide: Text.ElideMiddle
+                font.bold: true
+            }
+            // A long name loses its start, so the part that says whose site it is stays.
+            Label {
+                width: parent.width
+                text: "From " + (download.shown.site || "this page")
+                textFormat: Text.PlainText
+                elide: Text.ElideLeft
+            }
+            Label {
+                visible: download.shown.size >= 0
+                text: download.shown.size >= 0 ? host.bytes(download.shown.size) : ""
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: "Cancel"
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                enabled: !wait.running
+                text: "Save as…"
+                DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
+                onClicked: host.saving = download.shown.id
+            }
+            Button {
+                enabled: !wait.running
+                text: "Save"
+                DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
+                onClicked: page.commandAddOns({ command: "saveDownload", id: download.shown.id })
+            }
+        }
+    }
+
+    Dialog {
+        id: downloads
+        anchors.centerIn: parent
+        width: Math.min(520, parent.width - 40)
+        height: Math.min(420, parent.height - 40)
+        modal: true
+        focus: true
+        title: "Downloads"
+        onClosed: host.focusPage()
+        ListView {
+            anchors.fill: parent
+            clip: true
+            spacing: 12
+            // Not the list itself, which would be made again at every step of a download.
+            model: host.downloaded.length
+            delegate: Row {
+                id: entry
+                required property int index
+                readonly property var file: host.downloaded[index] ?? ({})
+                width: ListView.view.width
+                spacing: 8
+                Column {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - act.width - 8
+                    Label {
+                        width: parent.width
+                        text: entry.file.name ?? ""
+                        textFormat: Text.PlainText
+                        elide: Text.ElideMiddle
+                    }
+                    Label {
+                        width: parent.width
+                        text: entry.file.state === "running"
+                              ? host.bytes(entry.file.received)
+                                + (entry.file.size > 0 ? " of " + host.bytes(entry.file.size) : "")
+                              : ({ done: "Saved", failed: "Failed",
+                                   cancelled: "Cancelled" })[entry.file.state] ?? ""
+                        textFormat: Text.PlainText
+                        font.pixelSize: 11
+                        elide: Text.ElideRight
+                    }
+                }
+                Button {
+                    id: act
+                    width: 110
+                    opacity: entry.file.state === "running" || entry.file.state === "done" ? 1 : 0
+                    enabled: opacity > 0
+                    text: entry.file.state === "done" ? "Open folder" : "Cancel"
+                    onClicked: {
+                        if (entry.file.state === "done") page.showInFolder(entry.file.path)
+                        else page.commandAddOns({ command: "cancelDownload", id: entry.file.id })
+                    }
+                }
+            }
+            Label {
+                visible: parent.count === 0
+                text: "Nothing has been downloaded since Foxcult started."
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: "Close"
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
             }
         }
     }

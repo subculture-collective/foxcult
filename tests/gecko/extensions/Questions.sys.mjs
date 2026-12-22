@@ -1,9 +1,12 @@
 // Questions a page puts to the user: a permission, a link to another program, a script that does
-// not stop. The host shows the selected tab's first question and sends back the answer.
+// not stop, files to upload. The host shows the selected tab's first question and sends back the
+// answer.
 // EmbedLite's own prompts send these to a phone browser's window messages and keep a request
 // that never gets an answer, which then holds up every later question from that site.
 import { commands, tell } from "chrome://foxcult/content/Extensions.sys.mjs";
 import { setTimeout } from "resource://gre/modules/Timer.sys.mjs";
+
+const { FileUtils } = ChromeUtils.importESModule("resource://gre/modules/FileUtils.sys.mjs");
 
 const { ALLOW_ACTION, DENY_ACTION } = Ci.nsIPermissionManager;
 // A page cannot pile up more questions than this in its tab.
@@ -18,19 +21,19 @@ const refused = new WeakMap();
 
 function publish() {
   tell("questions", {
-    questions: Array.from(questions, ([number, { tab, kind, site, url }]) =>
-      ({ number, tab, kind, site, url })),
+    questions: Array.from(questions, ([number, { tab, kind, site, url, multiple }]) =>
+      ({ number, tab, kind, site, url, multiple })),
   });
 }
 
-// answer is { yes, remember }, or nothing when the question went away unanswered.
+// answer is { yes, remember, files }, or nothing when the question went away unanswered.
 function forget(number, answer) {
   const question = questions.get(number);
   if (!question) {
     return false;
   }
   questions.delete(number);
-  if (answer && !answer.yes && !answer.remember && question.kind !== "stuck") {
+  if (answer && !answer.yes && !answer.remember && !["stuck", "file"].includes(question.kind)) {
     refused.get(question.browser)?.add(question.key);
   }
   for (const reply of question.replies) {
@@ -82,9 +85,9 @@ function watch(browser) {
   browser.addProgressListener(listener, Ci.nsIWebProgress.NOTIFY_LOCATION);
 }
 
-// reply({ yes, remember }) gets the answer. A page that asks the same again waits for the same
+// reply({ yes, remember, files }) gets the answer. A page that asks the same again waits for the same
 // answer. Returns the question's number, or 0 if the answer was no straight away.
-function ask(browser, { kind, site, url = "" }, reply) {
+function ask(browser, { kind, site, url = "", multiple }, reply) {
   const tab = Number(browser?.getAttribute("embedlite-tab"));
   // Closed tabs and pages that are not tabs, such as an add-on's own, cannot be asked.
   if (!tab || !browser.isConnected) {
@@ -104,13 +107,13 @@ function ask(browser, { kind, site, url = "" }, reply) {
     reply({});
     return 0;
   }
-  questions.set(++last, { kind, site, url, key, tab, browser, replies: [reply] });
+  questions.set(++last, { kind, site, url, multiple, key, tab, browser, replies: [reply] });
   publish();
   return last;
 }
 
-commands.answerQuestion = async ({ number, yes, remember }) => {
-  if (forget(number, { yes: !!yes, remember: !!remember })) {
+commands.answerQuestion = async ({ number, yes, remember, files }) => {
+  if (forget(number, { yes: !!yes, remember: !!remember, files })) {
     publish();
   }
 };
@@ -218,6 +221,46 @@ class ProgramChooser {
   }
 }
 
+// <input type=file>. Gecko's own picker would open a second window. Only files can be chosen.
+class FilePicker {
+  QueryInterface = ChromeUtils.generateQI(["nsIFilePicker"]);
+  paths = [];
+
+  init(browsingContext, title, mode) {
+    this.context = browsingContext.top;
+    this.mode = mode;
+  }
+
+  // The chooser shows every file.
+  appendFilters() {}
+  appendFilter() {}
+  appendRawFilter() {}
+
+  open(callback) {
+    const done = paths => Services.tm.dispatchToMainThread(() => {
+      this.paths = paths;
+      callback.done(paths.length ? Ci.nsIFilePicker.returnOK : Ci.nsIFilePicker.returnCancel);
+    });
+    const { modeOpen, modeOpenMultiple } = Ci.nsIFilePicker;
+    if (this.mode !== modeOpen && this.mode !== modeOpenMultiple) {
+      done([]); // A folder.
+      return;
+    }
+    const multiple = this.mode === modeOpenMultiple;
+    const site = siteOf(this.context.currentWindowGlobal?.documentPrincipal);
+    ask(this.context.embedderElement, { kind: "file", site, multiple },
+        ({ files = [] }) => done(multiple ? files : files.slice(0, 1)));
+  }
+
+  get file() {
+    return this.paths.length ? new FileUtils.File(this.paths[0]) : null;
+  }
+
+  get files() {
+    return this.paths.map(path => new FileUtils.File(path)).values();
+  }
+}
+
 // Each hang Gecko reports, with the number of its question or, while the user waits, a token.
 const hangs = new Map();
 const WAIT = 10000;
@@ -267,11 +310,12 @@ Services.obs.addObserver(subject => {
   }
 }, "clear-hang-report");
 
-// Replace EmbedLite's components for every request from now on.
+// Replace EmbedLite's and Gecko's own components for every request from now on.
 const registrar = Components.manager.QueryInterface(Ci.nsIComponentRegistrar);
 for (const [contract, Component] of [
   ["@mozilla.org/content-permission/prompt;1", PermissionPrompt],
   ["@mozilla.org/content-dispatch-chooser;1", ProgramChooser],
+  ["@mozilla.org/filepicker;1", FilePicker],
 ]) {
   registrar.registerFactory(Services.uuid.generateUUID(), `Foxcult ${Component.name}`, contract, {
     QueryInterface: ChromeUtils.generateQI(["nsIFactory"]),

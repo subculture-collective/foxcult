@@ -220,6 +220,13 @@ because Gecko's Qt port cannot. The module also asks about Gecko's hang reports,
 `dom.use_watchdog`. **Stop page** blocks the page's scripts until it reloads, as **Stop It** does
 in Firefox.
 
+`Downloads.sys.mjs` replaces EmbedLite's download dialog, which saves to the phone's folders
+without asking. Gecko writes to a temporary file until the user answers. It forgets that file if a
+cancel arrives as the last bytes are written, so the module removes it as well. When Foxcult closes, the
+host first has the module cancel the running downloads, because Gecko's own shutdown leaves an
+empty file and a partial one behind. `Questions.sys.mjs` also replaces the file picker, so that
+a page's request for files waits with its tab in the same way as a question.
+
 `Address.sys.mjs` resolves what the user types in the address field with Gecko's address fixup
 and default search engine, as Firefox's address bar does. EmbedLite leaves the search service
 out of `Services`, so the module imports it. Only `http` and `https` results go back to the host,

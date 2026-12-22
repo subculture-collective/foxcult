@@ -17,7 +17,7 @@ import sys
 import tempfile
 import threading
 import time
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 import zipfile
 import zlib
 
@@ -114,6 +114,26 @@ FILES = {
     "/icon.svg": ("image/svg+xml", b"<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32'>"
                                    b"<rect width='32' height='32' fill='#21564c'/></svg>"),
 }
+PAGES["/flood"] = ("<title>flood</title><body style='background:#574177'><script>"
+                   "const link = document.createElement('a'); link.href = '/file?name=flood.bin';"
+                   "const timer = setInterval(() => link.click(), 300);"
+                   "onclick = event => { if (event.isTrusted && event.target !== link) {"
+                   "clearInterval(timer); link.click() } }</script>")
+PAGES["/upload"] = ("<title>upload</title><body style='margin:0;background:#574177'>"
+                    "<input type=file id=one style='position:fixed;left:0;top:0;width:200px;height:100px'>"
+                    "<input type=file id=many multiple "
+                    "style='position:fixed;left:0;top:200px;width:200px;height:100px'><script>"
+                    "async function send(event) { const files = Array.from(event.target.files);"
+                    "for (const file of files) await fetch('/upload?name=' + "
+                    "encodeURIComponent(file.name), {method: 'POST', body: file});"
+                    "document.title = 'sent ' + files.map(file => file.name).join(' ') }"
+                    "for (const input of [one, many]) { input.onchange = send;"
+                    "input.oncancel = () => document.title = 'none chosen' }</script>")
+# Every byte value, so that a change to any of them shows.
+REPORT = bytes(range(256)) * 64
+OTHER = REPORT[::-1]
+UPLOADS = []  # The name and bytes of each file that a page sent.
+ABORTED = threading.Event()  # The browser gave up on the endless file.
 FETCHED = []  # Each file that a page needed, with the cookies of its request.
 AGENTS = set()
 LOGINS = []  # The cookies of each page request.
@@ -182,6 +202,27 @@ class Server(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlparse(self.path)
+        if url.path in ("/file", "/private", "/endless"):
+            query = parse_qs(url.query)
+            if url.path == "/private" and "user=Work" not in (self.headers["Cookie"] or ""):
+                self.send_error(403)
+                return
+            data = OTHER if "other" in query else REPORT
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition",
+                             f'attachment; filename="{query.get("name", ["report.pdf"])[0]}"')
+            self.send_header("Content-Length", str(10 ** 9 if url.path == "/endless" else len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            if url.path == "/endless":
+                try:
+                    while True:
+                        time.sleep(0.1)
+                        self.wfile.write(data)
+                except OSError:
+                    ABORTED.set()
+            return
         if found := re.fullmatch(r"/addon-(\d)\.xpi", url.path):
             DOWNLOADS.append(url.path)
             self.send("application/x-xpinstall", addon(int(found[1])))
@@ -213,6 +254,12 @@ class Server(BaseHTTPRequestHandler):
             self.send_header("Set-Cookie", f"user={user[0]}; Max-Age=86400")
         self.end_headers()
         self.wfile.write(f"<!doctype html>{PAGES.get(url.path, '')}".encode())
+
+    def do_POST(self):
+        name = parse_qs(urlparse(self.path).query)["name"][0]
+        UPLOADS.append((name, self.rfile.read(int(self.headers["Content-Length"]))))
+        self.send_response(204)
+        self.end_headers()
 
     def do_CONNECT(self):
         TUNNELS.append(self.path)
@@ -422,7 +469,7 @@ def open_popup():
 
 def tool(item):
     """Open the menu and choose Find in page (0), Zoom in (1), Zoom out (2), Reset zoom (3),
-    Site permissions (4), Add-ons (5) or Reopen tabs at launch (6)."""
+    Site permissions (4), Downloads (5), Add-ons (6) or Reopen tabs at launch (7)."""
     click(780, 20)
     time.sleep(0.5)
     pixels("tools")
@@ -682,7 +729,7 @@ def sessions():
         assert set(LOGINS) == {"user=Work"}, LOGINS  # No other Space's tab loaded meanwhile.
         print("PASS closing a Space's tabs goes through them as they were used before the relaunch, and "
               "ends with a blank one there")
-        tool(6)  # Reopen tabs at launch
+        tool(7)  # Reopen tabs at launch
         close_window(browser)
     # Only the two tabs that moved on had changed, and their history is the engine's.
     kept = [tab["container"] for tab in saved["tabs"]]
@@ -1960,6 +2007,7 @@ def finding():
             at = pixels("pdf")
             return any(max(at(x, y)) > min(at(x, y)) + 15 for x in range(60, 540, 5)
                        for y in range(60, 380, 5))  # The page itself is black on white.
+        wait("PDF", lambda: near(pixels("pdf")(300, 100), (255, 255, 255)), 20)
         assert not marked()
         keys("-M", "ctrl", "f", "-m", "ctrl")
         keys("fox")
@@ -2233,9 +2281,241 @@ def updates():
         close_window(browser)
 
 
+CHOOSER = (0x1A, 0x1B, 0x26)
+SAVE_AS, SAVE, ANSWER = 392, 478, 314  # The buttons of a download's question.
+REPLACE = (347, 309)
+ROW, NAME, OPEN = 128, 462, 497  # The chooser's first file, its file name and its buttons.
+
+
+def asks_to_save():
+    wait("download question", lambda: min(pixels("offered")(500, 250)) > 200, 10)
+
+
+def ask_to_save(name):
+    """Ask for a download from a purple page, and wait for the question."""
+    go(site + name)
+    asks_to_save()
+    time.sleep(1.2)  # The Save buttons ignore clicks at first.
+
+
+def chooser(shown=True):
+    wait(f"chooser {'shown' if shown else 'gone'}",
+         lambda: near(pixels("chooser")(300, 300), CHOOSER) == shown, 10)
+
+
+def saved(path, data):
+    wait(f"saved {path.name}", lambda: path.is_file() and path.read_bytes() == data, 10)
+
+
+def shortcut(key, shift=False):
+    held = ["-M", "ctrl", *(["-M", "shift"] if shift else [])]
+    keys(*held, "-k", key, *(["-m", "shift"] if shift else []), "-m", "ctrl")
+
+
+def replaced(field, text):
+    """Type over what a field holds."""
+    click(*field)
+    shortcut("a")
+    keys(text)
+
+
+def saving():
+    home = data / "home"
+    folder = home / "Downloads"
+    elsewhere = home / "Else #1"  # A space and a mark that means something in an address.
+    elsewhere.mkdir()
+    temporary = data / "tmp"
+    names = lambda: sorted(path.name for path in folder.iterdir())
+    # Gecko's own settings updates pass through here too, as zip files.
+    waiting = lambda: [path for path in temporary.rglob("*")
+                       if path.is_file() and path.suffix != ".zip"]
+
+    def save_as(address, name=None):
+        ask_to_save(address)
+        click(SAVE_AS, ANSWER)
+        chooser()
+        replaced((333, 89), f"{elsewhere}\n")
+        if name:
+            replaced((300, NAME), name)
+
+    with foxcult() as browser:
+        title("", 60)
+        time.sleep(2)
+        space("Work")
+        title("")
+        visit("/login?user=Work")
+        title("login user=Work")
+        visit("/plain")
+        title("plain")
+
+        ask_to_save("/private")
+        assert not folder.exists() or not names(), names()
+        pixels("question")
+        click(SAVE, ANSWER)
+        saved(folder / "report.pdf", REPORT)
+        ask_to_save("/file?other=1")
+        click(SAVE, ANSWER)
+        saved(folder / "report(1).pdf", OTHER)
+        assert (folder / "report.pdf").read_bytes() == REPORT and names() == [
+            "report(1).pdf", "report.pdf"], names()
+        print("PASS downloads with the Space's login are saved to Downloads, and a second file of "
+              "the same name gets a free one")
+
+        ask_to_save("/file?name=unwanted.bin")
+        keys("-k", "Escape")
+        wait("no file left", lambda: not waiting(), 10)
+        assert names() == ["report(1).pdf", "report.pdf"], names()
+        print("PASS a cancelled download leaves no file")
+
+        visit("/flood")
+        asks_to_save()
+        keys("-k", "Escape")
+        time.sleep(2)
+        assert min(pixels("refused")(500, 250)) < 100
+        click(300, 400)
+        asks_to_save()
+        keys("-k", "Escape")
+        visit("/plain")
+        title("plain")
+        time.sleep(0.5)
+        assert min(pixels("refused")(500, 250)) < 100
+        print("PASS a page whose download was cancelled asks again only after a click")
+
+        save_as("/file", "saved.pdf")
+        pixels("save-as")
+        click(550, OPEN)
+        saved(elsewhere / "saved.pdf", REPORT)
+        save_as("/file?other=1", "second.pdf")
+        click(550, OPEN)
+        saved(elsewhere / "second.pdf", OTHER)
+        save_as("/file?other=1", "saved.pdf")
+        click(550, OPEN)
+        time.sleep(0.5)
+        pixels("replace")
+        keys("-k", "Escape")  # Keeps the file.
+        time.sleep(0.5)
+        assert (elsewhere / "saved.pdf").read_bytes() == REPORT
+        click(550, OPEN)
+        time.sleep(0.5)
+        click(*REPLACE)
+        saved(elsewhere / "saved.pdf", OTHER)
+        save_as("/file", "saved.pdf")
+        click(550, OPEN)
+        time.sleep(0.5)
+        click(*REPLACE)
+        saved(elsewhere / "saved.pdf", REPORT)
+        assert sorted(path.name for path in elsewhere.iterdir()) == ["saved.pdf", "second.pdf"]
+        print("PASS Save as… saves into another folder, and asks before it replaces a file")
+
+        before = tree(home)
+        for index, hostile in enumerate(("../../x", ".hidden", "<img src=/pwned>.txt")):
+            ask_to_save(f"/file?name={quote(hostile)}")
+            pixels(f"hostile-{index}")
+            click(SAVE, ANSWER)
+            wait("hostile name saved", lambda: len(names()) == 3 + index
+                 and all(path.stat().st_size for path in folder.iterdir()), 10)
+        added = [name for name in names() if not name.startswith("report")]
+        assert len(added) == 3 and not any(
+            name.startswith(".") or "/" in name or "<" in name for name in added), added
+        assert all((folder / name).read_bytes() == REPORT for name in added)
+        outside = [path for path in set(tree(home)) - set(before) if path.parent != folder]
+        assert not outside and not any(path == "/pwned" for path, _ in FETCHED), outside
+        print("PASS a site chooses no path, hidden file or markup with a name:", ", ".join(added))
+
+        shortcut("y", shift=True)
+        time.sleep(0.5)
+        pixels("list")
+        click(598, 97)  # Open folder, of the newest one.
+        # The handler is given the folder's path.
+        wait("folder opened", lambda: opened.exists() and opened.read_text() == f"{folder}\n", 10)
+        keys("-k", "Escape")
+        time.sleep(0.5)
+        print("PASS the list opens the folder of a finished download")
+
+        kept = names()
+        ABORTED.clear()
+        ask_to_save("/endless?name=big.bin")
+        click(SAVE, ANSWER)
+        wait("download running", lambda: any(folder.glob("big.*.part")), 10)
+        click(620, 20)  # The downloads button.
+        time.sleep(0.5)
+        pixels("downloading")
+        click(598, 97)  # Cancel
+        wait("download cancelled", lambda: ABORTED.is_set() and names() == kept, 10)
+        keys("-k", "Escape")
+        time.sleep(0.5)
+        print("PASS a running download can be cancelled, and leaves nothing")
+
+        ABORTED.clear()
+        ask_to_save("/endless?name=big.bin")
+        click(SAVE, ANSWER)
+        wait("download running", lambda: any(folder.glob("big.*.part")), 10)
+        close_window(browser)
+        assert names() == kept and not waiting(), (names(), waiting())
+        print("PASS closing during a download stops it and leaves no part of it")
+
+    with foxcult() as browser:
+        title("plain", 60)  # The restored tab.
+        visit("/upload")
+        title("upload")
+
+        def choose(y):
+            click(30, y)
+            chooser()
+
+        def inside(*rows):
+            replaced((333, 89), f"{elsewhere}\n")
+            time.sleep(0.5)
+            for row in rows:
+                click(300, ROW + 32 * row)
+
+        choose(50)
+        keys("-k", "Escape")
+        chooser(False)
+        title("none chosen")
+        assert not UPLOADS, UPLOADS
+        print("PASS a cancelled chooser answers the page with no file")
+
+        choose(50)
+        inside(1, 0)  # Without multiple, the second click takes the first one's place.
+        pixels("upload")
+        click(550, OPEN)
+        title("sent saved.pdf")
+        assert UPLOADS == [("saved.pdf", REPORT)], [name for name, _ in UPLOADS]
+        UPLOADS.clear()
+        choose(250)
+        inside(0, 1)
+        pixels("upload-two")
+        click(550, OPEN)
+        title("sent saved.pdf second.pdf")
+        assert UPLOADS == [("saved.pdf", REPORT), ("second.pdf", OTHER)]
+        print("PASS a saved file, or several, can be uploaded after a relaunch")
+
+        visit("/upload")
+        title("upload")
+        choose(50)
+        new_tab()
+        chooser(False)
+        keys(site + "/words", "-k", "Return")  # The address field kept the focus.
+        title("words")
+        click(*tab(0))
+        chooser()
+        visit("/plain")
+        chooser(False)
+        title("plain")
+        visit("/upload")
+        title("upload")
+        choose(50)
+        close_tab()
+        chooser(False)
+        title("words")
+        print("PASS a chooser waits with its tab, and goes when the tab moves on or closes")
+        close_window(browser)
+
+
 # Each part has its own home, server and compositor, so they run at the same time.
 PARTS = [sessions, arranging, closing, ordering, grouping, linking, showing, essentials, assigning,
-         pages, finding, addons, updates]
+         pages, finding, addons, updates, saving]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -2264,18 +2544,21 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
     programs.mkdir(parents=True)
     (programs / "foxcult-test.desktop").write_text(
         f"[Desktop Entry]\nType=Application\nName=Test\nExec={handler} %u\n"
-        "MimeType=x-scheme-handler/foxcult-test;\n")
+        "MimeType=x-scheme-handler/foxcult-test;inode/directory;\n")
     (programs / "mimeapps.list").write_text(
-        "[Default Applications]\nx-scheme-handler/foxcult-test=foxcult-test.desktop\n")
+        "[Default Applications]\nx-scheme-handler/foxcult-test=foxcult-test.desktop\n"
+        "inode/directory=foxcult-test.desktop\n")
     untouched = tree(data / "home/.mozilla")
     profile = data / "share/foxcult/profile"
+    (data / "tmp").mkdir()
 
     def foxcult(*arguments, **options):
         # Ask for what the launcher must refuse.
         return session.session(*arguments, command=[BUILD / "foxcult"], app_id="foxcult",
                                shots=SHOTS, environment={
                                    "HOME": str(data / "home"), "XDG_DATA_HOME": str(data / "share"),
-                                   "MOZ_DISABLE_CONTENT_SANDBOX": "1"}, **options)
+                                   "MOZ_DISABLE_CONTENT_SANDBOX": "1",
+                                   "TMPDIR": str(data / "tmp")}, **options)
 
     next(part for part in PARTS if part.__name__ == PART)()
     assert tree(data / "home/.mozilla") == untouched

@@ -97,6 +97,18 @@ history and logins stay either way. Only `http` and `https` pages are reopened. 
 tabs every 15 seconds and when you close it, so after a crash the next launch reopens them as they
 were at most 15 seconds before.
 
+When a page starts a download, Foxcult shows the file's name, site and size, and asks. **Save** puts
+it in your Downloads folder, under a new name such as `report(1).pdf` if that one is taken.
+**Save as…** lets you choose the folder and name, and asks before it replaces a file. **Cancel** keeps
+nothing, and the page can offer another file only after you click or type in it. The download uses the login of the Space it came from. **↓**, beside the address, lists the
+downloads since Foxcult started: cancel a running one, or show a finished one in its folder. Foxcult
+never opens or runs a downloaded file. Closing Foxcult stops the downloads that are still running
+and removes their unfinished files.
+
+A page that wants a file from you shows a list of your files over the page. Click a file, or several
+if the page takes several, then **Open**. Type a folder's path at the top to go to it, including a
+hidden one. You cannot upload a whole folder or drag files onto a page.
+
 If a page's process stops, the page says so. **Reload** starts it again, without its Back history.
 
 | Action | Shortcut |
@@ -113,6 +125,7 @@ If a page's process stops, the page says so. **Reload** starts it again, without
 | Next match, previous match | F3 or Ctrl+G, Shift+F3 or Ctrl+Shift+G |
 | Zoom in, zoom out, 100 % | Ctrl++, Ctrl+-, Ctrl+0 |
 | Add-ons | Ctrl+Shift+A |
+| Downloads | Ctrl+Shift+Y |
 
 **Hide tabs** gives the page the full width.
 
@@ -175,7 +188,7 @@ the profile is in use. Your Spaces, Essentials and the tabs to reopen are saved 
 
 ## Missing
 
-Certificate warnings, downloads, menus and page fullscreen are not built or not tested yet. The roadmap has an issue for most of these.
+Certificate warnings, menus and page fullscreen are not built or not tested yet. The roadmap has an issue for most of these.
 
 ## Test
 
@@ -188,9 +201,9 @@ CTest checks the launcher and the profile rules without an engine. `tests/app.py
 real browser in a private headless Sway with its own home, and tests sound with a private PipeWire
 that has no real sound card. It needs Sway, wtype, grim, wl-clipboard, PipeWire, WirePlumber,
 pipewire-pulse and libpulse. It takes about two minutes, because Gecko checks for add-on updates at
-most twice a minute. Its thirteen parts run at the same time: `sessions`, `arranging`, `closing`,
-`ordering`, `grouping`, `linking`, `showing`, `essentials`, `assigning`, `pages`, `finding`, `addons` and
-`updates`. Name one to run only that part, as in `tests/app.py build "" pages`.
+most twice a minute. Its fourteen parts run at the same time: `sessions`, `arranging`, `closing`,
+`ordering`, `grouping`, `linking`, `showing`, `essentials`, `assigning`, `pages`, `finding`, `addons`,
+`updates` and `saving`. Name one to run only that part, as in `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.

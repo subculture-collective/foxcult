@@ -35,6 +35,9 @@ class GeckoView : public QQuickItem,
     Q_PROPERTY(QVariantMap leavePrompt MEMBER m_leavePrompt NOTIFY leavePromptChanged)
     // What pages ask: a permission, a link to another program or what to do with a stuck script.
     Q_PROPERTY(QVariantList questions MEMBER m_questions NOTIFY questionsChanged)
+    // This launch's downloads, from extensions/Downloads.sys.mjs. One that is asking waits for
+    // the user to say where to save it.
+    Q_PROPERTY(QVariantList downloads MEMBER m_downloads NOTIFY downloadsChanged)
     // Whether the next launch reopens the tabs. Saved in the profile with the tabs.
     Q_PROPERTY(bool reopen READ reopen WRITE setReopen NOTIFY reopenChanged)
     // The Spaces in order, each a container with its name and colour. A Space whose container
@@ -53,6 +56,13 @@ public:
 
     // An http or https address in the form that Gecko loads, or nothing if it is not one.
     Q_INVOKABLE static QByteArray webAddress(const QString &address);
+    // For the file chooser.
+    Q_INVOKABLE static bool isFile(const QString &path);
+    Q_INVOKABLE static bool isFolder(const QString &path);
+    // What a folder holds, folders first and each ending in /. Hidden files are left out.
+    Q_INVOKABLE static QStringList entries(const QString &folder);
+    // Shows a downloaded file in its folder, without opening it.
+    Q_INVOKABLE static void showInFolder(const QString &path);
 
     void start(const QByteArray &engine, const QByteArray &profile);
     // Returns true once Gecko has stopped. Until then it stops step by step and
@@ -115,6 +125,7 @@ Q_SIGNALS:
     void buttonsChanged();
     void popupChanged();
     void questionsChanged();
+    void downloadsChanged();
     // A right click for which add-ons have menu entries.
     void addOnMenu(const QVariantList &entries);
     void reopenChanged();
@@ -199,6 +210,7 @@ private:
     QVariantMap m_addOns;
     QVariantMap m_buttons;
     QVariantList m_questions;
+    QVariantList m_downloads;
     QSet<int> m_declined; // Questions answered for the user, by number.
     QString m_popup;
     quint64 m_selected = 0;
@@ -211,6 +223,7 @@ private:
     QString m_link;
     bool m_reopen = true;
     bool m_listed = false; // Gecko has listed its tabs.
+    bool m_removingDownloads = false; // Unfinished ones, before Gecko stops.
     // Each tab's history by tab ID, from extensions/Session.sys.mjs, and the history of each tab
     // that was restored but has not loaded yet, by its persistent ID.
     QHash<quint64, QJsonObject> m_history;
