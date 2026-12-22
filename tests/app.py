@@ -91,6 +91,16 @@ PAGES = {
               "onmessage = event => document.title = 'frame ' + event.data;"
               "document.write(`<iframe allowfullscreen style='border:0;width:300px;height:200px' "
               "src='http://localhost:${location.port}/fill'></iframe>`)</script>",
+    # A click plays and stops the video, and a key asks to keep the screen on.
+    "/watch": "<title>watch</title><body style='background:#574177'><canvas id=canvas></canvas>"
+              "<video id=video></video><script>const paint = canvas.getContext('2d'); let x = 0, lock;"
+              "setInterval(() => paint.fillRect(x++ % 200, 0, 9, 9), 100);"
+              "video.srcObject = canvas.captureStream(10); onclick = async () => {"
+              "await (video.paused ? video.play() : video.pause());"
+              "document.title = video.paused ? 'paused' : 'playing' };"
+              "onkeydown = async () => { if (lock) await lock.release();"
+              "lock = lock ? null : await navigator.wakeLock.request('screen');"
+              "document.title = lock ? 'locked' : 'released' }</script>",
     "/zoom": "<body style='background:#574177'><script>(onresize = () => document.title = "
              "`${Math.round(devicePixelRatio * 100)} ${innerHeight}`)()</script>",
     "/away": "<title>away</title><body style='background:#574177'><script>"
@@ -348,6 +358,15 @@ def first_tab():
         at = pixels("first-tab")
         return any(min(at(x, y)) > 100 for x in range(20, 140) for y in range(62, 76))
     wait("start page", shown, 60)
+
+
+def kill_pages(browser):
+    for pid in descendants(browser.pid):
+        try:
+            if b"tab" in Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0"):
+                os.kill(pid, signal.SIGKILL)
+        except (FileNotFoundError, ProcessLookupError):
+            pass
 
 
 def titled(pattern):
@@ -1942,12 +1961,7 @@ def pages():
 
         visit("/size")  # A title of its own, so the page has loaded.
         title("600x480 at 1x")
-        for pid in descendants(browser.pid):
-            try:
-                if b"tab" in Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0"):
-                    os.kill(pid, signal.SIGKILL)
-            except (FileNotFoundError, ProcessLookupError):
-                pass
+        kill_pages(browser)
         wait("crash notice", lambda: near(pixels("crashed")(300, 100), (0x1A, 0x1B, 0x26)), 10)
         click(300, 300)  # Reload
         wait("page again", lambda: near(pixels("reloaded")(300, 100), (0x57, 0x41, 0x77)), 10)
@@ -2500,6 +2514,41 @@ def filling():
         title("frame small 300x200")
         wait("the controls", lambda: min(pixels("closed")(768, 8)) > 200, 10)
         print("PASS a frame from another site and half of a split view fill the screen, and come back")
+
+        def awake(on):
+            wait(f"the screen {'kept on' if on else 'free to go off'}", lambda: windows()[0][
+                "idle_inhibitors"]["application"] == ("enabled" if on else "none"), 10)
+        visit("/watch")
+        title("watch")
+        awake(False)
+        click(300, 400)
+        title("playing")
+        awake(True)
+        new_tab()
+        awake(False)
+        close_tab()
+        title("playing")
+        awake(True)
+        click(300, 400)
+        title("paused")
+        awake(False)
+        keys("a")
+        title("locked")
+        awake(True)
+        keys("a")
+        title("released")
+        awake(False)
+        keys("a")
+        awake(True)
+        visit("/plain")
+        awake(False)
+        visit("/watch")
+        title("watch")
+        keys("a")
+        awake(True)
+        kill_pages(browser)
+        awake(False)
+        print("PASS the screen stays on while a page that shows plays a video or asks for that")
         close_window(browser)
 
 

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(foxcult LANGUAGES CXX)
+project(foxcult LANGUAGES C CXX)
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Quick)
 find_package(PkgConfig REQUIRED)
@@ -42,14 +42,17 @@ string(REPLACE "BuildID=" "" engine_build "${engine_build}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${FOXCULT_GECKO}/engine/platform.ini")
 add_launcher(foxcult "${FOXCULT_GECKO}/engine" "${engine_build}")
 
-find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
+find_package(Qt6 REQUIRED COMPONENTS GuiPrivate WaylandClient)
 pkg_check_modules(EngineLibraries REQUIRED IMPORTED_TARGET nspr egl gio-2.0)
 qt_add_executable(foxcult-browser src/main.cpp src/geckoview.cpp src/problem.cpp src/profile.cpp
-    src/programs.cpp
+    src/programs.cpp src/awake.cpp
     "${FOXCULT_GECKO}/view/src/qmessagepump.h" "${FOXCULT_GECKO}/view/src/qmessagepump.cpp"
     "${FOXCULT_GECKO}/view/src/EmbedQtKeyUtils.cpp"
     "${FOXCULT_GECKO}/view/src/runtime/qmozruntime_p.cpp")
 add_dependencies(foxcult foxcult-browser)
+pkg_get_variable(protocols wayland-protocols pkgdatadir)
+qt_generate_wayland_protocol_client_sources(foxcult-browser
+    FILES "${protocols}/unstable/idle-inhibit/idle-inhibit-unstable-v1.xml")
 qt_add_resources(foxcult-browser browser PREFIX "/" FILES src/Browser.qml src/Chooser.qml
     src/Problem.qml)
 target_compile_features(foxcult-browser PRIVATE cxx_std_20)
@@ -63,5 +66,5 @@ set_target_properties(foxcult-browser PROPERTIES ENABLE_EXPORTS ON BUILD_RPATH "
 # libxul finds its own libraries through this executable, which only the older RPATH allows.
 target_link_options(foxcult-browser PRIVATE -Wl,--disable-new-dtags)
 target_link_directories(foxcult-browser PRIVATE "${FOXCULT_GECKO}/obj/dist/sdk/lib" "${FOXCULT_GECKO}/engine")
-target_link_libraries(foxcult-browser PRIVATE Qt6::Quick Qt6::GuiPrivate PkgConfig::EngineLibraries
+target_link_libraries(foxcult-browser PRIVATE Qt6::Quick Qt6::GuiPrivate Qt6::WaylandClient PkgConfig::EngineLibraries
     -Wl,--whole-archive mozglue -Wl,--no-whole-archive xul xpcomglue ${CMAKE_DL_LIBS})

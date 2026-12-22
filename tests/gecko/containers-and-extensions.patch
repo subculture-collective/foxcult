@@ -1,3 +1,40 @@
+diff --git a/embedding/embedlite/EmbedLiteApp.cpp b/embedding/embedlite/EmbedLiteApp.cpp
+index 733ec24..65344ac 100644
+--- a/embedding/embedlite/EmbedLiteApp.cpp
++++ b/embedding/embedlite/EmbedLiteApp.cpp
+@@ -106,7 +106,6 @@ EmbedLiteApp::EmbedLiteApp()
+ {
+   LOGT();
+   sSingleton = this;
+-  hal::Init();
+ }
+ 
+ EmbedLiteApp::~EmbedLiteApp()
+@@ -118,7 +117,6 @@ EmbedLiteApp::~EmbedLiteApp()
+   NS_ASSERTION(mState == STOPPED,
+                "Premature deletion of a running application");
+ 
+-  hal::Shutdown();
+   delete mAtExitManager;
+   mAtExitManager = nullptr;
+   sSingleton = nullptr;
+@@ -303,6 +301,8 @@ EmbedLiteApp::InitializeRuntime()
+     return false;
+   }
+   mEmbeddingInitialized = true;
++  // Needs the observer service, to release the wake locks of dead processes.
++  hal::Init();
+ 
+   if (!InitializeAppServices()) {
+     return false;
+@@ -425,6 +425,7 @@ EmbedLiteApp::FinishShutdown()
+   if (mEmbeddingInitialized) {
+     layers::ImageBridgeChild::ShutDown();
+     GeckoLoader::TermEmbedding();
++    hal::Shutdown();
+     mEmbeddingInitialized = false;
+   }
+ 
 diff --git a/embedding/embedlite/EmbedLiteChromeTabSession.h b/embedding/embedlite/EmbedLiteChromeTabSession.h
 index 9c28717..dd57392 100644
 --- a/embedding/embedlite/EmbedLiteChromeTabSession.h
