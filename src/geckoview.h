@@ -40,6 +40,8 @@ class GeckoView : public QQuickItem,
     Q_PROPERTY(QVariantList downloads MEMBER m_downloads NOTIFY downloadsChanged)
     // Whether the next launch reopens the tabs. Saved in the profile with the tabs.
     Q_PROPERTY(bool reopen READ reopen WRITE setReopen NOTIFY reopenChanged)
+    // Whether a blank tab shows the start page. Saved in the same place.
+    Q_PROPERTY(bool startPage READ startPage WRITE setStartPage NOTIFY startPageChanged)
     // The Spaces in order, each a container with its name and colour. A Space whose container
     // disappeared stays missing until it is repaired, and gets no new tabs. An archived one is hidden.
     Q_PROPERTY(QVariantList spaces MEMBER m_spaces NOTIFY spacesChanged)
@@ -117,6 +119,8 @@ public:
     Q_INVOKABLE bool openEssential(const QString &id, int container);
     bool reopen() const { return m_reopen; }
     void setReopen(bool reopen);
+    bool startPage() const { return m_startPage; }
+    void setStartPage(bool startPage);
 
 Q_SIGNALS:
     void tabsChanged();
@@ -129,6 +133,7 @@ Q_SIGNALS:
     // A right click for which add-ons have menu entries.
     void addOnMenu(const QVariantList &entries);
     void reopenChanged();
+    void startPageChanged();
     void linkChanged();
     void spacesChanged();
     void essentialsChanged();
@@ -222,6 +227,7 @@ private:
     QTimer m_saving;
     QString m_link;
     bool m_reopen = true;
+    bool m_startPage = true;
     bool m_listed = false; // Gecko has listed its tabs.
     bool m_removingDownloads = false; // Unfinished ones, before Gecko stops.
     // Each tab's history by tab ID, from extensions/Session.sys.mjs, and the history of each tab
