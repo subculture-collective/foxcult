@@ -283,7 +283,7 @@ def new_space(name):
 
 def edit_space(name):
     """Open the current Space's editor."""
-    click(775, 58 + 36 * SPACES.index(name))  # Edit
+    click(775, below(58 + 36 * SPACES.index(name)))  # Edit
     time.sleep(0.5)
 
 
@@ -1199,9 +1199,18 @@ def showing():
         close_window(browser)
 
 
+def dialog(shown=True):
+    """Wait until a dialog is open over a white page, which it dims, or until it is closed."""
+    wait("dialog" if shown else "closed dialog", lambda: shown != near(
+        pixels("dialog")(100, 500), (0xFF, 0xFF, 0xFF)), 10)
+
+
+def essential(number):
+    """The middle of an Essential above the Spaces."""
+    return 618 + 36 * number, 58
+
+
 def essentials():
-    def essential(number):
-        return 618 + 36 * number, 58
     def looks(*colors):
         def shown():
             at = pixels("essentials")
@@ -1209,10 +1218,10 @@ def essentials():
                        for i, color in enumerate(colors))
         wait(f"Essentials {colors}", shown, 10)
     def edit(number, *typed):
-        """Open an Essential's editor, where Tab goes from the name to the address, Move left,
-        Move right and Remove."""
+        """Open an Essential's editor, where Tab goes from the name to the address, the Space,
+        Move left, Move right and Remove."""
         click(*essential(number), right=True)
-        time.sleep(0.5)
+        dialog()
         pixels("essential-editor")
         keys(*typed)
         time.sleep(0.5)
@@ -1235,7 +1244,7 @@ def essentials():
         visit("/who")
         title("who user=Work")
         tab_menu(0, 3)
-        time.sleep(0.5)
+        dialog()
         pixels("new-essential")
         keys("Account", "-k", "Return")
         ESSENTIALS.append("Account")
@@ -1281,11 +1290,11 @@ def essentials():
         visit("/icon")
         title("icon")
         tab_menu(0, 3)
-        time.sleep(0.5)
+        dialog()
         keys("-k", "Return")
         ESSENTIALS.append("icon")
         looks(LETTER, ICON)
-        edit(1, *tabbed * 2, "-k", "space", "-k", "Escape")  # Move left
+        edit(1, *tabbed * 3, "-k", "space", "-k", "Escape")  # Move left
         looks(ICON, LETTER)
         edit(1, "Plain", *tabbed, *everything, "ftp://example.com", "-k", "Return",
              *everything, f"{site}/plain", "-k", "Return")
@@ -1327,7 +1336,7 @@ def essentials():
         title("icon")
         print("PASS a relaunch keeps the Essentials and their tabs")
         for left in (1, 0):
-            edit(0, *tabbed * 4, "-k", "space")  # Remove
+            edit(0, *tabbed * 5, "-k", "space")  # Remove
             ESSENTIALS.pop(0)
             wait("removal", lambda: len(saved()["essentials"]) == left)
             title("icon")
@@ -1336,6 +1345,143 @@ def essentials():
         close_window(browser)
     assert len(saved()["tabs"]) == 5 and not any(each["essential"] for each in saved()["tabs"])
     print("PASS removing an Essential leaves its tabs open")
+
+
+def assigning():
+    down, tabbed = ("-k", "Down"), ("-k", "Tab")
+    # From the name to the Space, and back to the address, where Return saves.
+    def choose(number):
+        return *tabbed * 2, *down * number, "-M", "shift", *tabbed, "-m", "shift", "-k", "Return"
+    def quiet():
+        """Nothing loads while an Essential's Space cannot have tabs."""
+        dialog()
+        time.sleep(1.5)
+        pixels("offer")
+        assert not LOGINS, LOGINS
+    with foxcult() as browser:
+        title("", 60)
+        time.sleep(2)
+        for name in "Work", "Personal":
+            space(name)
+            title("")
+            visit(f"/login?user={name}")
+            title(f"login user={name}")
+        visit("/who")
+        title("who user=Personal")
+        tab_menu(0, 3)
+        dialog()
+        keys("Fixed", *choose(2))
+        ESSENTIALS.append("Fixed")
+        space("Work")
+        title("login user=Work")
+        visit("/who")
+        title("who user=Work")
+        tab_menu(0, 3)
+        dialog()
+        keys(f"<img src='{site}/leak'>", "-k", "Return")  # A page's title can be this too.
+        ESSENTIALS.append("Follows")
+        LOGINS.clear()
+        session.pointer.move(650, 400)
+        session.pointer.move(*essential(1))
+        time.sleep(2)
+        assert near(pixels("tooltip")(560, 20), (0xFF, 0xFF, 0xDC)), "there is no tooltip"
+        assert not LOGINS, "a name with markup loaded something"
+        space("Unassigned")
+        title("")
+        click(*essential(0))
+        title("who user=Personal")
+        assert not LOGINS, LOGINS
+        click(*essential(1))
+        wait("second tab", lambda: LOGINS == ["user=Personal"])
+        space("Unassigned")
+        title("")  # Its blank tab is still there.
+        click(*essential(0))
+        title("who user=Personal")
+        click(*tab(1))
+        close_tab()
+        time.sleep(1)
+        close_tab()
+        title("")
+        LOGINS.clear()
+        space("Work")
+        title("who user=Work")
+        click(*essential(1))
+        title("who user=Work")
+        assert not LOGINS, LOGINS
+        click(*essential(0))
+        title("who user=Personal")
+        assert LOGINS == ["user=Personal"], LOGINS
+        print("PASS an Essential with a Space of its own always opens there, and others beside it "
+              "still follow the current Space")
+
+        LOGINS.clear()
+        space("Work")
+        title("who user=Work")
+        click(*essential(0), right=True)
+        dialog()
+        keys("-k", "Tab", "-k", "Tab", "-k", "Home", "-M", "shift", *tabbed, "-m", "shift", "-k", "Return")
+        dialog(False)
+        assert not LOGINS, LOGINS
+        click(*essential(0))
+        wait("tab in Work", lambda: LOGINS == ["user=Work"])
+        title("who user=Work")
+        space("Personal")
+        title("who user=Personal")
+        click(*essential(0), right=True)
+        dialog()
+        keys(*choose(2))
+        dialog(False)
+        LOGINS.clear()
+        space("Work")
+        title("who user=Work")
+        click(*essential(0))
+        title("who user=Personal")
+        assert not LOGINS, LOGINS
+        print("PASS giving an Essential another Space moves none of its tabs")
+
+        edit_space("Personal")
+        click(442, 294)  # Archive
+        SPACES.remove("Personal")
+        title("who user=Work")
+        click(*essential(0))
+        quiet()
+        keys("-k", "Escape")
+        title("who user=Work")
+        dialog(False)
+        click(*essential(0))
+        dialog()
+        click(448, 289)  # Open or Repair
+        SPACES.insert(1, "Personal")
+        title("who user=Personal")
+        assert not spaces()[1]["archived"], spaces()
+        space("Work")
+        title("who user=Work")
+        close_window(browser)
+    lose(1)
+    session_file = profile / "session.json"
+    changed = json.loads(session_file.read_text())
+    changed["essentials"].append({"id": "gone", "name": "Gone", "url": f"{site}/who", "container": 77})
+    session_file.write_text(json.dumps(changed))
+
+    LOGINS.clear()
+    with foxcult() as browser:
+        title("who user=Work", 60)
+        wait("missing Space", lambda: spaces()[1]["missing"])
+        wait("Work's own page", lambda: LOGINS == ["user=Work"])
+        LOGINS.clear()
+        click(*essential(2))  # Its Space is not in the list, so its editor opens.
+        quiet()
+        keys("-k", "Escape")
+        dialog(False)
+        click(*essential(0))
+        quiet()
+        click(448, 289)  # Open or Repair
+        title("who user=Personal")
+        assert LOGINS == ["user=Personal"], LOGINS
+        assert not spaces()[1]["missing"], spaces()
+        print("PASS an Essential whose Space is archived or missing loads nothing until the user "
+              "brings the Space back")
+        close_window(browser)
 
 
 def pages():
@@ -1698,8 +1844,8 @@ def updates():
 
 
 # Each part has its own home, server and compositor, so they run at the same time.
-PARTS = [sessions, arranging, closing, ordering, linking, showing, essentials, pages, addons,
-         updates]
+PARTS = [sessions, arranging, closing, ordering, linking, showing, essentials, assigning,
+         pages, addons, updates]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

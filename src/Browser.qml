@@ -46,6 +46,7 @@ Window {
         opening = false
     }
     onTabIdChanged: {
+        offer.waiting = ""
         if (address.activeFocus) focusPage()
         address.reset()
         // Let both the tab ID and URL settle before moving focus.
@@ -173,14 +174,16 @@ Window {
                     readonly property var look: page.buttons[modelData.id]
                     visible: !!look?.icon
                     enabled: look?.enabled ?? false
+                    hoverEnabled: true // Some desktop themes turn this off.
                     highlighted: page.popup === modelData.id
                     width: navigation.height
                     height: navigation.height
                     focusPolicy: Qt.NoFocus
                     Accessible.name: look?.title ?? ""
-                    ToolTip.text: Accessible.name
-                    ToolTip.visible: hovered && !page.popup
-                    ToolTip.delay: 800
+                    PlainToolTip {
+                        text: addOnButton.Accessible.name
+                        visible: addOnButton.hovered && !page.popup
+                    }
                     onClicked: {
                         host.focusPage()
                         page.commandAddOns({ command: "action", id: modelData.id })
@@ -223,6 +226,20 @@ Window {
             focusPolicy: Qt.NoFocus
             checkable: true
             text: (checked ? "Show tabs" : "Hide tabs") + " · " + host.space.name
+        }
+    }
+
+    // Names can come from sites and add-ons. Qt's own tooltip would show markup in them and load
+    // the images it names.
+    component PlainToolTip: ToolTip {
+        id: tip
+        delay: 800
+        contentItem: Text {
+            text: tip.text
+            textFormat: Text.PlainText
+            font: tip.font
+            color: tip.palette.toolTipText
+            elide: Text.ElideRight
         }
     }
 
@@ -276,14 +293,20 @@ Window {
                 Button {
                     id: essential
                     required property var modelData
+                    readonly property var own: modelData.container < 0 ? undefined
+                        : host.spaces.find(space => space.container === modelData.container)
                     width: 36
                     height: 36
+                    hoverEnabled: true // Some desktop themes turn this off.
                     highlighted: host.selected?.essential === modelData.id
+                                 && (modelData.container < 0
+                                     || modelData.container === host.selected.container)
                     focusPolicy: Qt.NoFocus
-                    Accessible.name: modelData.name
-                    ToolTip.text: modelData.name
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 800
+                    Accessible.name: modelData.name + (own ? " · " + own.name : "")
+                    PlainToolTip {
+                        text: essential.Accessible.name
+                        visible: essential.hovered
+                    }
                     contentItem: Item {
                         SiteIcon {
                             anchors.centerIn: parent
@@ -291,9 +314,20 @@ Window {
                             url: essential.modelData.url
                         }
                     }
+                    // The Space that it always opens in.
+                    Rectangle {
+                        visible: essential.own !== undefined
+                        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                        height: 5
+                        color: host.colors[essential.own?.color] ?? "#7c7c7d"
+                    }
                     onClicked: {
                         host.focusPage()
-                        page.openEssential(modelData.id, host.space.container)
+                        offer.waiting = ""
+                        // Its Space is gone from the list, so the user has to choose another one.
+                        if (modelData.container >= 0 && !own) essentialEditor.edit(modelData, 0)
+                        else if (!page.openEssential(modelData.id, host.space.container))
+                            offer.show(modelData.id, own ?? host.space)
                     }
                     TapHandler {
                         acceptedButtons: Qt.RightButton
@@ -583,8 +617,8 @@ Window {
             MenuItem {
                 text: "Add to Essentials"
                 enabled: !tabMenu.essential && /^https?:/.test(tabMenu.url)
-                onTriggered: essentialEditor.edit({ id: "", name: tabMenu.name, url: tabMenu.url },
-                                                  tabMenu.tab)
+                onTriggered: essentialEditor.edit({ id: "", name: tabMenu.name, url: tabMenu.url,
+                                                    container: -1 }, tabMenu.tab)
             }
             MenuItem {
                 text: "Close tab"
@@ -1094,6 +1128,11 @@ Window {
             tab = from
             siteName.text = site.name
             siteAddress.text = site.url
+            place.model = [{ name: "Opens in the current Space", container: -1 }, ...host.spaces
+                .filter(space => !space.archived || space.container === site.container)
+                .map(space => ({ name: "Always opens in " + space.name, container: space.container }))]
+            place.currentIndex = Math.max(0, place.indexOfValue(site.container))
+            offer.waiting = ""
             open()
         }
         anchors.centerIn: parent
@@ -1107,8 +1146,9 @@ Window {
         }
         onClosed: host.focusPage()
         onAccepted: {
-            if (essential) page.editEssential(essential, siteName.text, siteAddress.text)
-            else page.addEssential(siteName.text, siteAddress.text, tab)
+            if (essential)
+                page.editEssential(essential, siteName.text, siteAddress.text, place.currentValue)
+            else page.addEssential(siteName.text, siteAddress.text, place.currentValue, tab)
         }
         Column {
             width: parent.width
@@ -1125,6 +1165,12 @@ Window {
                 width: parent.width
                 placeholderText: "https://example.com"
                 onAccepted: if (keep.enabled) essentialEditor.accept()
+            }
+            ComboBox {
+                id: place
+                width: parent.width
+                textRole: "name"
+                valueRole: "container"
             }
             // These act at once, also without Save.
             Row {
@@ -1157,6 +1203,55 @@ Window {
                 text: essentialEditor.essential ? "Save" : "Add"
                 enabled: siteName.text.trim() !== ""
                          && page.webAddress(siteAddress.text.trim()).byteLength > 0
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+    }
+
+    // An Essential's Space cannot have tabs as it is. Nothing loads until the user changes that.
+    Dialog {
+        id: offer
+        property string essential
+        property string waiting // The Essential to open once its Space is back.
+        property var space: ({})
+        function show(id, own) {
+            essential = id
+            space = own
+            open()
+        }
+        anchors.centerIn: parent
+        width: Math.min(360, parent.width - 40)
+        modal: true
+        focus: true
+        title: space.missing ? "Repair this Space?" : "Open this Space again?"
+        onClosed: host.focusPage()
+        onAccepted: {
+            waiting = essential
+            if (space.missing) page.repairSpace(space.container)
+            if (space.archived) page.archiveSpace(space.container, false)
+        }
+        Connections {
+            target: page
+            function onSpacesChanged() {
+                if (offer.waiting && page.openEssential(offer.waiting, offer.space.container))
+                    offer.waiting = ""
+            }
+        }
+        Label {
+            width: parent.width
+            text: offer.space.missing
+                  ? `The site opens in ${offer.space.name}, whose container is missing.`
+                  : `The site opens in ${offer.space.name}, which is archived.`
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: "Cancel"
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                text: offer.space.missing ? "Repair" : "Open"
                 DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
             }
         }
