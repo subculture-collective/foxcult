@@ -171,6 +171,9 @@ The **☰** button opens a menu with Foxcult's tools and settings.
 - **Add-ons** opens the [add-on window](#add-ons). An orange dot on the button means that an add-on's
   update waits for you.
 
+A middle-click or Ctrl+click on a link opens it in a new tab behind the current one. With Shift held
+as well, or with Shift+click, the new tab shows at once.
+
 A right click in a page opens a menu for what you clicked.
 
 - On a link: **Open link in new tab** opens it behind the current tab, in the same Space and group.
@@ -241,11 +244,11 @@ tests/app.py build [SCREENSHOT_DIRECTORY [PART]]
 CTest checks the launcher, the profile rules and the handover to a running Foxcult without an
 engine. `tests/app.py` runs the real browser in a private headless Sway with its own home, and tests
 sound with a private PipeWire that has no real sound card. It needs Sway, wtype, grim, wl-clipboard,
-PipeWire, WirePlumber, pipewire-pulse and libpulse. It takes about two minutes, because Gecko checks
-for add-on updates at most twice a minute. Its twenty parts run at the same time: `sessions`,
-`arranging`, `closing`, `ordering`, `grouping`, `splitting`, `filling`, `linking`, `sending`,
-`interrupting`, `showing`, `essentials`, `assigning`, `pages`, `finding`, `addons`, `updates`,
-`saving`, `starting` and `menus`. Name one to run only that part, as in
+PipeWire, WirePlumber, pipewire-pulse, libpulse and qtengine. It takes about two minutes, because
+Gecko checks for add-on updates at most twice a minute. Its twenty-one parts run at the same time:
+`sessions`, `arranging`, `closing`, `ordering`, `grouping`, `splitting`, `filling`, `linking`,
+`sending`, `interrupting`, `showing`, `essentials`, `assigning`, `pages`, `finding`, `addons`,
+`updates`, `saving`, `starting`, `menus` and `clicking`. Name one to run only that part, as in
 `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to

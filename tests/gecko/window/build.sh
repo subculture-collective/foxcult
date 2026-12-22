@@ -30,7 +30,7 @@ cp runtime/gecko-dev/browser/components/extensions/parent/ext-menus.js \
     engine/chrome/foxcult/firefox-menus.js
 cp runtime/gecko-dev/browser/components/extensions/child/ext-menus.js \
     engine/chrome/foxcult/ext-c-menus.js
-cp runtime/gecko-dev/browser/actors/{ContextMenuChild,LinkHandlerChild}.sys.mjs engine/actors/
+cp runtime/gecko-dev/browser/actors/{ClickHandlerChild,ContextMenuChild,LinkHandlerChild}.sys.mjs engine/actors/
 # A page that leaves the screen gets its size from the host, which may show the find bar by then.
 sed 's/exitFullscreen()/exitFullscreen(true)/' \
     runtime/gecko-dev/browser/actors/DOMFullscreenChild.sys.mjs \
