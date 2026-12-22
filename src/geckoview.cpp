@@ -88,6 +88,12 @@ void GeckoView::start(const QByteArray &engine, const QByteArray &profile)
         m_shortcuts.insert(action.key(), keys);
     }
     Q_EMIT shortcutsChanged();
+    for (const QJsonValue item : m_launched.value("rules").toArray()) {
+        const QString host = item["host"].toString();
+        if (item.toObject().size() == 2 && ruleAt(host) < 0)
+            keepRule(host, item["container"].toInt(-1));
+    }
+    Q_EMIT rulesChanged();
     const QJsonValue spaces = m_launched.value("spaces");
     if (spaces.isArray()) {
         for (const QJsonValue item : spaces.toArray()) {
@@ -197,7 +203,8 @@ void GeckoView::newTab(int container, const QString &address)
 void GeckoView::addLink(const QString &address)
 {
     m_links.append(address);
-    Q_EMIT linkChanged();
+    if (m_links.size() == 1)
+        Q_EMIT linkChanged();
 }
 
 void GeckoView::dropLink()
@@ -214,6 +221,51 @@ void GeckoView::openLink(int container)
     if (m_ready && m_window && opens(container) && !address.isEmpty())
         m_window->GetChromeTabSession()->NewTab(address.constData(), ++m_persistent, true, false,
                                                 container);
+}
+
+// Far more than anyone makes by hand.
+constexpr qsizetype MOST_RULES = 500;
+
+qsizetype GeckoView::ruleAt(const QString &host) const
+{
+    for (qsizetype i = 0; i < m_rules.size(); ++i) {
+        if (m_rules[i].toMap()["host"].toString() == host)
+            return i;
+    }
+    return -1;
+}
+
+// Keeps a rule only for a host in the form that links are matched in.
+bool GeckoView::keepRule(const QString &host, int container)
+{
+    const qsizetype at = ruleAt(host);
+    if (host.isEmpty() || linkHost("http://" + host) != host || container < 0
+        || (at < 0 && m_rules.size() >= MOST_RULES))
+        return false;
+    const QVariantMap rule{{"host", host}, {"container", container}};
+    if (at < 0)
+        m_rules.append(rule);
+    else
+        m_rules[at] = rule;
+    return true;
+}
+
+void GeckoView::setRule(const QString &host, int container)
+{
+    if (!keepRule(host, container))
+        return;
+    Q_EMIT rulesChanged();
+    saveSession();
+}
+
+void GeckoView::removeRule(const QString &host)
+{
+    const qsizetype at = ruleAt(host);
+    if (at < 0)
+        return;
+    m_rules.removeAt(at);
+    Q_EMIT rulesChanged();
+    saveSession();
 }
 
 void GeckoView::selectTab(quint64 tab)
@@ -628,6 +680,14 @@ QByteArray GeckoView::webAddress(const QString &address)
     return url.toEncoded();
 }
 
+// Read back from what Gecko gets, so that a host name in another script is in its xn-- form, and a
+// name in front of an @ is not taken for the host.
+QString GeckoView::linkHost(const QString &address)
+{
+    const QString host = QUrl(QString::fromUtf8(webAddress(address))).host(QUrl::FullyEncoded);
+    return host.contains(u':') ? u'[' + host + u']' : host;
+}
+
 QString GeckoView::shortcutName(int key, int modifiers)
 {
     if ((key >= Qt::Key_Shift && key <= Qt::Key_ScrollLock)
@@ -973,6 +1033,7 @@ void GeckoView::addOnEvent(const QVariantMap &event)
             }
             item = space;
         }
+        m_containersKnown = true;
         Q_EMIT spacesChanged();
         chooseNext();
         saveSession();
@@ -1187,6 +1248,7 @@ void GeckoView::saveSession()
     session["suggestHistory"] = m_suggestHistory;
     session["sidebar"] = m_sidebar;
     session["shortcuts"] = QJsonObject::fromVariantMap(m_shortcuts);
+    session["rules"] = QJsonArray::fromVariantList(m_rules);
     session["spaces"] = QJsonArray::fromVariantList(m_spaces);
     session["groups"] = QJsonArray::fromVariantList(m_groups);
     session["essentials"] = QJsonArray::fromVariantList(m_essentials);

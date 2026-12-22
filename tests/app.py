@@ -1695,8 +1695,10 @@ def asked_for():
 def answers():
     """Whether the picker shows Cancel as ready, with its text in full brightness."""
     at = pixels("picker")
-    seen = [at(x, y) for x in range(535, 595) for y in range(346, 361)]
-    return max(map(min, seen)) > 200 and sum(map(on_button, seen)) > len(seen) // 2
+    def ready(top):
+        seen = [at(x, y) for x in range(535, 595) for y in range(top, top + 15)]
+        return max(map(min, seen)) > 200 and sum(map(on_button, seen)) > len(seen) // 2
+    return ready(366) or ready(351)  # With three choices, or two.
 
 
 def answer_picker(*pressed):
@@ -5779,10 +5781,240 @@ def hovering():
         close_window(browser)
 
 
+def ruling():
+    file = profile / "session.json"
+    def stored_rules():
+        return json.loads(file.read_text()).get("rules")
+    def edit_session(change):
+        session = json.loads(file.read_text())
+        change(session)
+        file.write_text(json.dumps(session))
+    def asks_nothing_and_cancel(name):
+        """The picker shows, and nothing was requested."""
+        wait("picker", answers)
+        pixels(name)
+        assert len(asked_for()) == count, asked_for()
+        keys("-k", "Escape")
+        time.sleep(0.5)
+    def dialog(shown=True):
+        # Like dialog(), but to the right of the longest address here.
+        wait("dialog" if shown else "closed dialog",
+             lambda: shown == (pixels("dialog")(560, 20) != FIELD), 10)
+
+    extra = ThreadingHTTPServer(("127.0.0.1", 0), Server)
+    threading.Thread(target=extra.serve_forever, daemon=True).start()
+    port = server.server_port
+    with foxcult() as browser:
+        first_tab()
+        space("Personal")
+        title("")
+        visit("/login?user=Personal")
+        title("login user=Personal")
+        space("Work")
+        title("")
+        visit("/login?user=Work")
+        title("login user=Work")
+        send(f"{site}/who?n=unticked")
+        answer_picker("-k", "Down", "-k", "Return")  # Personal.
+        title("who user=Personal")
+        requested(1)
+        assert stored_rules() == [], stored_rules()
+        space("Work")
+        title("login user=Work")
+        send(f"{site}/who?n=make")
+        time.sleep(0.5)
+        pixels("picker-unticked")
+        # Keys that arrive early tick nothing.
+        keys("-k", "Tab", "-k", "space", "-s", "300", "-k", "Return")
+        answer_picker("-k", "Down", "-k", "Tab", "-k", "space")
+        time.sleep(0.3)
+        pixels("picker-ticked")
+        requested(1)
+        keys("-k", "Return")  # Personal, and the rule.
+        title("who user=Personal")
+        requested(2)
+        wait("the rule", lambda: stored_rules() == [{"host": "127.0.0.1", "container": 1}])
+        print("PASS a rule is made only by ticking the box, which early keys do not")
+
+        space("Work")
+        title("login user=Work")
+        # Another port is the same host.
+        send(f"http://127.0.0.1:{extra.server_port}/who?n=warm")
+        title("who user=Personal")
+        requested(3)
+        assert asked_for()[2] == ("warm", "user=Personal"), asked_for()
+        space("Work")
+        title("login user=Work")
+        close_window(browser)
+    tabs = json.loads(file.read_text())["tabs"]
+    assert [tab["container"] for tab in tabs].count(2) == 1, tabs
+    print("PASS a link to the rule's host opens in its Space at once, and leaves the tab as it was")
+
+    LOGINS.clear()
+    with foxcult(f"{site}/who?n=cold") as browser:
+        wait("its link", lambda: asked_for()[-1][0] == "cold", 60)
+        title("who user=Personal", 60)
+        requested(4)
+        assert asked_for()[3] == ("cold", "user=Personal"), asked_for()
+        close_window(browser)
+    print("PASS a link given at launch follows the rule too")
+
+    damaged = [None, "localhost", [], {}, {"host": "localhost"}, {"container": 1},
+               {"host": "localhost", "container": "1"}, {"host": "localhost", "container": -1},
+               {"host": "localhost", "container": 1.5},
+               {"host": "localhost", "container": 1, "path": "/"},
+               {"host": "LOCALHOST", "container": 1}, {"host": "localhost:80", "container": 1},
+               {"host": "a@localhost", "container": 1}, {"host": "bücher.localhost", "container": 1}]
+    good = [{"host": "localhost", "container": 1},
+            {"host": "xn--bcher-kva.localhost", "container": 1}]
+    edit_session(lambda saved: saved.update(
+        rules=damaged + good + [{"host": "localhost", "container": 2}]))
+    with foxcult() as browser:
+        title("who user=Personal", 60)
+        wait("damaged entries gone", lambda: stored_rules() == good)
+        space("Work")
+        title("login user=Work")
+        count = len(asked_for())
+        # The host is what counts, in the form that Gecko loads, and nothing that only looks like it.
+        for number, host in enumerate((
+                "127.0.0.1", "localhost.", "www.localhost", "localhost.evil.localhost",
+                "evil-localhost.localhost", "localhost@127.0.0.1", "xn--bcher-kva.localhost.",
+                "bucher.localhost", "b\u00fccher.evil.localhost")):
+            send(f"http://{host}:{port}/who?n=alike")
+            asks_nothing_and_cancel(f"alike-{number}")
+            title("login user=Work")
+        requested(count)
+        print("PASS a host that only looks like the rule's asks, and nothing is requested first")
+
+        for host in ("LOCALHOST", "B\u00dcCHER.localhost", "xn--bcher-kva.localhost",
+                     "someone@localhost"):
+            send(f"http://{host}:{port}/who?n=same")
+            count += 1
+            requested(count)
+            title("who")  # Personal, which has no login for this host.
+            space("Work")
+            title("login user=Work")
+        print("PASS the same host in another spelling follows the rule")
+
+        send(f"http://localhost:{port}/who?n=one")
+        send(f"{site}/who?n=two")
+        send(f"http://localhost:{port}/who?n=three")
+        requested(count + 1)
+        wait("picker", answers)
+        time.sleep(0.5)
+        assert len(asked_for()) == count + 1, asked_for()
+        keys("-k", "Escape")
+        count += 2
+        requested(count)
+        assert [name for name, _ in asked_for()[-2:]] == ["one", "three"], asked_for()
+        print("PASS links in a row are taken in turn, and one without a rule holds the next")
+
+        space("Work")
+        title("login user=Work")
+        def rules_dialog():
+            click(780, 20)
+            time.sleep(0.5)
+            click(700, 55 + 29 * 11)  # Site rules, the menu's last entry.
+            dialog()
+        rules_dialog()
+        pixels("rules")
+        # The first row's Space, from Personal up to Work.
+        keys("-k", "space", "-s", "300", "-k", "Up", "-k", "Return")
+        wait("the changed rule", lambda: stored_rules()[0] == {"host": "localhost", "container": 2})
+        time.sleep(0.5)
+        pixels("rules-changed")
+        keys("-k", "Tab", "-k", "space")  # The row kept the keys. Its Remove.
+        wait("the removed rule", lambda: stored_rules() == good[1:])
+        time.sleep(0.5)
+        pixels("rules-removed")
+        keys("-k", "Escape")
+        dialog(False)
+        title("login user=Work")
+        send(f"http://localhost:{port}/who?n=removed")
+        asks_nothing_and_cancel("removed")
+        send(f"http://b\u00fccher.localhost:{port}/who?n=kept")
+        count += 1
+        requested(count)
+        title("who")
+        print("PASS a rule can be changed and removed with the keyboard")
+        space("Work")
+        title("login user=Work")
+        close_window(browser)
+
+    ruled = [{"host": "127.0.0.1", "container": 2}, {"host": "localhost", "container": 99}]
+    def archive(saved):
+        saved["rules"] = ruled
+        next(space for space in saved["spaces"] if space["container"] == 2)["archived"] = True
+        for saved_tab in saved["tabs"]:
+            saved_tab["used"] = saved_tab["used"] + 1000 * (saved_tab["container"] == 1)
+    edit_session(archive)
+    SPACES.remove("Work")
+    with foxcult() as browser:
+        titled(r".+ — Foxcult")
+        time.sleep(2)
+        space("Personal")
+        titled(r".+ — Foxcult")
+        visit("/login?user=Personal")
+        title("login user=Personal")
+        count = len(asked_for())
+        send(f"http://localhost:{port}/who?n=gone")
+        asks_nothing_and_cancel("unknown-space")
+        print("PASS a rule whose Space is not known asks")
+
+        send(f"{site}/who?n=archived")
+        dialog()
+        time.sleep(1)
+        pixels("archived")
+        assert len(asked_for()) == count, asked_for()
+        keys("-k", "Escape")
+        asks_nothing_and_cancel("archived-picker")
+        title("login user=Personal")
+        requested(count)
+        assert stored_rules() == ruled, stored_rules()
+        send(f"{site}/who?n=restored")
+        dialog()
+        time.sleep(1)
+        keys("-k", "Tab", "-k", "Tab", "-k", "space")  # Open
+        count += 1
+        requested(count)
+        assert asked_for()[-1] == ("restored", "user=Work"), asked_for()
+        title("who user=Work")
+        SPACES.insert(0, "Work")
+        print("PASS a link to an archived Space waits until it is open again, or asks on Cancel")
+        space("Personal")
+        title("login user=Personal")
+        close_window(browser)
+
+    lose(2)
+    with foxcult(f"{site}/who?n=missing") as browser:
+        title("login user=Personal", 60)
+        wait("missing Space", lambda: spaces()[0]["missing"])
+        dialog()
+        time.sleep(1)
+        pixels("missing")
+        assert len(asked_for()) == count, asked_for()
+        keys("-k", "Escape")
+        asks_nothing_and_cancel("missing-picker")
+        title("login user=Personal")
+        requested(count)
+        send(f"{site}/who?n=repaired")
+        dialog()
+        time.sleep(1)
+        keys("-k", "Tab", "-k", "Tab", "-k", "space")  # Repair
+        count += 1
+        requested(count)
+        assert asked_for()[-1] == ("repaired", "user=Work"), asked_for()
+        title("who user=Work")
+        space("Personal")
+        title("login user=Personal")
+        close_window(browser)
+    print("PASS a link to a missing Space waits for the repair, or asks on Cancel")
+
+
 PARTS = [sessions, arranging, closing, ordering, grouping, linking, sending, interrupting, showing,
          essentials, assigning, pages, suggesting, finding, addons, updates, saving, starting,
          splitting, halves, filling, menus, clicking, installing, theming, signing, warning, choosing,
-         rebinding, explaining, layouts, hovering]
+         rebinding, explaining, layouts, hovering, ruling]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

@@ -88,6 +88,15 @@ stays in its Space. History is shared.
 `foxcult https://example.com` starts Foxcult and asks which Space the page belongs in before it loads
 anything from the site. Escape cancels. Only `http` and `https` addresses are accepted.
 
+To skip the question for a site, tick **Always open … here** (Tab, then Space) before you choose. Later
+links to that host from other programs open in that Space at once. The host has to be the same:
+`example.org` does not cover `www.example.org`, any other subdomain or a name that only looks alike,
+while `http`, `https` and any port count as the same site. Addresses that you type, links that you
+click, redirects and Essentials take no notice of these rules. **Site rules** in the **☰** menu
+lists them, where you can pick another Space or remove one. If a rule's Space is archived or its
+container is missing, Foxcult asks to open or repair it before it loads anything; Cancel asks where
+to open the link instead.
+
 If Foxcult is already running, the same command hands it the address and brings its window to the
 front. It asks about one address at a time, in the order they arrived, and Escape drops only the one
 showing. It answers only after a second without typing, and waits while another dialog is open.
@@ -354,7 +363,7 @@ Foxcult keeps logins, history and settings in `$XDG_DATA_HOME/foxcult/profile`, 
 `~/.local/share/foxcult/profile`. The directory must be private to your user. Foxcult
 refuses linked paths and a directory with another program’s files. While the profile is in use, a
 second launch hands its address to the first. Your Spaces with their layouts, your Essentials, the
-shortcuts and the tabs to reopen are saved there in `session.json`.
+shortcuts, your site rules and the tabs to reopen are saved there in `session.json`.
 
 `./build/foxcult --disposable` uses a temporary profile and deletes it on exit.
 
@@ -369,12 +378,12 @@ CTest checks the launcher, the profile rules and the handover to a running Foxcu
 engine. `tests/app.py` runs the real browser in a private headless Sway with its own home, and tests
 sound with a private PipeWire that has no real sound card. It needs Sway, wtype, grim, wl-clipboard,
 PipeWire, WirePlumber, pipewire-pulse, libpulse, qtengine, dbus, xdg-utils, openssl and nss. It takes
-about two minutes, because Gecko checks for add-on updates at most twice a minute. Its thirty-two parts run
+about two minutes, because Gecko checks for add-on updates at most twice a minute. Its thirty-three parts run
 at the same time: `sessions`, `arranging`, `closing`, `ordering`, `grouping`, `splitting`,
 `halves`, `filling`, `linking`, `sending`, `interrupting`, `showing`, `essentials`, `assigning`,
 `pages`, `suggesting`, `finding`, `addons`, `updates`, `saving`, `starting`, `menus`, `clicking`,
-`installing`, `theming`, `signing`, `warning`, `choosing`, `rebinding`, `explaining`, `layouts` and
-`hovering`. Name one to run only that part, as in `tests/app.py build "" pages`.
+`installing`, `theming`, `signing`, `warning`, `choosing`, `rebinding`, `explaining`, `layouts`,
+`hovering` and `ruling`. Name one to run only that part, as in `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.
