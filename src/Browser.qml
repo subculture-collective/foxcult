@@ -53,9 +53,11 @@ Window {
     readonly property bool interrupted: address.activeFocus
         || asking || warned || (selected?.crashed ?? false)
         || [chooser, findBar, leave, question, download, downloads, addOns, answers, linkPicker,
-            shortcuts, siteRules, offer, removal, spaceEditor, essentialEditor, groupEditor,
+            shortcuts, siteRules, agentRequest, agentAccess, offer, removal, spaceEditor, essentialEditor, groupEditor,
             layoutEditor, layoutReport]
             .some(item => item.visible)
+    // Another program has a question, which leaves what the user was typing as it is.
+    readonly property bool outsideAsks: linkPicker.visible || agentRequest.visible
     // The question bar is for any question but the one for files, which the chooser asks.
     readonly property bool asking: page.questions.some(
         question => question.tab === tabId && question.kind !== "file")
@@ -145,8 +147,8 @@ Window {
     }
     function focusNewTab() {
         if (!tabId) return
-        if (!linkPicker.visible && (opening && loaded === ""
-                                    || loaded === "about:blank" && !selected.opened))
+        if (!outsideAsks && (opening && loaded === ""
+                             || loaded === "about:blank" && !selected.opened))
             address.forceActiveFocus()
         opening = false
     }
@@ -252,7 +254,8 @@ Window {
         TextField {
             id: address
             width: Math.max(0, navigation.width - 240 - buttons.width - toggle.width - tools.width
-                               - (showDownloads.visible ? showDownloads.width : 0))
+                               - (showDownloads.visible ? showDownloads.width : 0)
+                               - (showAgents.visible ? showAgents.width : 0))
             height: navigation.height
             property bool editing: false
             property bool invalid: false
@@ -275,7 +278,7 @@ Window {
             // A link that arrives leaves half-typed text as it was.
             onActiveFocusChanged: {
                 if (activeFocus) { if (!editing) selectAll() }
-                else if (!linkPicker.visible) reset()
+                else if (!host.outsideAsks) reset()
             }
             Keys.onEscapePressed: host.focusPage()
             Keys.onUpPressed: suggestions.step(-1)
@@ -382,6 +385,23 @@ Window {
                 visible: showDownloads.hovered
             }
             onClicked: downloads.open()
+        }
+        Button {
+            id: showAgents
+            visible: agents.grants.length > 0
+            width: navigation.height
+            height: navigation.height
+            hoverEnabled: true
+            focusPolicy: Qt.NoFocus
+            text: "⇄"
+            font.pixelSize: 18
+            highlighted: true
+            Accessible.name: "Programs that see your tabs"
+            PlainToolTip {
+                text: showAgents.Accessible.name
+                visible: showAgents.hovered
+            }
+            onClicked: agentAccess.open()
         }
         Button {
             id: toggle
@@ -994,7 +1014,7 @@ Window {
         readonly property real zoom: host.selected?.zoom ?? 1
         onClosed: {
             if (findBar.visible || addOns.visible || answers.visible || downloads.visible
-                || shortcuts.visible || siteRules.visible) return
+                || shortcuts.visible || siteRules.visible || agentAccess.visible) return
             if (blankPage.visible) address.forceActiveFocus()
             else host.focusPage()
         }
@@ -1052,6 +1072,10 @@ Window {
         MenuItem {
             text: "Site rules"
             onTriggered: siteRules.open()
+        }
+        MenuItem {
+            text: "Agent access"
+            onTriggered: agentAccess.open()
         }
     }
 
@@ -2531,6 +2555,212 @@ Window {
                 text: "No site has a rule. To make one, tick “Always open … here” when Foxcult "
                       + "asks where to open a link."
                 wrapMode: Text.Wrap
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: "Close"
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+        }
+    }
+
+    // Programs that want to see tabs, and those that the user lets see them.
+    Agents {
+        id: agents
+        on: page.agentAccess
+        tabs: page.tabs
+    }
+
+    // Asks what the first of those programs may see.
+    Dialog {
+        id: agentRequest
+        palette: host.palette
+        readonly property var first: agents.requests[0]
+        // The program that this is about, and what the user can choose for it.
+        property var asking: ({})
+        property var options: []
+        readonly property bool due: first !== undefined && host.tabId > 0 && page.popup === ""
+                                    && !visible && !host.covered()
+        property Item field // As in linkPicker.
+        onDueChanged: if (due) Qt.callLater(show)
+        onFirstChanged: if (visible && first?.number !== asking.number) close()
+        function show() {
+            if (!due) return
+            asking = first
+            const { id, container, title, url } = host.selected
+            options = [{ name: "Only this tab: " + (title || url), tab: id, container },
+                       ...host.spaces.filter(space => !space.missing && !space.archived).map(space => ({
+                           name: "All tabs in " + space.name, tab: 0, container: space.container }))]
+            field = host.activeFocusItem instanceof TextInput ? host.activeFocusItem : null
+            open()
+        }
+        // Someone typing or clicking when this appears must not answer it by accident.
+        function early(event) {
+            if (!still.running) return
+            still.restart()
+            event.accepted = true
+        }
+        function allow() {
+            const { tab, container } = options[scope.currentIndex]
+            agents.allow(asking.number, tab, container)
+        }
+        Timer { id: still; interval: 1000 }
+        Connections {
+            target: host
+            function onActiveChanged() { if (host.active) still.restart() }
+        }
+        onActiveFocusChanged: if (activeFocus) still.restart()
+        anchors.centerIn: parent
+        width: Math.min(420, parent.width - 40)
+        modal: true
+        focus: true
+        closePolicy: still.running ? Popup.NoAutoClose : Popup.CloseOnEscape
+        title: "Let this program see tabs?"
+        onOpened: {
+            still.restart()
+            scope.currentIndex = 0
+            scope.forceActiveFocus()
+        }
+        onAccepted: allow()
+        onClosed: {
+            agents.refuse(asking.number) // Unless it has its answer.
+            if (field?.visible) field.forceActiveFocus()
+            else host.focusPage()
+        }
+        Column {
+            width: parent.width
+            spacing: 12
+            Label {
+                width: parent.width
+                text: agentRequest.asking.name ?? ""
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                font.bold: true
+            }
+            Label {
+                width: parent.width
+                text: "Started by " + (agentRequest.asking.startedBy || "an unknown program")
+                textFormat: Text.PlainText
+                elide: Text.ElideLeft
+            }
+            Label {
+                width: parent.width
+                text: "It sees titles and addresses until you revoke that or it ends."
+                wrapMode: Text.Wrap
+            }
+            ListView {
+                id: scope
+                width: parent.width
+                height: Math.min(contentHeight, 200)
+                clip: true
+                model: agentRequest.options
+                Keys.onPressed: event => agentRequest.early(event)
+                Keys.onReturnPressed: event => { if (!still.running) agentRequest.allow()
+                                                 else agentRequest.early(event) }
+                Keys.onEnterPressed: event => { if (!still.running) agentRequest.allow()
+                                                else agentRequest.early(event) }
+                delegate: ItemDelegate {
+                    required property int index
+                    required property var modelData
+                    width: ListView.view.width
+                    text: host.plain(modelData.name)
+                    highlighted: ListView.isCurrentItem
+                    focusPolicy: Qt.NoFocus
+                    onClicked: ListView.view.currentIndex = index
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                enabled: !still.running
+                text: "Do not allow"
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                enabled: !still.running
+                text: "Allow"
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+    }
+
+    // Whether programs may ask, and what each one sees now.
+    Dialog {
+        id: agentAccess
+        palette: host.palette
+        anchors.centerIn: parent
+        width: Math.min(520, parent.width - 40)
+        height: Math.min(420, parent.height - 40)
+        modal: true
+        focus: true
+        title: "Agent access"
+        onOpened: mayAsk.forceActiveFocus(Qt.TabFocusReason)
+        onClosed: host.focusPage()
+        Column {
+            id: agentSwitch
+            width: parent.width
+            spacing: 8
+            CheckBox {
+                id: mayAsk
+                width: parent.width
+                text: "Programs on this computer may ask for tabs"
+                checked: page.agentAccess
+                onToggled: page.agentAccess = checked
+            }
+            Label {
+                width: parent.width
+                visible: agents.problem !== ""
+                text: "This does not work now: " + agents.problem
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+            }
+            Label {
+                width: parent.width
+                text: "Foxcult asks you about each program, such as foxcultctl. It sees nothing before "
+                      + "you allow it."
+                wrapMode: Text.Wrap
+            }
+        }
+        ListView {
+            id: grantList
+            anchors { left: parent.left; right: parent.right; top: agentSwitch.bottom; topMargin: 12
+                      bottom: parent.bottom }
+            clip: true
+            spacing: 6
+            model: agents.grants
+            delegate: Row {
+                id: grantRow
+                required property var modelData
+                readonly property var tab: page.tabs.find(tab => tab.id === modelData.tab)
+                width: ListView.view.width
+                spacing: 8
+                Column {
+                    width: parent.width - revoke.width - 8
+                    Label {
+                        width: parent.width
+                        text: grantRow.modelData.name
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        font.bold: true
+                    }
+                    Label {
+                        width: parent.width
+                        text: grantRow.tab
+                              ? `Sees the tab ${grantRow.tab.title || grantRow.tab.url}`
+                              : "Sees all tabs in " + (host.spaces.find(
+                                  space => space.container === grantRow.modelData.container)?.name ?? "")
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                    }
+                }
+                Button {
+                    id: revoke
+                    width: 90
+                    text: "Revoke"
+                    Accessible.name: `Revoke what ${grantRow.modelData.name} sees`
+                    onClicked: agents.revoke(grantRow.modelData.number)
+                }
             }
         }
         footer: DialogButtonBox {

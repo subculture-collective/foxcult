@@ -19,6 +19,9 @@ Foxcult presents.
 A container is not an independent browser profile. History and installed
 extensions are shared.
 
+**Grant** means what the user lets one program see: a single tab, or all tabs of
+one Space. It ends with that program and is never saved.
+
 ## Example
 
 **User** — If I open the same site in Work and Personal, can I stay signed in

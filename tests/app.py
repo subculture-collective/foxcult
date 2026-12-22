@@ -843,7 +843,8 @@ def open_popup():
 def tool(item):
     """Open the menu and choose Find in page (0), Zoom in (1), Zoom out (2), Reset zoom (3),
     Site permissions (4), Downloads (5), Add-ons (6), Reopen tabs at launch (7), Start page in new
-    tabs (8), Suggest from history (9) or Keyboard shortcuts (10)."""
+    tabs (8), Suggest from history (9), Keyboard shortcuts (10), Site rules (11) or Agent access
+    (12)."""
     click(780, 20)
     time.sleep(0.5)
     pixels("tools")
@@ -6011,10 +6012,142 @@ def ruling():
     print("PASS a link to a missing Space waits for the repair, or asks on Cancel")
 
 
+def granting():
+    control = BUILD / "foxcultctl"
+    def listening():
+        return (session.runtime / "foxcult/agents").exists()
+    def listed(name="foxcultctl", allow=None):
+        """What `foxcultctl tabs` prints after these keys answer the question, or its exit code."""
+        program = subprocess.Popen([control, "--name", name, "tabs"], env=session.env,
+                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        if allow:
+            dialog()
+            time.sleep(1.3)
+            pixels(f"grant-{name}")
+            keys(*allow)
+        out, _ = program.communicate(timeout=20)
+        dialog(False)
+        return [tab["title"] for tab in json.loads(out)] if program.returncode == 0 \
+            else program.returncode
+    def from_script(program):
+        """The same inside a program that already has its answer."""
+        program.stdin.write(f"'{control}' tabs 2>/dev/null; echo end $?\n")
+        program.stdin.flush()
+        lines = []
+        while not (line := program.stdout.readline()).startswith("end "):
+            assert line, "the script ended"
+            lines.append(line)
+        return [tab["title"] for tab in json.loads("".join(lines))] if line == "end 0\n" \
+            else int(line.split()[1])
+    def shares(shown):
+        """Whether the toolbar says that a program sees tabs."""
+        wait(f"the sign {'shown' if shown else 'gone'}",
+             lambda: shown == (pixels("sign")(610, 6) != FIELD), 10)
+
+    with foxcult() as browser:
+        first_tab()
+        space("Personal")
+        title("")
+        visit("/note?secret")
+        title("secret")
+        space("Work")
+        title("")
+        visit("/note?first")
+        title("first")
+        new_tab()
+        visit("/note?second")
+        title("second")
+        assert listed() == 4 and not listening()
+        tool(12)  # Agent access.
+        dialog()
+        pixels("access-off")
+        keys("-k", "space")
+        wait("socket", listening)
+        pixels("access-on")
+        keys("-k", "Escape")
+        dialog(False)
+        print("PASS programs cannot ask before the user turns that on")
+
+        shares(False)
+        script = subprocess.Popen([control, "--name", "My script", "run", "sh"], env=session.env,
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, text=True)
+        dialog()
+        # Keys that were meant for the page answer nothing.
+        keys("-k", "Down", "-s", "200", "-k", "Return", "-s", "200", "-k", "Escape")
+        time.sleep(1.3)
+        dialog()
+        pixels("grant-script")
+        keys("-k", "Down", "-k", "Return")  # All tabs in Work.
+        dialog(False)
+        shares(True)
+        assert from_script(script) == ["first", "second"]
+        space("Personal")
+        title("secret")
+        assert from_script(script) == ["first", "second"]
+        print("PASS the user lets a program see one Space, and it sees no tab of another")
+
+        assert listed("One tab", ["-k", "Return"]) == ["secret"]
+        assert listed("Refused", ["-k", "Escape"]) == 3
+        assert from_script(script) == ["first", "second"]
+        print("PASS another program sees the one tab that it is granted, or nothing if refused")
+
+        # It waits while something else is open, and does not take the keys from it.
+        tool(12)
+        dialog()
+        waits = subprocess.Popen([control, "--name", "Waits", "tabs"], env=session.env,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(1)
+        pixels("access-shared")
+        keys("-k", "Tab", "-k", "space")  # Revoke, after the switch.
+        time.sleep(0.5)
+        assert from_script(script) == 3
+        keys("-k", "Escape")
+        time.sleep(1.5)
+        dialog()
+        pixels("grant-waits")
+        waits.kill()
+        waits.wait()
+        dialog(False)
+        shares(False)
+        script.communicate(timeout=10)
+        print("PASS the user revokes a grant, and a question goes when its program does")
+
+        # Typed text stays, and the field gets the keys back.
+        keys("-M", "ctrl", "l", "-m", "ctrl", site + "/note?typed")
+        assert listed("Typing", ["-k", "Escape"]) == 3
+        keys("-k", "Return")
+        title("typed")
+        script = subprocess.Popen([control, "run", "sh"], env=session.env, stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        dialog()
+        time.sleep(1.3)
+        click(471, 385)  # Allow.
+        dialog(False)
+        assert from_script(script) == ["typed"]
+        close_window(browser)
+    assert from_script(script) == 4 and not listening()
+    script.communicate(timeout=10)
+    with foxcult() as browser:
+        title("typed", 60)
+        wait("socket", listening)
+        shares(False)
+        assert listed("Again", ["-k", "Return"]) == ["typed"]
+        tool(12)
+        dialog()
+        keys("-k", "space")
+        wait("no socket", lambda: not listening())
+        keys("-k", "Escape")
+        dialog(False)
+        assert listed() == 4
+        print("PASS the switch is saved and a grant is not, and turning it off ends everything")
+        close_window(browser)
+
+
 PARTS = [sessions, arranging, closing, ordering, grouping, linking, sending, interrupting, showing,
          essentials, assigning, pages, suggesting, finding, addons, updates, saving, starting,
          splitting, halves, filling, menus, clicking, installing, theming, signing, warning, choosing,
-         rebinding, explaining, layouts, hovering, ruling]
+         rebinding, explaining, layouts, hovering, ruling, granting]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
