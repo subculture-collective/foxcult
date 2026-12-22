@@ -35,8 +35,17 @@ the tab you last used there. If it has none, Foxcult opens one there. A link tha
 stays in its Space. History is shared.
 
 `foxcult https://example.com` starts Foxcult and asks which Space the page belongs in before it loads
-anything from the site. Escape cancels. Only `http` and `https` addresses are accepted. If Foxcult is
-already running, a window says so and shows the address for you to copy.
+anything from the site. Escape cancels. Only `http` and `https` addresses are accepted.
+
+If Foxcult is already running, the same command hands it the address and brings its window to the
+front. It asks about one address at a time, in the order they arrived, and Escape drops only the one
+showing. It answers only after a second without typing, and waits while another dialog is open.
+`foxcult` without an address only brings the window to the front. If the running Foxcult does not
+answer, a window says so and shows the address for you to copy.
+
+Only programs running as your user can send an address, through a socket in Foxcult's private data
+directory. Sending one can make Foxcult ask you about an `http` or `https` address and come to the
+front, but it cannot load a page, choose a Space or do anything else before you choose.
 
 Each tab shows its site's icon, or the first letter of the site if it has none, and a spinner while
 the page loads. A tab you have not opened since launch shows the letter. While a tab plays sound it
@@ -212,8 +221,9 @@ submenu under its name.
 
 Foxcult keeps logins, history and settings in `$XDG_DATA_HOME/foxcult/profile`, normally
 `~/.local/share/foxcult/profile`. The directory must be private to your user. Foxcult
-refuses linked paths, a directory with another program’s files, and a second launch while
-the profile is in use. Your Spaces, Essentials and the tabs to reopen are saved there in `session.json`.
+refuses linked paths and a directory with another program’s files. While the profile is in use, a
+second launch hands its address to the first. Your Spaces, Essentials and the tabs to reopen are
+saved there in `session.json`.
 
 `./build/foxcult --disposable` uses a temporary profile and deletes it on exit.
 
@@ -228,13 +238,14 @@ ctest --test-dir build --output-on-failure
 tests/app.py build [SCREENSHOT_DIRECTORY [PART]]
 ```
 
-CTest checks the launcher and the profile rules without an engine. `tests/app.py` runs the
-real browser in a private headless Sway with its own home, and tests sound with a private PipeWire
-that has no real sound card. It needs Sway, wtype, grim, wl-clipboard, PipeWire, WirePlumber,
-pipewire-pulse and libpulse. It takes about two minutes, because Gecko checks for add-on updates at
-most twice a minute. Its eighteen parts run at the same time: `sessions`, `arranging`, `closing`,
-`ordering`, `grouping`, `splitting`, `filling`, `linking`, `showing`, `essentials`, `assigning`, `pages`,
-`finding`, `addons`, `updates`, `saving`, `starting` and `menus`. Name one to run only that part, as in
+CTest checks the launcher, the profile rules and the handover to a running Foxcult without an
+engine. `tests/app.py` runs the real browser in a private headless Sway with its own home, and tests
+sound with a private PipeWire that has no real sound card. It needs Sway, wtype, grim, wl-clipboard,
+PipeWire, WirePlumber, pipewire-pulse and libpulse. It takes about two minutes, because Gecko checks
+for add-on updates at most twice a minute. Its twenty parts run at the same time: `sessions`,
+`arranging`, `closing`, `ordering`, `grouping`, `splitting`, `filling`, `linking`, `sending`,
+`interrupting`, `showing`, `essentials`, `assigning`, `pages`, `finding`, `addons`, `updates`,
+`saving`, `starting` and `menus`. Name one to run only that part, as in
 `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to

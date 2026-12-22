@@ -63,7 +63,12 @@ Window {
     function spaceOf(tab) {
         return spaces.find(space => space.container === tab?.container) ?? spaces[spaces.length - 1]
     }
-    function focusPage() { (chooser.visible ? chooser : page).forceActiveFocus() }
+    // Whether a dialog or menu has the focus. Tooltips, which are on the overlay too, do not.
+    function covered() {
+        return Array.from(host.contentItem.Overlay.overlay.children).some(item => item.focus)
+    }
+    // Not from under a dialog, which Qt gives the focus back when one above it closes.
+    function focusPage() { if (!covered()) (chooser.visible ? chooser : page).forceActiveFocus() }
     function bytes(count) { return Qt.locale().formattedDataSize(count) }
     // A new tab has no address at first. A tab opened by a page may stay that way for a while,
     // so only one the user asked for takes the focus straight away.
@@ -204,9 +209,10 @@ Window {
                 invalid = false
                 pending = ""
             }
+            // A link that arrives leaves half-typed text as it was.
             onActiveFocusChanged: {
-                if (activeFocus) selectAll()
-                else reset()
+                if (activeFocus) { if (!editing) selectAll() }
+                else if (!linkPicker.visible) reset()
             }
             Keys.onEscapePressed: host.focusPage()
             onAccepted: {
@@ -1618,6 +1624,7 @@ Window {
         anchors.centerIn: parent
         width: Math.min(420, parent.width - 40)
         modal: true
+        focus: true
         closePolicy: Popup.CloseOnEscape
         title: "Leave this page?"
         Label {
@@ -1728,34 +1735,66 @@ Window {
         }
     }
 
-    // Asks for the Space of the address that Foxcult was started with, before it is loaded.
+    // Asks for the Space of each address that Foxcult was asked to open, before it is loaded.
     Dialog {
         id: linkPicker
         readonly property var choices: host.spaces.filter(
             space => !space.missing && !space.archived)
-        readonly property bool waiting: page.link !== "" && host.tabId > 0
-        onWaitingChanged: if (waiting) open()
+        // Not over another dialog or menu, whose typing it would take.
+        readonly property bool due: page.link !== "" && host.tabId > 0 && page.popup === ""
+                                    && !visible && !host.covered()
+        // The field that was being typed in, which gets the keys back.
+        property Item field
+        // Later, so that whatever just closed is gone.
+        onDueChanged: if (due) Qt.callLater(() => {
+            if (!due) return
+            field = host.activeFocusItem instanceof TextInput ? host.activeFocusItem : null
+            open()
+        })
+        // Also when a dialog above it closes.
+        onActiveFocusChanged: if (activeFocus) steady.restart()
+        // Someone typing or clicking when this appears must not answer it by accident. So it
+        // answers only after a second without keys.
         function choose(container) {
+            if (steady.running) return steady.restart()
             page.openLink(container)
+            steady.restart()
             close()
+        }
+        Timer { id: steady; interval: 1000 }
+        // Another launch brings the window to the front with its address.
+        Connections {
+            target: host
+            function onActiveChanged() { if (host.active) steady.restart() }
+            function onSpaceChanged() { if (steady.running) choice.start() }
         }
         anchors.centerIn: parent
         width: Math.min(420, parent.width - 40)
         modal: true
         focus: true
-        closePolicy: Popup.CloseOnEscape
+        closePolicy: steady.running ? Popup.NoAutoClose : Popup.CloseOnEscape
         title: "Open this link in"
         onOpened: {
+            steady.restart()
             choice.start()
             choice.forceActiveFocus()
         }
         onClosed: {
-            page.link = ""
-            host.focusPage()
+            page.dropLink()
+            if (field?.visible) field.forceActiveFocus()
+            else host.focusPage()
         }
         Column {
             width: parent.width
             spacing: 12
+            Label {
+                width: parent.width
+                // The host, which the end of a long address or name in front of it could hide.
+                text: page.link.split(/[\/?#]/)[2]?.split("@").pop() ?? ""
+                textFormat: Text.PlainText
+                elide: Text.ElideLeft
+                font.bold: true
+            }
             Label {
                 width: parent.width
                 text: page.link
@@ -1776,6 +1815,12 @@ Window {
                     currentIndex = Math.max(0, model.findIndex(
                         space => space.container === host.space.container))
                 }
+                // Early keys do not move the choice either.
+                Keys.onPressed: event => {
+                    if (!steady.running) return
+                    steady.restart()
+                    event.accepted = true
+                }
                 Keys.onReturnPressed: linkPicker.choose(model[currentIndex].container)
                 Keys.onEnterPressed: linkPicker.choose(model[currentIndex].container)
                 delegate: ItemDelegate {
@@ -1784,6 +1829,7 @@ Window {
                     width: ListView.view.width
                     text: modelData.name
                     highlighted: ListView.isCurrentItem
+                    enabled: !steady.running
                     focusPolicy: Qt.NoFocus
                     onClicked: linkPicker.choose(modelData.container)
                     Rectangle {
@@ -1796,6 +1842,7 @@ Window {
         }
         footer: DialogButtonBox {
             Button {
+                enabled: !steady.running
                 text: "Cancel"
                 DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
             }

@@ -1,4 +1,5 @@
 #include "geckoview.h"
+#include "instance.h"
 #include "problem.h"
 #include "profile.h"
 
@@ -14,10 +15,17 @@
 class CloseFilter : public QObject
 {
 public:
-    explicit CloseFilter(GeckoView *view) : QObject(view), m_view(view) { }
+    CloseFilter(GeckoView *view, Instance *instance)
+        : QObject(view), m_view(view), m_instance(instance)
+    { }
     bool eventFilter(QObject *, QEvent *event) override
     {
-        if (event->type() != QEvent::Close || m_view->stop())
+        if (event->type() != QEvent::Close)
+            return false;
+        // There is no way back from closing, so later launches start a new Foxcult.
+        if (m_instance)
+            m_instance->close();
+        if (m_view->stop())
             return false;
         event->ignore();
         return true;
@@ -25,11 +33,23 @@ public:
 
 private:
     GeckoView *m_view;
+    Instance *m_instance;
 };
+
+// Another launch asked for the window. Under Wayland its token lets the window come to the front.
+static void bringToFront(QWindow *window, const QByteArray &token)
+{
+    if (!token.isEmpty())
+        qputenv("XDG_ACTIVATION_TOKEN", token); // Where Qt looks for it.
+    window->requestActivate();
+    qunsetenv("XDG_ACTIVATION_TOKEN");
+}
 
 int main(int argc, char **argv)
 {
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+    // Read first, because Qt takes it away once it has a window.
+    const QByteArray token = qgetenv("XDG_ACTIVATION_TOKEN");
     QGuiApplication app(argc, argv);
     app.setDesktopFileName("foxcult");
     auto options = app.arguments().mid(1);
@@ -46,7 +66,10 @@ int main(int argc, char **argv)
         return showProblem(argc, argv, "Foxcult cannot open this address.",
                            "It opens only addresses that start with http:// or https://.",
                            options.first());
-    const Profile profile = openProfile(disposable);
+    bool sent = false;
+    const Profile profile = openOrSend(disposable, link.toLatin1(), token, sent);
+    if (sent)
+        return 0;
     if (!profile.problem.isEmpty())
         return showProblem(argc, argv, profile.problem, profile.recovery, link);
 
@@ -59,8 +82,27 @@ int main(int argc, char **argv)
         return 1;
     auto *window = engine.rootObjects().first();
     auto *view = window->findChild<GeckoView *>();
-    window->installEventFilter(new CloseFilter(view));
-    view->setProperty("link", link);
+    if (!link.isEmpty())
+        view->addLink(link);
+    std::unique_ptr<Instance> instance;
+    if (!disposable) {
+        instance = std::make_unique<Instance>(profile.root,
+            [view, shown = qobject_cast<QWindow *>(window)](const QByteArray &address,
+                                                            const QByteArray &token,
+                                                            const std::function<bool()> &accept) {
+                // Checked again, because anything of this user's can connect.
+                const QString url = QString::fromLatin1(
+                    GeckoView::webAddress(QString::fromLatin1(address)));
+                if (!address.isEmpty() && (url.isEmpty() || !view->hasRoom()))
+                    return;
+                if (!accept())
+                    return;
+                if (!url.isEmpty())
+                    view->addLink(url);
+                bringToFront(shown, token);
+            });
+    }
+    window->installEventFilter(new CloseFilter(view, instance.get()));
     QTimer::singleShot(0, view, [=, path = QFile::encodeName(profile.path)] {
         view->start(FOXCULT_ENGINE, path);
     });

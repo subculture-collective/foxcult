@@ -166,9 +166,23 @@ void GeckoView::newTab(int container, const QString &address)
                                                 false, false, container);
 }
 
+void GeckoView::addLink(const QString &address)
+{
+    m_links.append(address);
+    Q_EMIT linkChanged();
+}
+
+void GeckoView::dropLink()
+{
+    if (m_links.isEmpty())
+        return;
+    m_links.removeFirst();
+    Q_EMIT linkChanged();
+}
+
 void GeckoView::openLink(int container)
 {
-    const QByteArray address = webAddress(m_link);
+    const QByteArray address = webAddress(link());
     if (m_ready && m_window && opens(container) && !address.isEmpty())
         m_window->GetChromeTabSession()->NewTab(address.constData(), ++m_persistent, true, false,
                                                 container);

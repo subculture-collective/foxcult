@@ -56,10 +56,16 @@ Profile openProfile(bool disposable)
     if (!privateDirectory(root))
         return unusable(root, privacy.arg(root));
 
+    result.root = root;
+
     // Lock before touching Gecko's files, even on first launch.
     result.lock = std::make_unique<QLockFile>(root + "/profile.lock");
     result.lock->setStaleLockTime(0);
     if (!result.lock->tryLock()) {
+        if (result.lock->error() != QLockFile::LockFailedError)
+            return unusable(root, "Foxcult cannot write there. Check that the disk has room and "
+                                  "that you may write to the directory.");
+        result.running = true;
         result.problem = "Foxcult is already running.";
         result.recovery = "Switch to its window, or close it and try again.";
         return result;

@@ -56,7 +56,7 @@ class GeckoView : public QQuickItem,
     // The tab whose page fills the screen, and its site. Empty without one.
     Q_PROPERTY(QVariantMap fullscreen MEMBER m_fullscreen NOTIFY fullscreenChanged)
     // The address that Foxcult was started with, until the user picks a Space for it or cancels.
-    Q_PROPERTY(QString link MEMBER m_link NOTIFY linkChanged)
+    Q_PROPERTY(QString link READ link NOTIFY linkChanged)
 
 public:
     GeckoView();
@@ -77,7 +77,12 @@ public:
     bool stop();
 
     Q_INVOKABLE void newTab(int container, const QString &address = "about:blank");
-    Q_INVOKABLE void openLink(int container);
+    Q_INVOKABLE void openLink(int container); // The first address that waits.
+    Q_INVOKABLE void dropLink();
+    void addLink(const QString &address); // Queues an address for the picker.
+    // Far more than anyone opens at once, so that nothing can fill the memory with them.
+    bool hasRoom() const { return m_links.size() < 100; }
+    QString link() const { return m_links.value(0); }
     Q_INVOKABLE void selectTab(quint64 tab);
     Q_INVOKABLE void closeTab(quint64 tab);
     // The tab last used in a Space, or 0. Container 0 is Unassigned.
@@ -239,7 +244,7 @@ private:
     QJsonObject m_launched;
     QByteArray m_saved;
     QTimer m_saving;
-    QString m_link;
+    QStringList m_links; // Addresses that wait for a Space, first come first.
     bool m_reopen = true;
     bool m_startPage = true;
     bool m_listed = false; // Gecko has listed its tabs.
