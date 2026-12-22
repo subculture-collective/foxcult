@@ -1,3 +1,4 @@
+#include "colors.h"
 #include "geckoview.h"
 #include "instance.h"
 #include "problem.h"
@@ -6,22 +7,24 @@
 #include <clocale>
 #include <cstdio>
 
-#include <QGuiApplication>
+#include <QApplication>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QTimer>
 
-// Gecko has to stop before the window goes away.
-class CloseFilter : public QObject
+class WindowFilter : public QObject
 {
 public:
-    CloseFilter(GeckoView *view, Instance *instance)
+    WindowFilter(GeckoView *view, Instance *instance)
         : QObject(view), m_view(view), m_instance(instance)
     { }
     bool eventFilter(QObject *, QEvent *event) override
     {
+        if (event->type() == QEvent::ThemeChange)
+            useReadableColors();
         if (event->type() != QEvent::Close)
             return false;
+        // Gecko has to stop before the window goes away.
         // There is no way back from closing, so later launches start a new Foxcult.
         if (m_instance)
             m_instance->close();
@@ -50,8 +53,10 @@ int main(int argc, char **argv)
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     // Read first, because Qt takes it away once it has a window.
     const QByteArray token = qgetenv("XDG_ACTIVATION_TOKEN");
-    QGuiApplication app(argc, argv);
+    // Omarchy's Qt theme, qtengine 0.2.4, tells only this kind of application about a new theme.
+    QApplication app(argc, argv);
     app.setDesktopFileName("foxcult");
+    useReadableColors();
     auto options = app.arguments().mid(1);
     const bool disposable = options.value(0) == "--disposable";
     if (disposable)
@@ -102,7 +107,7 @@ int main(int argc, char **argv)
                 bringToFront(shown, token);
             });
     }
-    window->installEventFilter(new CloseFilter(view, instance.get()));
+    window->installEventFilter(new WindowFilter(view, instance.get()));
     // The launcher chose the engine: the build folder's, or the installed one.
     QTimer::singleShot(0, view, [=, path = QFile::encodeName(profile.path)] {
         view->start(QFile::encodeName(qEnvironmentVariable("GRE_HOME", FOXCULT_ENGINE)), path);

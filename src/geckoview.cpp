@@ -64,6 +64,8 @@ void GeckoView::start(const QByteArray &engine, const QByteArray &profile)
     Q_EMIT reopenChanged();
     m_startPage = m_launched.value("startPage").toBool(true);
     Q_EMIT startPageChanged();
+    m_sidebar = m_launched.value("sidebar").toBool(true);
+    Q_EMIT sidebarChanged();
     const QJsonValue spaces = m_launched.value("spaces");
     if (spaces.isArray()) {
         for (const QJsonValue item : spaces.toArray()) {
@@ -1115,6 +1117,7 @@ void GeckoView::saveSession()
     }
     session["reopen"] = m_reopen;
     session["startPage"] = m_startPage;
+    session["sidebar"] = m_sidebar;
     session["spaces"] = QJsonArray::fromVariantList(m_spaces);
     session["groups"] = QJsonArray::fromVariantList(m_groups);
     session["essentials"] = QJsonArray::fromVariantList(m_essentials);
@@ -1143,6 +1146,15 @@ void GeckoView::setStartPage(bool startPage)
         return;
     m_startPage = startPage;
     Q_EMIT startPageChanged();
+    saveSession();
+}
+
+void GeckoView::setSidebar(bool sidebar)
+{
+    if (sidebar == m_sidebar)
+        return;
+    m_sidebar = sidebar;
+    Q_EMIT sidebarChanged();
     saveSession();
 }
 

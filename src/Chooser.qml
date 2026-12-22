@@ -54,7 +54,7 @@ Rectangle {
         else chosen([target])
     }
 
-    color: "#1a1b26"
+    color: palette.window
     Keys.onEscapePressed: canceled()
     // Keep the pointer off the page.
     MouseArea {
@@ -70,7 +70,6 @@ Rectangle {
         // It can hold a site's name.
         textFormat: Text.PlainText
         elide: Text.ElideLeft
-        color: "#f1f5fa"
         font.bold: true
     }
     Button {
@@ -125,16 +124,16 @@ Rectangle {
             contentItem: Text {
                 text: item.modelData
                 textFormat: Text.PlainText
-                color: item.highlighted ? item.palette.highlightedText : "#f1f5fa"
+                color: item.highlighted ? item.palette.highlightedText : item.palette.windowText
                 verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideMiddle
             }
             background: Rectangle {
                 // Where the arrow keys are.
                 border.width: item.ListView.isCurrentItem && files.activeFocus ? 1 : 0
-                border.color: "#7aa2f7"
+                border.color: item.palette.highlight
                 color: item.highlighted ? item.palette.highlight
-                                        : item.hovered ? "#2b3245" : "transparent"
+                    : item.hovered ? Qt.alpha(item.palette.windowText, 0.1) : "transparent"
             }
             onClicked: {
                 if (isFolder) chooser.go(path)
@@ -155,7 +154,6 @@ Rectangle {
                   verticalCenter: accepter.verticalCenter }
         visible: chooser.multiple && chooser.picked.length > 0
         text: `${chooser.picked.length} chosen`
-        color: "#f1f5fa"
     }
     Button {
         id: cancel
@@ -178,6 +176,7 @@ Rectangle {
 
     Dialog {
         id: replace
+        palette: chooser.palette
         anchors.centerIn: parent
         width: Math.min(360, parent.width - 20)
         modal: true

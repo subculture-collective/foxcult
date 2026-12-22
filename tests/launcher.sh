@@ -11,6 +11,7 @@ rm -rf "$test_dir/fake" "$browser"
 
 # Expect an explanation in a window that stays open and nothing started.
 explains() {
+    : > "$output" # Or the first look below may still find the last explanation.
     "$launcher" 2> "$output" &
     pid=$!
     tries=0

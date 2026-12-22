@@ -1,4 +1,5 @@
 #include "problem.h"
+#include "colors.h"
 
 #include <cstdio>
 #include <memory>
@@ -15,6 +16,7 @@ int showProblem(int argc, char **argv, const QString &problem, const QString &re
     if (!qGuiApp) {
         app = std::make_unique<QGuiApplication>(argc, argv);
         app->setDesktopFileName("foxcult");
+        useReadableColors();
     }
     QQmlApplicationEngine engine;
     engine.setInitialProperties({{"problem", problem}, {"recovery", address.isEmpty() ? recovery

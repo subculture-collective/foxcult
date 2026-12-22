@@ -16,6 +16,23 @@ Window {
                                      yellow: "#ffcb00", orange: "#ff9f00", red: "#ff613d",
                                      pink: "#ff4bda", purple: "#af51f5", violet: "#764edd",
                                      gray: "#7c7c7d" })
+    // The colours of Foxcult's own parts, made from the desktop's Qt palette. Omarchy sets that
+    // from its theme, and a new theme changes them at once. Qt gives a new palette only to the
+    // dialogs and menus that are open, so each of them takes the window's.
+    QtObject {
+        id: theme
+        readonly property color window: host.palette.window
+        readonly property color text: host.palette.windowText
+        readonly property color accent: host.palette.highlight
+        readonly property color faint: Qt.tint(window, Qt.alpha(text, 0.85))
+        readonly property color line: Qt.tint(window, Qt.alpha(text, 0.3))
+        readonly property color bar: Qt.tint(window, Qt.alpha(text, 0.08))
+        readonly property color selected: Qt.tint(window, Qt.alpha(accent, 0.2))
+        // The palette has none for these.
+        readonly property bool dark: window.hslLightness < 0.5
+        readonly property color bad: dark ? "#f88787" : "#b3261e"
+        readonly property color good: dark ? "#9ece6a" : "#1b5e20"
+    }
 
     // Downloads that the user has answered, newest first.
     readonly property var downloaded: page.downloads.filter(d => d.state !== "asking").reverse()
@@ -58,7 +75,7 @@ Window {
     width: 1100
     height: 760
     visible: true
-    color: "#1a1b26"
+    color: theme.window
 
     function spaceOf(tab) {
         return spaces.find(space => space.container === tab?.container) ?? spaces[spaces.length - 1]
@@ -244,7 +261,7 @@ Window {
                 anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
                 visible: address.editing
                 text: address.invalid ? "Not a web address" : "Editing"
-                color: address.invalid ? "#f88787" : "#b6a4fa"
+                color: address.invalid ? theme.bad : theme.faint
             }
         }
         Row {
@@ -326,6 +343,8 @@ Window {
             height: navigation.height
             focusPolicy: Qt.NoFocus
             checkable: true
+            checked: !page.sidebar
+            onToggled: page.sidebar = !checked
             text: (checked ? "Show tabs" : "Hide tabs") + " · " + host.space.name
         }
         Button {
@@ -352,6 +371,7 @@ Window {
     // the images it names.
     component PlainToolTip: ToolTip {
         id: tip
+        palette: parent.palette
         delay: 800
         contentItem: Text {
             text: tip.text
@@ -373,7 +393,7 @@ Window {
             anchors.fill: parent
             padding: 0
             visible: siteIcon.loading
-            palette.dark: "#f1f5fa"
+            palette.dark: theme.text
         }
         Image {
             anchors.fill: parent
@@ -386,13 +406,13 @@ Window {
             anchors.fill: parent
             visible: !siteIcon.loading && !siteIcon.source && letter.text !== ""
             radius: 3
-            color: "#4a5b75"
+            color: theme.line
             Text {
                 id: letter
                 anchors.centerIn: parent
                 text: (/^https?:\/\/(?:www\.)?([^/])/.exec(siteIcon.url)?.[1] ?? "").toUpperCase()
                 textFormat: Text.PlainText
-                color: "#f1f5fa"
+                color: theme.text
                 font.pixelSize: 11
             }
         }
@@ -401,9 +421,9 @@ Window {
     Rectangle {
         id: sidebar
         anchors { top: navigation.bottom; right: parent.right; bottom: parent.bottom }
-        visible: !toggle.checked && !host.filled
+        visible: page.sidebar && !host.filled
         width: visible ? Math.min(236, host.width * 0.25) : 0
-        color: "#171c26"
+        color: theme.window
         Flow {
             id: essentials
             width: parent.width
@@ -471,6 +491,7 @@ Window {
                         rightPadding: edit.visible ? edit.width : 0
                         text: spaceButton.text
                         textFormat: Text.PlainText
+                        font.bold: spaceButton.current // Not by its colour alone.
                         elide: Text.ElideRight
                         verticalAlignment: Text.AlignVCenter
                     }
@@ -516,6 +537,7 @@ Window {
             onClicked: archivedSpaces.popup(archive, 0, archive.height)
             Menu {
                 id: archivedSpaces
+                palette: host.palette
                 onClosed: host.focusPage()
                 Repeater {
                     model: archive.hidden
@@ -615,7 +637,8 @@ Window {
                 // The other half of the page area.
                 readonly property bool beside: !!host.split && !isGroup
                     && (host.split.left === modelData.id || host.split.right === modelData.id)
-                color: modelData.active ? "#31435a" : isGroup || beside ? "#222a38" : "#171c26"
+                color: modelData.active ? theme.selected
+                    : isGroup || beside ? theme.bar : theme.window
                 Text {
                     visible: row.isGroup
                     anchors { left: parent.left; right: parent.right; margins: 8
@@ -623,7 +646,7 @@ Window {
                     text: (row.modelData.collapsed ? "▸ " : "▾ ")
                           + `${row.modelData.title} · ${row.modelData.count}`
                     textFormat: Text.PlainText
-                    color: "#f1f5fa"
+                    color: theme.text
                     elide: Text.ElideRight
                 }
                 // The tabs of a group have a line along the side.
@@ -631,7 +654,7 @@ Window {
                     visible: !!row.modelData.group
                     anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
                     width: 3
-                    color: "#7aa2f7"
+                    color: theme.accent
                 }
                 SiteIcon {
                     id: icon
@@ -648,14 +671,14 @@ Window {
                         width: parent.width
                         text: row.modelData.title || "New tab"
                         textFormat: Text.PlainText
-                        color: "#f1f5fa"
+                        color: theme.text
                         elide: Text.ElideRight
                     }
                     Text {
                         width: parent.width
                         text: (row.modelData.pinned ? "Pinned · " : "") + row.modelData.url
                         textFormat: Text.PlainText
-                        color: "#acbcd2"
+                        color: theme.faint
                         font.pixelSize: 11
                         elide: Text.ElideRight
                     }
@@ -666,7 +689,7 @@ Window {
                     anchors { left: parent.left; right: parent.right }
                     y: list.to > list.from ? parent.height - height : 0
                     height: 3
-                    color: "#7aa2f7"
+                    color: theme.accent
                 }
                 ToolButton {
                     id: sound
@@ -677,7 +700,7 @@ Window {
                     text: "♪"
                     font.pixelSize: 18
                     font.strikeout: muted
-                    palette.buttonText: muted ? "#f7768e" : "#9ece6a"
+                    palette.buttonText: muted ? theme.bad : theme.good
                     Accessible.name: muted ? "Unmute tab" : "Mute tab"
                     focusPolicy: Qt.NoFocus
                     onClicked: page.muteTab(row.modelData.id, !muted)
@@ -687,7 +710,7 @@ Window {
                     visible: !row.modelData.pinned && !row.isGroup
                     anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                     text: "×"
-                    palette.buttonText: "#f1f5fa"
+                    palette.buttonText: theme.text
                     Accessible.name: "Close tab"
                     focusPolicy: Qt.NoFocus
                     onClicked: page.closeTab(row.modelData.id)
@@ -753,6 +776,7 @@ Window {
         // Not in the rows, which are made again whenever a tab changes.
         Menu {
             id: groupMenu
+            palette: host.palette
             property string group
             property string name
             function show(row) {
@@ -772,6 +796,7 @@ Window {
         }
         Menu {
             id: tabMenu
+            palette: host.palette
             property var tab
             property string url
             property string name
@@ -798,6 +823,7 @@ Window {
             // Only the address goes along: the copy loads it with the other Space's logins.
             Menu {
                 title: "Open a copy in"
+                palette: host.palette
                 enabled: /^https?:/.test(tabMenu.url) && copies.count > 0
                 Repeater {
                     id: copies
@@ -816,6 +842,7 @@ Window {
             }
             Menu {
                 title: "Group"
+                palette: host.palette
                 enabled: !tabMenu.pinned
                 MenuItem {
                     text: "New group"
@@ -863,6 +890,7 @@ Window {
 
     Menu {
         id: toolMenu
+        palette: host.palette
         readonly property real zoom: host.selected?.zoom ?? 1
         onClosed: {
             if (findBar.visible || addOns.visible || answers.visible || downloads.visible) return
@@ -954,7 +982,7 @@ Window {
             x: pane.x - page.x
             width: pane.width
             height: parent.height
-            color: "#7aa2f7"
+            color: theme.accent
         }
     }
 
@@ -964,7 +992,7 @@ Window {
         x: page.x + pane.edge - width / 2
         anchors { top: page.top; bottom: page.bottom }
         width: 6
-        color: "#2b3245"
+        color: theme.bar
         MouseArea {
             anchors.fill: parent
             cursorShape: Qt.SplitHCursor
@@ -1025,7 +1053,7 @@ Window {
         anchors.fill: pane
         // A page can write into a blank tab that it opened.
         visible: page.startPage && host.loaded === "about:blank" && !host.selected?.opened
-        color: "#1a1b26"
+        color: theme.window
         MouseArea { // Keeps the pointer off the page.
             anchors.fill: parent
             acceptedButtons: Qt.AllButtons
@@ -1044,7 +1072,6 @@ Window {
                 Label {
                     visible: page.essentials.length > 0
                     text: "Essentials"
-                    color: "#f1f5fa"
                     font.bold: true
                 }
                 Flow {
@@ -1071,7 +1098,6 @@ Window {
                     text: "Pinned in " + host.space.name
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
-                    color: "#f1f5fa"
                     font.bold: true
                 }
                 Flow {
@@ -1097,7 +1123,7 @@ Window {
                     visible: !page.essentials.length && !blankPage.pinned.length
                     text: "Your Essentials and the tabs you pin in this Space appear here."
                     wrapMode: Text.Wrap
-                    color: "#a9b1c6"
+                    color: theme.faint
                 }
             }
         }
@@ -1110,15 +1136,14 @@ Window {
         width: Math.min(filler.implicitWidth + 40, page.width - 20)
         height: 44
         radius: 6
-        color: "#2b3245"
-        border.color: "#56637a"
+        color: theme.bar
+        border.color: theme.line
         // A long name loses its start, so the part that says whose site it is stays.
         Label {
             id: filler
             anchors { fill: parent; margins: 10 }
             text: (page.fullscreen.site ?? "") + " fills the screen. Press Escape to leave."
             textFormat: Text.PlainText
-            color: "#f1f5fa"
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideLeft
@@ -1154,7 +1179,7 @@ Window {
         visible: tab > 0
         anchors { left: parent.left; right: sidebar.left; bottom: parent.bottom }
         height: 40
-        color: "#2b3245"
+        color: theme.bar
         Connections {
             target: page
             function onFound(result) {
@@ -1188,7 +1213,7 @@ Window {
             text: !findText.text ? "" : findBar.result.missing ? "Not found"
                 : findBar.result.total > 0 ? `${findBar.result.current} of ${findBar.result.total}`
                 : findBar.result.total < 0 ? "Over 1000" : ""
-            color: findBar.result.missing ? "#f88787" : "#f1f5fa"
+            color: findBar.result.missing ? theme.bad : theme.text
         }
         Row {
             id: findButtons
@@ -1224,7 +1249,7 @@ Window {
         id: crashed
         anchors.fill: pane
         visible: host.selected?.crashed ?? false
-        color: "#1a1b26"
+        color: theme.window
         // Keep the pointer off the stopped page.
         MouseArea {
             anchors.fill: parent
@@ -1237,7 +1262,6 @@ Window {
             Label {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: "This page stopped working."
-                color: "#f1f5fa"
                 font.pixelSize: 18
             }
             Button {
@@ -1276,8 +1300,8 @@ Window {
         visible: number > 0
         anchors { left: pane.left; right: pane.right; top: pane.top }
         height: 56
-        color: "#2b3245"
-        border.color: "#56637a"
+        color: theme.bar
+        border.color: theme.line
         MouseArea { anchors.fill: parent }
         Timer { id: settle; interval: 1000 }
         // Also for a question that appeared while Foxcult was in the background.
@@ -1293,7 +1317,6 @@ Window {
                 width: parent.width
                 text: ask.asked?.site || "This page"
                 textFormat: Text.PlainText
-                color: "#f1f5fa"
                 font.bold: true
                 elide: Text.ElideLeft
             }
@@ -1301,7 +1324,6 @@ Window {
                 width: parent.width
                 text: ask.words[0]
                 textFormat: Text.PlainText
-                color: "#f1f5fa"
                 elide: Text.ElideRight
             }
         }
@@ -1315,7 +1337,6 @@ Window {
                 width: 110
                 text: "Remember"
                 focusPolicy: Qt.NoFocus
-                palette.windowText: "#f1f5fa"
             }
             Button {
                 width: 84
@@ -1381,6 +1402,7 @@ Window {
     // A download waits for the user. One at a time, in the order they started.
     Dialog {
         id: download
+        palette: host.palette
         readonly property var asked: host.savingDownload ? undefined
             : page.downloads.find(download => download.state === "asking")
         readonly property real number: asked?.id ?? 0
@@ -1451,6 +1473,7 @@ Window {
 
     Dialog {
         id: downloads
+        palette: host.palette
         anchors.centerIn: parent
         width: Math.min(520, parent.width - 40)
         height: Math.min(420, parent.height - 40)
@@ -1524,9 +1547,8 @@ Window {
             rightPadding: addOnEntry.subMenu ? 20 : 0
             text: addOnEntry.text
             textFormat: Text.PlainText
-            // Some desktop themes already grey a disabled entry's text, and fading it too would
-            // leave none.
-            color: addOnEntry.enabled ? addOnEntry.palette.windowText : "#8a8f98"
+            // The palette greys the text of a disabled entry.
+            color: addOnEntry.palette.windowText
             elide: Text.ElideRight
             verticalAlignment: Text.AlignVCenter
         }
@@ -1560,6 +1582,7 @@ Window {
     Component { id: submenus; AddOnMenu {} }
     AddOnMenu {
         id: menu
+        palette: host.palette
         modal: true
         dim: false
         onClosed: {
@@ -1626,6 +1649,7 @@ Window {
     // A page with unsaved input asks before its tab closes or moves on.
     Dialog {
         id: leave
+        palette: host.palette
         anchors.centerIn: parent
         width: Math.min(420, parent.width - 40)
         modal: true
@@ -1655,6 +1679,7 @@ Window {
 
     Dialog {
         id: addOns
+        palette: host.palette
         readonly property var prompts: page.addOns.prompts ?? []
         // These wait here until the user looks. Other questions open by themselves.
         readonly property var updates: prompts.filter(prompt => prompt.kind === "update")
@@ -1743,6 +1768,7 @@ Window {
     // Asks for the Space of each address that Foxcult was asked to open, before it is loaded.
     Dialog {
         id: linkPicker
+        palette: host.palette
         readonly property var choices: host.spaces.filter(
             space => !space.missing && !space.archived)
         // Not over another dialog or menu, whose typing it would take.
@@ -1857,6 +1883,7 @@ Window {
     // Names a new Space, or changes one. Its container, and so its logins, stay.
     Dialog {
         id: spaceEditor
+        palette: host.palette
         property int container: 0
         property string color: ""
         function edit(space) {
@@ -1908,7 +1935,7 @@ Window {
                             radius: 14
                             color: host.colors[swatch.modelData]
                             border.width: swatch.checked || swatch.visualFocus ? 3 : 0
-                            border.color: "#1a1b26"
+                            border.color: theme.text
                         }
                     }
                 }
@@ -1950,6 +1977,7 @@ Window {
 
     Dialog {
         id: essentialEditor
+        palette: host.palette
         property string essential
         property var tab // The tab that a new Essential is made from.
         function edit(site, from) {
@@ -2039,6 +2067,7 @@ Window {
 
     Dialog {
         id: groupEditor
+        palette: host.palette
         property string group
         property var tab // The first tab of a new group.
         function edit(id, name, from) {
@@ -2085,6 +2114,7 @@ Window {
     // What the user told Foxcult to remember for a site.
     Dialog {
         id: answers
+        palette: host.palette
         property var site: ({})
         Connections {
             target: page
@@ -2147,6 +2177,7 @@ Window {
     // An Essential's Space cannot have tabs as it is. Nothing loads until the user changes that.
     Dialog {
         id: offer
+        palette: host.palette
         property string essential
         property string waiting // The Essential to open once its Space is back.
         property var space: ({})
@@ -2195,6 +2226,7 @@ Window {
 
     Dialog {
         id: removal
+        palette: host.palette
         property var addOn: ({})
         anchors.centerIn: parent
         width: Math.min(420, parent.width - 40)
@@ -2223,6 +2255,7 @@ Window {
     // An add-on wants to be installed or wants more permissions.
     Dialog {
         id: question
+        palette: host.palette
         property int reviewing: 0
         readonly property var prompt: addOns.prompts.find(
             prompt => prompt.kind !== "update" || prompt.prompt === reviewing)

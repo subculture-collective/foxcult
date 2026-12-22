@@ -197,7 +197,13 @@ If a page's process stops, the page says so. **Reload** starts it again, without
 | Add-ons | Ctrl+Shift+A |
 | Downloads | Ctrl+Shift+Y |
 
-**Hide tabs** gives the page the full width.
+**Hide tabs** gives the page the full width, also after you start Foxcult again. The button still
+names the current Space, and the sidebar shows that Space's name in bold.
+
+Foxcult's own parts take their colours from the desktop's Qt palette. Omarchy sets that from its
+theme, and a new theme changes them at once. If the theme's text could not be read, for example
+because its file is broken, Foxcult uses dark colours of its own. The Spaces' colours and the pages
+stay as they are.
 
 The address field opens what you type as an address when it looks like one, such as
 `example.com` or `localhost:8000`. Anything else is a search with Gecko's default engine for your
@@ -295,12 +301,12 @@ tests/app.py build [SCREENSHOT_DIRECTORY [PART]]
 CTest checks the launcher, the profile rules and the handover to a running Foxcult without an
 engine. `tests/app.py` runs the real browser in a private headless Sway with its own home, and tests
 sound with a private PipeWire that has no real sound card. It needs Sway, wtype, grim, wl-clipboard,
-PipeWire, WirePlumber, pipewire-pulse, libpulse, qtengine and xdg-utils. It takes about two minutes,
-because Gecko checks for add-on updates at most twice a minute. Its twenty-two parts run at the same
-time: `sessions`, `arranging`, `closing`, `ordering`, `grouping`, `splitting`, `filling`, `linking`,
-`sending`, `interrupting`, `showing`, `essentials`, `assigning`, `pages`, `finding`, `addons`,
-`updates`, `saving`, `starting`, `menus`, `clicking` and `installing`. Name one to run only that
-part, as in `tests/app.py build "" pages`.
+PipeWire, WirePlumber, pipewire-pulse, libpulse, qtengine, dbus and xdg-utils. It takes about two
+minutes, because Gecko checks for add-on updates at most twice a minute. Its twenty-three parts run
+at the same time: `sessions`, `arranging`, `closing`, `ordering`, `grouping`, `splitting`,
+`filling`, `linking`, `sending`, `interrupting`, `showing`, `essentials`, `assigning`, `pages`,
+`finding`, `addons`, `updates`, `saving`, `starting`, `menus`, `clicking`, `installing` and
+`theming`. Name one to run only that part, as in `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.

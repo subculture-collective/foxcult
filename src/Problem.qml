@@ -9,7 +9,7 @@ Window {
     width: 640
     height: 320
     visible: true
-    color: "#1a1b26"
+    color: palette.window
 
     Column {
         anchors { fill: parent; margins: 24 }
@@ -19,7 +19,7 @@ Window {
             text: window.problem
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
-            color: "#f1f5fa"
+            color: palette.windowText
             font.pixelSize: 18
         }
         TextEdit {
@@ -29,7 +29,7 @@ Window {
             wrapMode: TextEdit.Wrap
             readOnly: true
             selectByMouse: true
-            color: "#acbcd2"
+            color: palette.windowText
         }
         Button {
             text: "Close"
