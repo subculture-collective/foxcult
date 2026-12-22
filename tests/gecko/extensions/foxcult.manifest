@@ -7,3 +7,4 @@ category embedlite-window-module foxcult-questions chrome://foxcult/content/Ques
 category embedlite-window-module foxcult-address chrome://foxcult/content/Address.sys.mjs
 category embedlite-window-module foxcult-session chrome://foxcult/content/Session.sys.mjs
 category embedlite-window-module foxcult-spaces chrome://foxcult/content/Spaces.sys.mjs
+category embedlite-window-module foxcult-tabs chrome://foxcult/content/Tabs.sys.mjs

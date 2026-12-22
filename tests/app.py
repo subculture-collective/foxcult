@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Drive Foxcult in a private headless Sway: app.py BUILD_DIRECTORY [SCREENSHOT_DIRECTORY [PART]]"""
+import contextlib
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
@@ -10,6 +11,7 @@ import re
 import shutil
 import signal
 import sqlite3
+import struct
 import subprocess
 import sys
 import tempfile
@@ -17,6 +19,7 @@ import threading
 import time
 from urllib.parse import parse_qs, urlparse
 import zipfile
+import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "gecko/window"))
 import session  # noqa: E402
@@ -68,6 +71,33 @@ PAGES = {
               "setInterval(() => document.title = `load ${load} tick ${++ticks}`, 300);"
               "onclick = () => { while (true); }</script>",
 }
+for name, icon in (("icon", "icon.png"), ("vector", "icon.svg"), ("huge", "huge.png")):
+    PAGES[f"/{name}"] = f"<title>{name}</title><link rel=icon href=/{icon}>"
+PAGES["/slow"] = "<title>slow</title><img src=/slow.png>"
+PAGES["/sound"] = ("<title>sound</title><body style='background:#574177'><script>"
+                   "const audio = new AudioContext(), tone = new OscillatorNode(audio); let on;"
+                   "tone.connect(new GainNode(audio, {gain: 0.01})).connect(audio.destination);"
+                   "tone.start(); onclick = async () => { on = !on;"
+                   "await (on ? audio.resume() : audio.suspend());"
+                   "document.title = on ? 'playing' : 'quiet' }</script>")
+
+
+def png(size, color):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress((b"\0" + bytes(color) * size) * size)) + chunk(b"IEND", b""))
+
+
+ICON = (0xC0, 0x30, 0x30)
+FILES = {
+    "/icon.png": ("image/png", png(32, ICON)),
+    "/huge.png": ("image/png", png(2100, ICON)),  # Gecko refuses icons above 2048 pixels.
+    "/slow.png": ("image/png", png(32, ICON)),
+    "/icon.svg": ("image/svg+xml", b"<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32'>"
+                                   b"<rect width='32' height='32' fill='#21564c'/></svg>"),
+}
+FETCHED = []  # Each file that a page needed, with the cookies of its request.
 AGENTS = set()
 LOGINS = []  # The cookies of each page request.
 DOWNLOADS = []
@@ -145,11 +175,22 @@ class Server(BaseHTTPRequestHandler):
             self.send("application/json", json.dumps(
                 {"addons": {"test@foxcult": {"updates": [update]}}}).encode())
             return
+        if url.path in FILES or url.path == "/favicon.ico":
+            FETCHED.append((url.path, self.headers["Cookie"]))
+            if url.path == "/slow.png":
+                time.sleep(4)
+            if url.path in FILES:
+                self.send(*FILES[url.path])
+            else:
+                self.send_error(404)
+            return
         AGENTS.add(self.headers["User-Agent"])
         LOGINS.append(self.headers["Cookie"])
         self.send_response(200 if url.path in PAGES else 404)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
+        if url.path == "/sound":  # Such a page never shares its tab's browsing context.
+            self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         if user := parse_qs(url.query).get("user"):
             self.send_header("Set-Cookie", f"user={user[0]}; Max-Age=86400")
         self.end_headers()
@@ -1001,6 +1042,135 @@ def linking():
           "is missing")
 
 
+@contextlib.contextmanager
+def sound_card():
+    """Give the private session a sound card that only a recorder hears. It opens no real one."""
+    started = []
+    def start(*command):
+        started.append(subprocess.Popen(command, env=session.env, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL))
+    try:
+        start("pipewire")
+        wait("pipewire", (session.runtime / "pipewire-0").exists)
+        start("wireplumber", "-p", "policy")
+        start("pipewire-pulse")
+        wait("null sink", lambda: subprocess.run(
+            ["pactl", "load-module", "module-null-sink", "sink_name=card"], env=session.env,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0)
+        yield
+    finally:
+        for process in reversed(started):
+            process.terminate()
+            process.wait()
+
+
+def heard():
+    """Whether the private sound card plays anything but silence for a quarter of a second."""
+    with subprocess.Popen(["parec", "--device=card.monitor", "--raw"], env=session.env,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as recorder:
+        sound = recorder.stdout.read(44100)
+        recorder.terminate()
+    return any(sound)
+
+
+def showing():
+    LETTER = (0x4A, 0x5B, 0x75)  # The square behind the letter of a site without an icon.
+
+    def shows(number, color):
+        """Wait for a tab's icon, or None while it loads."""
+        x, y = 616, tab(number)[1]
+        def shown():
+            at = pixels(f"icon-{number}")
+            found = [near(at(x - 6, y - 5), known) for known in (ICON, (0x21, 0x56, 0x4C), LETTER)]
+            return not any(found) if color is None else near(at(x - 6, y - 5), color)
+        wait(f"icon {color} of tab {number}", shown, 10)
+
+    def button(number, muted):
+        """The position of a tab's sound button, which is red when muted and else green."""
+        at = pixels("sound")
+        y = tab(number)[1]
+        for x in range(762, 778):
+            for dy in range(-12, 13):
+                red, green, _ = at(x, y + dy)
+                if (red if muted else green) - (green if muted else red) > 60:
+                    return x, y + dy
+
+    def sounds(number, muted):
+        return wait(f"{'muted' if muted else 'playing'} sound button of tab {number}",
+                    lambda: button(number, muted), 10)
+
+    with foxcult() as browser:
+        title("", 60)
+        time.sleep(2)
+        space("Work")
+        title("")
+        visit("/login?user=Work")
+        title("login user=Work")
+        shows(0, LETTER)
+        visit("/icon")
+        title("icon")
+        shows(0, ICON)
+        new_tab()
+        visit("/vector")
+        title("vector")
+        shows(1, (0x21, 0x56, 0x4C))
+        shows(0, ICON)
+        new_tab()
+        visit("/huge")
+        title("huge")
+        shows(2, LETTER)
+        assert ("/icon.png", "user=Work") in FETCHED and ("/icon.svg", "user=Work") in FETCHED, FETCHED
+        assert {login for _, login in FETCHED[1:]} == {"user=Work"}, FETCHED
+        print("PASS a tab shows its page's icon, loaded with its Space's login, or a letter")
+        visit("/slow")
+        title("slow")
+        shows(2, None)
+        shows(2, LETTER)
+        print("PASS a tab shows when its page is still loading")
+
+        with sound_card():
+            visit("/sound")
+            title("sound")
+            click(300, 300)
+            title("playing")
+            sounds(2, False)
+            wait("sound", heard)
+            click(*tab(0))
+            title("icon")
+            click(*sounds(2, False))
+            sounds(2, True)
+            wait("silence", lambda: not heard())
+            title("icon")
+            click(*tab(2))
+            title("playing")
+            click(300, 300)
+            title("quiet")
+            click(300, 300)
+            title("playing")
+            sounds(2, True)
+            time.sleep(1)
+            assert not heard(), "a muted tab stays silent"
+            go(f"{site.replace('127.0.0.1', 'localhost')}/sound")
+            title("sound")
+            click(300, 300)
+            title("playing")
+            sounds(2, True)
+            time.sleep(1)
+            assert not heard(), "a muted tab stays silent on another site"
+            click(*tab(0))
+            title("icon")
+            click(*sounds(2, True))
+            sounds(2, False)
+            wait("sound", heard)
+            click(*tab(2))
+            title("playing")
+            click(300, 300)
+            title("quiet")
+            wait("no sound button", lambda: not button(2, False))
+            print("PASS a tab that plays sound can be muted without selecting it, and stays muted")
+        close_window(browser)
+
+
 def pages():
     for folder in (profile.parent, profile):
         folder.mkdir(mode=0o700)
@@ -1361,7 +1531,7 @@ def updates():
 
 
 # Each part has its own home, server and compositor, so they run at the same time.
-PARTS = [sessions, arranging, closing, ordering, linking, pages, addons, updates]
+PARTS = [sessions, arranging, closing, ordering, linking, showing, pages, addons, updates]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

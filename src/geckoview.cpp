@@ -205,6 +205,23 @@ void GeckoView::pinTab(quint64 id, bool pin)
     saveSession();
 }
 
+void GeckoView::muteTab(quint64 tab, bool muted)
+{
+    commandAddOns({{"command", "mute"}, {"tab", tab}, {"on", muted}});
+}
+
+void GeckoView::markTab(quint64 id, const QVariantMap &marks)
+{
+    const qsizetype at = tabAt(id);
+    if (at < 0)
+        return;
+    m_marks[id].insert(marks);
+    QVariantMap tab = m_tabs[at].toMap();
+    tab.insert(marks);
+    m_tabs[at] = tab;
+    Q_EMIT tabsChanged();
+}
+
 qsizetype GeckoView::tabAt(quint64 id) const
 {
     for (qsizetype i = 0; i < m_tabs.size(); ++i) {
@@ -510,6 +527,12 @@ void GeckoView::addOnEvent(const QVariantMap &event)
     } else if (type == "spaceRepaired") {
         if (const qsizetype at = spaceAt(event["container"].toInt()); at >= 0)
             changeSpace(at, "missing", false);
+    } else if (type == "icon") {
+        markTab(event["tab"].toULongLong(), {{"icon", event["icon"]}, {"iconPage", event["page"]}});
+    } else if (type == "sound") {
+        markTab(event["tab"].toULongLong(), {{"playing", event["playing"]}});
+    } else if (type == "muted") {
+        markTab(event["tab"].toULongLong(), {{"muted", event["muted"]}});
     } else if (type == "address") {
         Q_EMIT addressResolved(event);
     } else if (type == "launch") {
@@ -755,8 +778,15 @@ void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChrome
             {"title", QString::fromUtf16(tabs[i].title)},
             {"url", QString::fromUtf8(tabs[i].location)},
             {"container", tabs[i].userContextId}, {"active", active},
-            {"pinned", m_pinned.contains(tabs[i].id)},
+            {"pinned", m_pinned.contains(tabs[i].id)}, {"loading", tabs[i].loading},
             {"canGoBack", tabs[i].canGoBack}, {"canGoForward", tabs[i].canGoForward}};
+        if (const auto marks = m_marks.find(tabs[i].id); marks != m_marks.end()) {
+            // Keep the icon while the tab stays on the site. The next page may have none.
+            if (QUrl(marks->value("iconPage").toString()).authority()
+                != QUrl(open[tabs[i].id]["url"].toString()).authority())
+                marks->remove("icon");
+            open[tabs[i].id].insert(*marks);
+        }
     }
     for (const quint64 id : std::as_const(order)) {
         if (open.contains(id))
@@ -776,6 +806,7 @@ void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChrome
     const auto closed = [&open](auto item) { return !open.contains(item.key()); };
     m_history.removeIf(closed);
     m_used.removeIf(closed);
+    m_marks.removeIf(closed);
     m_pinned.removeIf([&open](quint64 id) { return !open.contains(id); });
     if (switched && selected)
         m_used[selected] = ++m_clock;

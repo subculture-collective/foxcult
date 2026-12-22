@@ -38,6 +38,11 @@ stays in its Space. History is shared.
 anything from the site. Escape cancels. Only `http` and `https` addresses are accepted. If Foxcult is
 already running, a window says so and shows the address for you to copy.
 
+Each tab shows its site's icon, or the first letter of the site if it has none, and a spinner while
+the page loads. A tab you have not opened since launch shows the letter. While a tab plays sound it
+has a green **♪**. Click that to mute the tab without going to it. The note turns red and stays until
+you click it again.
+
 When you close a tab, Foxcult goes to the tab you used before it in the same Space. Closing a
 Space's last tab leaves a blank one there.
 
@@ -148,10 +153,11 @@ tests/app.py build [SCREENSHOT_DIRECTORY [PART]]
 ```
 
 CTest checks the launcher and the profile rules without an engine. `tests/app.py` runs the
-real browser in a private headless Sway with its own home. It needs Sway, wtype, grim and wl-clipboard, and
-takes about two minutes, because Gecko checks for add-on updates at most twice a minute. Its eight
-parts run at the same time: `sessions`, `arranging`, `closing`, `ordering`, `linking`, `pages`,
-`addons` and `updates`. Name one to run only that part, as in `tests/app.py build "" pages`.
+real browser in a private headless Sway with its own home, and tests sound with a private PipeWire
+that has no real sound card. It needs Sway, wtype, grim, wl-clipboard, PipeWire, WirePlumber,
+pipewire-pulse and libpulse. It takes about two minutes, because Gecko checks for add-on updates at
+most twice a minute. Its nine parts run at the same time: `sessions`, `arranging`, `closing`,
+`ordering`, `linking`, `showing`, `pages`, `addons` and `updates`. Name one to run only that part, as in `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.
