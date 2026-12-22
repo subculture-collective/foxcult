@@ -31,9 +31,15 @@ cp runtime/gecko-dev/browser/components/extensions/parent/ext-menus.js \
 cp runtime/gecko-dev/browser/components/extensions/child/ext-menus.js \
     engine/chrome/foxcult/ext-c-menus.js
 cp runtime/gecko-dev/browser/actors/{ContextMenuChild,LinkHandlerChild}.sys.mjs engine/actors/
-# Firefox's icon loader, without the telemetry that only Firefox defines.
+# A page that leaves the screen gets its size from the host, which may show the find bar by then.
+sed 's/exitFullscreen()/exitFullscreen(true)/' \
+    runtime/gecko-dev/browser/actors/DOMFullscreenChild.sys.mjs \
+    > engine/actors/DOMFullscreenChild.sys.mjs
+# Without the telemetry that only Firefox defines.
 sed '/Glean\./d' runtime/gecko-dev/browser/modules/FaviconLoader.sys.mjs \
     > engine/modules/FaviconLoader.sys.mjs
+sed '/Glean\./d' runtime/gecko-dev/browser/actors/DOMFullscreenParent.sys.mjs \
+    > engine/actors/DOMFullscreenParent.sys.mjs
 # Extensions run in their own process, which reads only this manifest.
 echo 'manifest chrome/foxcult/foxcult.manifest' >> engine/chrome.manifest
 soname=$(readelf -d engine/libxul.so | sed -n 's/.*(SONAME).*\[\(.*\)\].*/\1/p')

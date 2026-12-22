@@ -26,10 +26,33 @@ Window {
 
     // The split that is showing. A narrow window shows only the selected tab.
     readonly property bool wide: page.width >= 480
-    readonly property var splits: wide ? page.splits : []
+    readonly property var splits: wide && !filled ? page.splits : []
     readonly property var split: splits.find(split => split.left === tabId || split.right === tabId)
     onSplitsChanged: page.commandAddOns({ command: "split", splits: splits.map(
         ({ left, right, ratio }) => ({ left, right, ratio, gap: divider.width / 2 })) })
+
+    // Whether a page fills the window, which then fills the screen. Anything of Foxcult's own that
+    // needs the user ends that.
+    readonly property bool interrupted: address.activeFocus
+        || [ask, chooser, crashed, findBar, leave, question, download, downloads, addOns, answers,
+            linkPicker, offer, removal, spaceEditor, essentialEditor, groupEditor]
+            .some(item => item.visible)
+    readonly property bool filled: page.fullscreen.tab === tabId && !interrupted
+    readonly property bool refused: interrupted && page.fullscreen.tab !== undefined
+    onRefusedChanged: if (refused) Qt.callLater(page.leaveFullscreen)
+    property int before: Window.Windowed
+    onFilledChanged: {
+        if (filled) {
+            before = visibility
+            visibility = Window.FullScreen
+        } else if (visibility === Window.FullScreen) {
+            visibility = before
+        }
+    }
+    // The desktop can end it too. It takes a moment to begin, and may not do it at all.
+    readonly property bool covers: visibility === Window.FullScreen
+        && width >= Screen.width - 1 && height >= Screen.height - 1
+    onCoversChanged: if (!covers) Qt.callLater(page.leaveFullscreen)
 
     title: selected?.title ? selected.title + " — Foxcult" : "Foxcult"
     width: 1100
@@ -132,7 +155,8 @@ Window {
     Row {
         id: navigation
         width: parent.width
-        height: 40
+        height: visible ? 40 : 0
+        visible: !host.filled
         enabled: host.tabId > 0
 
         component NavigationButton: Button {
@@ -361,7 +385,7 @@ Window {
     Rectangle {
         id: sidebar
         anchors { top: navigation.bottom; right: parent.right; bottom: parent.bottom }
-        visible: !toggle.checked
+        visible: !toggle.checked && !host.filled
         width: visible ? Math.min(236, host.width * 0.25) : 0
         color: "#171c26"
         Flow {
@@ -1069,6 +1093,29 @@ Window {
                 }
             }
         }
+    }
+
+    // A page could draw a window like Foxcult's, so say whose page it is.
+    Rectangle {
+        visible: host.filled && notice.running
+        anchors { horizontalCenter: page.horizontalCenter; top: page.top; topMargin: 24 }
+        width: Math.min(filler.implicitWidth + 40, page.width - 20)
+        height: 44
+        radius: 6
+        color: "#2b3245"
+        border.color: "#56637a"
+        // A long name loses its start, so the part that says whose site it is stays.
+        Label {
+            id: filler
+            anchors { fill: parent; margins: 10 }
+            text: (page.fullscreen.site ?? "") + " fills the screen. Press Escape to leave."
+            textFormat: Text.PlainText
+            color: "#f1f5fa"
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideLeft
+        }
+        Timer { id: notice; interval: 5000; running: host.filled }
     }
 
     // Searches the selected tab's page. The page gets smaller, so the bar never covers a match.

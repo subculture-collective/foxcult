@@ -53,6 +53,8 @@ class GeckoView : public QQuickItem,
     // Tabs that show side by side while one of them is selected: the left and the right tab's ID,
     // and the left one's part of the width. A tab is in one of these at most.
     Q_PROPERTY(QVariantList splits MEMBER m_splits NOTIFY splitsChanged)
+    // The tab whose page fills the screen, and its site. Empty without one.
+    Q_PROPERTY(QVariantMap fullscreen MEMBER m_fullscreen NOTIFY fullscreenChanged)
     // The address that Foxcult was started with, until the user picks a Space for it or cancels.
     Q_PROPERTY(QString link MEMBER m_link NOTIFY linkChanged)
 
@@ -104,6 +106,7 @@ public:
     Q_INVOKABLE void resizeSplit(quint64 tab, double ratio);
     // Both tabs stay open.
     Q_INVOKABLE void endSplit(quint64 tab);
+    Q_INVOKABLE void leaveFullscreen();
     // Puts a tab in a group of its Space, or in none.
     Q_INVOKABLE void groupTab(quint64 tab, const QString &group);
     Q_INVOKABLE void createGroup(const QString &name, quint64 tab);
@@ -147,6 +150,7 @@ Q_SIGNALS:
     void essentialsChanged();
     void groupsChanged();
     void splitsChanged();
+    void fullscreenChanged();
     // A Space the user asked for is ready for its first tab.
     void spaceCreated(int container);
     // What a resolveAddress command found: the tab, the text and its web address, if any.
@@ -247,6 +251,7 @@ private:
     QVariantList m_spaces;
     QVariantList m_groups;
     QVariantList m_splits;
+    QVariantMap m_fullscreen;
     QHash<quint64, QString> m_grouped; // Each grouped tab's group, by tab ID.
     QVariantList m_essentials;
     QHash<quint64, QString> m_essentialTabs; // The Essential that a tab belongs to, by tab ID.

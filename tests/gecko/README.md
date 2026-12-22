@@ -265,6 +265,12 @@ stack, so the module gives the two browsers margins that keep them out of each o
 leaves room for the host's divider. The host keeps the pairs. A click in the half that is not
 selected makes the module ask the host to select that tab.
 
+`Fullscreen.sys.mjs` lets a page fill the screen. Gecko then puts the tab's browser over everything
+else in the chrome window and handles Escape before the page does, and the host makes its own window
+fill the screen. Firefox's actors, which `build.sh` adds, take the request through the processes of
+the frames around a video from another site. They replace EmbedLite's actor, which does not do that.
+`build.sh` changes one call in them, so that a page that leaves gets its size from the host.
+
 When a tab's page process stops, EmbedLite marks the tab, and the patch passes that mark on in the
 tab list. EmbedLite starts a new process when that tab loads again, but with a new history.
 

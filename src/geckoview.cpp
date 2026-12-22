@@ -352,6 +352,16 @@ void GeckoView::endSplit(quint64 tab)
         Q_EMIT splitsChanged();
 }
 
+// The controls come back at once, whether or not the page answers.
+void GeckoView::leaveFullscreen()
+{
+    if (m_fullscreen.isEmpty())
+        return;
+    m_fullscreen.clear();
+    Q_EMIT fullscreenChanged();
+    commandAddOns({{"command", "leaveFullscreen"}});
+}
+
 void GeckoView::createGroup(const QString &name, quint64 tab)
 {
     const qsizetype at = tabAt(tab);
@@ -908,6 +918,10 @@ void GeckoView::addOnEvent(const QVariantMap &event)
         Q_EMIT found(event);
     } else if (type == "answers") {
         Q_EMIT answersListed(event);
+    } else if (type == "fullscreen") {
+        m_fullscreen = event;
+        m_fullscreen.remove("type");
+        Q_EMIT fullscreenChanged();
     } else if (type == "splitShown") {
         m_window->GetChromeSession()->SetActive(true);
     } else if (type == "zoom") {

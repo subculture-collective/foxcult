@@ -75,6 +75,22 @@ PAGES = {
              "let typed = ''; const show = () => document.title = `${name} ${scrollY}${typed}`;"
              "onscroll = show; onkeydown = event => { typed = ' ' + event.key; show() };"
              "onclick = () => { typed = ' clicked'; show() }; show()</script>",
+    # Fills the screen after a click, and tells the page around it.
+    "/fill": "<body style='margin:0;background:#574177'><script>let key = '';"
+             "const show = () => { const now = `${document.fullscreenElement ? 'full' : 'small'} "
+             "${innerWidth}x${innerHeight}${key}`; document.title = now;"
+             "if (parent !== window) parent.postMessage(now, '*') };"
+             "onclick = () => setTimeout(() => document.documentElement.requestFullscreen({keyboardLock: 'browser'}),"
+             "location.search ? 1500 : 0);"  # Foxcult does not let it keep Escape for itself.
+             "onkeydown = event => { key = ' ' + event.key; event.preventDefault(); show();"
+             "if (event.key === 'x') document.exitFullscreen();"
+             "if (event.key === 'g') navigator.geolocation.getCurrentPosition(() => {});"
+             "if (event.key === 'm') location = '/plain' };"
+             "onresize = document.onfullscreenchange = show; show()</script>",
+    "/fills": "<body style='margin:0;background:#21564c'><script>"
+              "onmessage = event => document.title = 'frame ' + event.data;"
+              "document.write(`<iframe allowfullscreen style='border:0;width:300px;height:200px' "
+              "src='http://localhost:${location.port}/fill'></iframe>`)</script>",
     "/zoom": "<body style='background:#574177'><script>(onresize = () => document.title = "
              "`${Math.round(devicePixelRatio * 100)} ${innerHeight}`)()</script>",
     "/away": "<title>away</title><body style='background:#574177'><script>"
@@ -1787,8 +1803,8 @@ def assigning():
         click(*essential(0))
         quiet()
         click(448, 289)  # Open or Repair
-        title("who user=Personal")
-        assert LOGINS == ["user=Personal"], LOGINS
+        title("who user=Personal")  # Also the title that it was saved with.
+        wait("Personal's page", lambda: LOGINS == ["user=Personal"])
         assert not spaces()[1]["missing"], spaces()
         print("PASS an Essential whose Space is archived or missing loads nothing until the user "
               "brings the Space back")
@@ -2379,6 +2395,114 @@ def splitting():
         close_window(browser)
 
 
+def filling():
+    def filled(names, colors=(ONE, ONE)):
+        """Wait until the page has the whole screen, and Foxcult's notice has gone if it was there."""
+        title(names)
+        def shown():
+            at = pixels("filled")
+            return all(near(at(*place), colors[0]) for place in ((4, 4), (1195, 4), (4, 795), (1195, 795)))
+        wait("the page on the whole screen", shown, 10)
+        assert windows()[0]["fullscreen_mode"] == 1
+    def back(names):
+        """Wait until the window is as it was."""
+        title(names)
+        def shown():
+            at = pixels("back")
+            return min(at(768, 8)) > 200 and near(at(300, 300), ONE) and max(at(1000, 700)) == 0
+        wait("the window as it was", shown, 10)
+        rect = windows()[0]["rect"]
+        assert (rect["width"], rect["height"]) == (800, 520), rect
+
+    with foxcult() as browser:
+        first_tab()
+        visit("/fill")
+        title("small 600x480")
+        click(300, 300)
+        filled("full 1200x800")
+        assert not near(pixels("notice")(600, 30), ONE)
+        keys("a")
+        title("full 1200x800 a")
+        wait("the notice to go", lambda: near(pixels("unnoticed")(600, 30), ONE), 10)
+        keys("-k", "Escape")
+        back("small 600x480 a")  # The page does not even see the key.
+        click(300, 300)
+        filled("full 1200x800 a")
+        keys("x")
+        back("small 600x480 x")
+        print("PASS a page fills the screen, Foxcult names its site, and Escape or the page ends it")
+
+        click(300, 300)
+        filled("full 1200x800 x")
+        session.sway('[app_id="foxcult"] fullscreen disable')
+        back("small 600x480 x")
+        click(300, 300)
+        filled("full 1200x800 x")
+        keys("g")
+        back("small 600x480 g")
+        wait("the question", lambda: not near(pixels("asked")(300, 60), ONE), 10)
+        click(300, 300)  # Not while a question waits.
+        time.sleep(1)
+        back("small 600x480 g")
+        click(560, 68)
+        wait("no question", lambda: near(pixels("answered")(300, 60), ONE), 10)
+        click(300, 300)
+        filled("full 1200x800 g")
+        keys("-M", "ctrl", "f", "-m", "ctrl")
+        title("small 600x440 g")
+        keys("-k", "Escape")
+        back("small 600x480 g")
+        print("PASS the desktop, a question and the find bar end it, and a question keeps it away")
+
+        click(300, 300)
+        filled("full 1200x800 g")
+        keys("m")
+        back("plain")
+        visit("/fill?late")
+        title("small 600x480")
+        click(300, 300)
+        new_tab()
+        time.sleep(2)
+        title("")
+        close_tab()
+        back("small 600x480")
+        click(300, 300)
+        filled("full 1200x800")
+        new_tab()
+        close_tab()
+        back("small 600x480")
+        click(300, 300)
+        keys("-M", "ctrl", "l", "-m", "ctrl")
+        time.sleep(2)
+        back("small 600x480")  # Not while the user types an address.
+        keys(site + "/fills", "-k", "Return")
+        title("frame small 300x200")
+        print("PASS moving on or another tab ends it, and only the page in use can start it")
+
+        click(150, 150)
+        filled("frame full 1200x800")
+        keys("-k", "Escape")
+        title("frame small 300x200")
+        new_tab()
+        visit("/fill")
+        title("small 600x480")
+        tab_menu(0, 4)
+        title("frame small 300x200")
+        click(150, 300)  # In the half that is not selected.
+        filled("full 1200x800")
+        keys("-k", "Escape")
+        title("small 297x477")
+        wait("both halves", lambda: near(pixels("halves")(150, 400), ONE)
+             and near(pixels("halves")(450, 400), TWO), 10)
+        click(150, 300)
+        filled("full 1200x800")
+        close_tab()
+        title("frame small 300x200")
+        wait("the controls", lambda: min(pixels("closed")(768, 8)) > 200, 10)
+        print("PASS a frame from another site and half of a split view fill the screen, and come back")
+        close_window(browser)
+
+
 START = (0x1A, 0x1B, 0x26)
 WRITTEN = (0x21, 0x56, 0x4C)
 
@@ -2735,7 +2859,7 @@ def saving():
 
 # Each part has its own home, server and compositor, so they run at the same time.
 PARTS = [sessions, arranging, closing, ordering, grouping, linking, showing, essentials, assigning,
-         pages, finding, addons, updates, saving, starting, splitting]
+         pages, finding, addons, updates, saving, starting, splitting, filling]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
