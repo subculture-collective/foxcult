@@ -2660,9 +2660,9 @@ Window {
         rules: page.rules
         essentials: page.essentials
         leavePrompt: page.leavePrompt
-        // What the user types must not land in another page.
+        // What the user types must not land in another page, and a video keeps the screen.
         onLook: busy = host.covered() || chooser.visible || picking.open || page.popup !== ""
-                       || address.activeFocus || findText.activeFocus || page.typing()
+                       || address.activeFocus || findText.activeFocus || page.typing() || host.filled
         onEngineWanted: command => page.commandAddOns(Object.assign({ command: "agent" }, command))
         onFocusWanted: tab => page.selectTab(tab)
         onCloseWanted: tab => page.closeTab(tab)

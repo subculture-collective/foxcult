@@ -398,7 +398,7 @@ without another question. Outside `run`, every call asks for itself.
 
 `TAB` is the number from `tabs`. A tab keeps it for as long as the grant lasts, and there is no way to
 name a tab by its title or address. `go`, `back`, `forward` and `reload` also take the tab's `document`
-number at the end, as in `foxcultctl reload 2 4294967301`, and then do nothing if the tab shows another
+number at the end, as in `foxcultctl reload 2 5`, and then do nothing if the tab shows another
 document by now. Each answer is JSON with `session`, a random name of the grant, so that numbers of an
 old grant are not taken for new ones. One about a tab has its number, title, address, document and
 whether it is in front, and one about a closed tab its number. `open`, `go`, `back`, `forward` and
@@ -414,7 +414,7 @@ When Foxcult says no, `foxcultctl` prints a code and why, and ends with 3:
 | `refused` | You did not allow it. Or a site rule or an Essential gives this site to another Space, the Space is archived or its container is missing, a grant for one tab cannot open others, or the tab has no page since Foxcult started or after a crash |
 | `stale` | The tab shows another document by now |
 | `asks` | The page asks whether to leave it. The question waits for you |
-| `busy` | `focus` or closing the tab in front while you use Foxcult: a dialog or menu is open, the address or find field has the keys, or you typed in a page in the last two seconds. Also `close` while a page asks whether to leave it |
+| `busy` | The command would put another page in front of you while you use Foxcult: a dialog or menu is open, the address or find field has the keys, a page fills the screen, or you typed in a page in the last two seconds. Also while another page asks whether to leave it, and a second `close` at the same time |
 | `timeout` | Nothing came in 30 seconds. It may still happen |
 | `ended` | The grant is over |
 

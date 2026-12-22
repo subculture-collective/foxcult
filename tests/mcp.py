@@ -306,11 +306,11 @@ token = script.stdout.readline().strip()
 joined = Client(FOXCULT_GRANT=token)
 listing = control("tabs", FOXCULT_GRANT=token)
 assert joined.tool("list_tabs") == (False, listing.stdout)
-number = json.loads(listing.stdout)["tabs"][0]["tab"]
+number, document = (json.loads(listing.stdout)["tabs"][0][key] for key in ("tab", "document"))
 for arguments, tool, more in (
         (("open", "http://a.test/n"), "open_tab", {"url": "http://a.test/n"}),
-        (("go", number, "http://a.test/n", 5), "go_tab",
-         {"tab": number, "url": "http://a.test/n", "document": 5}),
+        (("go", number, "http://a.test/n", document), "go_tab",
+         {"tab": number, "url": "http://a.test/n", "document": document}),
         (("back", number), "back_tab", {"tab": number}),
         (("forward", number), "forward_tab", {"tab": number}),
         (("reload", number), "reload_tab", {"tab": number})):
@@ -322,7 +322,8 @@ for arguments, tool, more in (
     assert joined.tool(tool, **more) == (False, command.stdout), (tool, command.stdout)
 for arguments, tool, more in (
         (("close", 77), "close_tab", {"tab": 77}), (("focus", 77), "focus_tab", {"tab": 77}),
-        (("open", "file:///"), "open_tab", {"url": "file:///"})):
+        (("open", "file:///"), "open_tab", {"url": "file:///"}),
+        (("back", number, 77), "back_tab", {"tab": number, "document": 77})):
     command = control(*map(str, arguments), FOXCULT_GRANT=token)
     assert command.returncode == 3 and not command.stdout, command
     assert joined.tool(tool, **more) == (True, said(command)), (command, tool)

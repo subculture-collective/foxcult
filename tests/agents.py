@@ -66,7 +66,7 @@ def listed(said):
     reply = json.loads(said)
     assert set(reply) == {"session", "tabs"} and len(reply["session"]) == 16, reply
     for tab in reply["tabs"]:
-        assert tab.pop("document") % 10 == 0, tab
+        assert tab.pop("document") > 0, tab
     return reply["tabs"]
 
 
@@ -314,12 +314,12 @@ wait("socket", path.is_socket)
 
 first = Connection("First")
 tabs = first.ask("tabs")["tabs"]
-assert [(tab["tab"], tab["document"]) for tab in tabs] == [(1, 710), (2, 720)], tabs
+assert [(tab["tab"], tab["document"]) for tab in tabs] == [(1, 1), (2, 2)], tabs
 second = Connection("Second", container=2)
 assert second.session != first.session
-reply = first.ask("go", tab=2, url="HTTP://A.test/x y", document=720)
+reply = first.ask("go", tab=2, url="HTTP://A.test/x y", document=2)
 assert reply == {"ok": True, "session": first.session, "tab": 2, "title": TWO["title"],
-                 "url": TWO["url"], "active": False, "document": 720}, reply
+                 "url": TWO["url"], "active": False, "document": 2}, reply
 command = seen("engine")
 assert command == {"number": command["number"], "what": "go", "tab": 72, "container": 1,
                    "url": "http://a.test/x%20y", "document": 720}, command
@@ -340,7 +340,8 @@ assert first.code("close", tab=3) == "missing"
 for url in ("file:///etc/passwd", "about:config", "javascript:alert(1)", "a.test", "", 5):
     assert first.code("open", url=url) == "invalid", url
     assert first.code("go", tab=1, url=url) == "invalid", url
-assert first.code("back", tab=1, document="710") == "invalid"
+assert first.code("back", tab=1, document="1") == "invalid"
+assert first.code("back", tab=1, document=710) == "stale"  # The engine's number, never given.
 messages = set()
 for url in ("http://ruled.test/", "https://user@ruled.test:8/a", "http://pinned.test/other"):
     for reply in (first.ask("open", url=url), first.ask("go", tab=1, url=url)):
@@ -367,7 +368,9 @@ print("PASS each refusal has its code, and nothing is asked of the engine")
 
 host.tell("busy", 1)
 assert first.code("focus", tab=2) == "busy"
-assert first.code("close", tab=1) == "busy"  # The tab in front.
+for what, more in (("close", {}), ("reload", {}), ("go", {"url": "http://a.test/"})):
+    assert first.code(what, tab=1, **more) == "busy", what  # The tab in front.
+assert first.ask("reload", tab=2)["ok"]
 first.send("close", tab=2)
 wait("close", lambda: said_count("close 72") == 1)
 tabs_are(ONE, THREE)
@@ -381,14 +384,15 @@ first.send("focus", tab=3)
 wait("focus", lambda: said_count("focus 73") == 1)
 tabs_are({**ONE, "active": False}, {**TWO, "id": 73, "active": True}, THREE)
 reply = first.read()
-assert reply["ok"] and reply["active"] and reply["document"] == 730, reply
-print("PASS focus and closing the tab in front wait for a user who is busy, and answer when done")
+assert reply["ok"] and reply["active"] and reply["document"] == 3, reply
+print("PASS what changes the page in front is refused while the user is busy")
 
 tabs_are(ONE, TWO, THREE)
 first.ask("tabs")
 host.tell("leave", 72)
 for what, more in (("go", {"url": "http://a.test/"}), ("reload", {}), ("close", {})):
-    assert first.code(what, tab=2, **more) in ("asks", "missing")
+    assert first.code(what, tab=2, **more) == "asks"
+    assert first.code(what, tab=1, **more) == "busy"  # Another question would answer this one.
 host.tell("leave", 0)
 for what, more in (("close", {}), ("reload", {})):
     number = [t["tab"] for t in first.ask("tabs")["tabs"] if t["title"] == "Two"][0]
@@ -398,11 +402,24 @@ for what, more in (("close", {}), ("reload", {})):
     host.tell("leave", 72)
     reply = first.read()
     assert reply["error"] == "asks", reply
-    host.tell("leave", 71)
-    assert first.code("close", tab=number) == "busy"
     host.tell("leave", 0)
     host.tell("hold", 0)
 print("PASS a page that asks before it is left answers with asks")
+
+third = Connection("Third", container=2)
+number = third.ask("tabs")["tabs"][0]["tab"]
+first.send("close", tab=2)
+wait("close", lambda: said_count("close 72") == 3)
+assert third.code("close", tab=number) == "busy"
+tabs_are(ONE, THREE)
+assert first.read()["ok"]
+third.send("close", tab=number)
+wait("the other close", lambda: said_count("close 90") == 1)
+tabs_are(ONE)
+assert third.read()["ok"]
+third.close()
+tabs_are(ONE, TWO, THREE)
+print("PASS one tab closes at a time")
 
 host.tell("hold")
 first.send("go", tab=1, url="http://a.test/slow")
@@ -438,7 +455,7 @@ host.tell("done", json.dumps({"number": number, "tab": 99, "url": "http://a.test
 time.sleep(0.2)  # Not yet in the list.
 tabs_are(ONE, TWO, THREE, {**ONE, "id": 99, "active": False})
 reply = first.read()
-assert reply["ok"] and reply["title"] == "Fresh" and reply["document"] == 990, reply
+assert reply["ok"] and reply["title"] == "Fresh" and reply["document"] > 3, reply
 print("PASS a command gives up in time, and a new tab is told once it is listed")
 
 first.send("go", tab=1, url="http://a.test/slow")

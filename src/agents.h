@@ -14,10 +14,11 @@
 // "go", "back", "forward" and "reload" take a "document" too, and do nothing if the tab has another
 // one by now. An answer has "ok", and "error" and "message" if that is false, with "over" if the
 // grant is gone. A successful one has "session", which is another one for every grant. One about a
-// tab has its "tab", "title", "url", "active" and "document" (Gecko's number of the document).
+// tab has its "tab", "title", "url", "active" and "document". A tab gets another document number when
+// it loads a page.
 //
 // The errors are "missing" (no such tab in this grant), "invalid", "refused", "stale" (another
-// document), "asks" (the page asks you whether to leave it), "busy" (you are busy in Foxcult),
+// document), "asks" (the page asks the user whether to leave it), "busy" (the user is busy in Foxcult),
 // "timeout" and "ended".
 //
 // A grant is one tab or all tabs of a Space. It is never saved. It ends with the connection that
@@ -104,7 +105,9 @@ private:
     struct Grant {
         QByteArray token;
         QString session; // A random name, so that another grant's numbers are not taken for these.
-        QHash<quint64, int> ids; // The numbers by which the program knows its tabs.
+        // The numbers by which the program knows its tabs and their documents.
+        QHash<quint64, int> tabs;
+        QHash<quint64, int> documents;
     };
 
     // A command that waits for the engine or for the tab list.
@@ -129,7 +132,6 @@ private:
     void forget(QLocalSocket *socket);
     QList<QVariantMap> tabsOf(int number) const;
     QVariantMap tabOf(int number, quint64 id) const;
-    int numberOf(int number, quint64 id);
     QJsonObject entry(int number, const QVariantMap &tab, const QVariantMap &page);
     void left(QLocalSocket *socket);
     void end(int number, const char *error, const QString &message);

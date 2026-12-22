@@ -6324,6 +6324,7 @@ def steering():
         assert new["tab"] not in numbers and not new["active"] and new["document"], new
         code(say("focus", one), "busy")
         code(say("close", field), "busy")
+        code(say("reload", field), "busy")
         typing.wait(10)
         requested("/plain?open")
         title("typed abcdefghij")
@@ -6413,7 +6414,8 @@ def steering():
             code(say(what, one, *arguments), "asks")
             dialog()
             pixels(f"asks-{what}")
-            code(say("close", two), "busy")  # Gecko closes none while a page asks.
+            code(say("close", two), "busy")
+            code(say("reload", two), "busy")
             keys("-k", "Escape")  # Stay.
             dialog(False)
             title("clicked")

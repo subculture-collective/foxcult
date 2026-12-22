@@ -80,7 +80,7 @@ static QJsonObject question(const QStringList &arguments)
     if (goes)
         question["url"] = arguments[2];
     if (number && count > least)
-        question["document"] = double(arguments[least + 1].toLongLong(&number));
+        question["document"] = arguments[least + 1].toInt(&number);
     return number ? question : QJsonObject();
 }
 

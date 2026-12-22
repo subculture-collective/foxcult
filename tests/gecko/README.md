@@ -316,7 +316,8 @@ once with that number. It finds the tab's browser by its `embedlite-tab` attribu
 on a tab that is not in front, which `GeckoView::load`, `back`, `forward` and `reload` cannot. A new
 tab opens as a link does in `Links.sys.mjs`, with a null principal and no referrer, and so does a load
 in an open one. The answer waits for the tab's next location, or for the load to stop without one.
-A document is named by its window's `innerWindowId`. A restored tab has no browser until it is
+A document is named by its window's `innerWindowId`, for which the host gives programs numbers of
+their own. A restored tab has no browser until it is
 selected.
 
 `Address.sys.mjs` resolves what the user types in the address field with Gecko's address fixup

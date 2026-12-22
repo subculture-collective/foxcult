@@ -71,6 +71,9 @@ static QJsonObject refusal(const char *error, const QString &message)
     return {{"ok", false}, {"error", error}, {"message", message}};
 }
 
+constexpr const char *STALE = "The tab has another document by now.";
+constexpr const char *ASKS = "The page asks the user whether to leave it.";
+
 static QByteArray randomHex(int bytes)
 {
     QByteArray random(bytes, Qt::Uninitialized);
@@ -263,7 +266,7 @@ QJsonObject Agents::control(QLocalSocket *socket, const QString &what, const QJs
     } else {
         // Only a number that this program was given counts.
         const int given = question["tab"].toInt();
-        const quint64 id = given > 0 ? m_granted[number].ids.key(given) : 0;
+        const quint64 id = given > 0 ? m_granted[number].tabs.key(given) : 0;
         tab = tabOf(number, id);
         if (tab.isEmpty())
             return refusal("missing", "This grant has no tab with this number.");
@@ -300,15 +303,27 @@ QJsonObject Agents::control(QLocalSocket *socket, const QString &what, const QJs
         command["container"] = container;
     }
     if (question.contains("document") && what != "focus" && what != "close" && what != "open") {
-        if (!question["document"].isDouble())
+        const int given = question["document"].toInt();
+        if (given <= 0)
             return refusal("invalid", "A document is a number.");
-        command["document"] = question["document"].toDouble();
+        const quint64 document = m_granted[number].documents.key(given);
+        if (!document)
+            return refusal("stale", STALE);
+        command["document"] = document;
     }
 
     const quint64 id = tab["id"].toULongLong();
-    const bool asked = id && m_leavePrompt.value("tab").toULongLong() == id;
-    if (what != "open" && what != "focus" && asked)
-        return refusal("asks", "The page asks you whether to leave it.");
+    if (const quint64 asking = m_leavePrompt.value("tab").toULongLong();
+        asking && what != "open" && what != "focus") {
+        if (asking == id)
+            return refusal("asks", ASKS);
+        // Gecko closes no tab meanwhile, and another page's question would answer this one with Stay.
+        return refusal("busy", "A page asks the user whether to leave it. Try again after the answer.");
+    }
+    // Gecko closes one tab at a time.
+    if (what == "close" && std::any_of(m_calls.cbegin(), m_calls.cend(),
+                                       [](const Call &call) { return call.what == "close"; }))
+        return refusal("busy", "Another tab is closing. Try again in a moment.");
     if (what == "go" || what == "back" || what == "forward" || what == "reload") {
         // Gecko gives a tab a page only when it is first shown.
         if (tab["discarded"].toBool())
@@ -316,14 +331,12 @@ QJsonObject Agents::control(QLocalSocket *socket, const QString &what, const QJs
         if (tab["crashed"].toBool())
             return refusal("refused", "This tab's page has crashed.");
     }
-    if (what == "focus" || (what == "close" && tab["active"].toBool())) {
+    // What puts another page in front.
+    if (what == "focus" || tab["active"].toBool()) {
         Q_EMIT look();
         if (m_busy)
-            return refusal("busy", "You are busy in Foxcult. Try again in a moment.");
+            return refusal("busy", "The user is busy in Foxcult. Try again in a moment.");
     }
-    // Gecko closes no tab while another one's page asks.
-    if (what == "close" && !m_leavePrompt.isEmpty())
-        return refusal("busy", "A page asks you whether to leave it. Try again after your answer.");
 
     Call waiting{socket, what, id};
     waiting.restored = what == "focus" && tab["discarded"].toBool();
@@ -364,7 +377,7 @@ void Agents::done(const QVariantMap &result)
     m_calls[call].result = result;
     const QString error = result["error"].toString();
     if (error == "stale")
-        finish(call, refusal("stale", "The tab has another document by now."));
+        finish(call, refusal("stale", STALE));
     else if (!error.isEmpty())
         finish(call, refusal("refused", "Foxcult could not do this."));
     else
@@ -409,10 +422,10 @@ void Agents::settle(int call)
         if (std::none_of(m_tabs.cbegin(), m_tabs.cend(), [id](const QVariant &item) {
                 return item.toMap()["id"].toULongLong() == id; }))
             return finish(call, {{"ok", true}, {"session", session},
-                                 {"tab", m_granted[number].ids.value(id)}});
+                                 {"tab", m_granted[number].tabs.value(id)}});
         // The page asks before it closes.
         if (m_leavePrompt.value("tab").toULongLong() == id)
-            finish(call, refusal("asks", "The page asks you whether to leave it."));
+            finish(call, refusal("asks", ASKS));
         return;
     }
     if (tab.isEmpty()) {
@@ -431,7 +444,7 @@ void Agents::settle(int call)
             return;
         }
     } else if (what != "open" && m_leavePrompt.value("tab").toULongLong() == id) {
-        return finish(call, refusal("asks", "The page asks you whether to leave it."));
+        return finish(call, refusal("asks", ASKS));
     }
     if (waiting.result.isEmpty())
         return;
@@ -489,24 +502,24 @@ QVariantMap Agents::tabOf(int number, quint64 id) const
     return {};
 }
 
-// Its own numbers, because Gecko's would tell how many other tabs there are.
-int Agents::numberOf(int number, quint64 id)
+// A program gets its own numbers, because Gecko's would tell how much else is open.
+static int numbered(QHash<quint64, int> &known, quint64 id)
 {
-    QHash<quint64, int> &ids = m_granted[number].ids;
-    if (!ids.contains(id))
-        ids.insert(id, int(ids.size()) + 1);
-    return ids[id];
+    if (!known.contains(id))
+        known.insert(id, int(known.size()) + 1);
+    return known[id];
 }
 
 // A tab as a program sees it. The engine knows its page better than the list, which can lag.
 QJsonObject Agents::entry(int number, const QVariantMap &tab, const QVariantMap &page)
 {
-    QJsonObject entry{{"tab", numberOf(number, tab["id"].toULongLong())},
+    Grant &grant = m_granted[number];
+    QJsonObject entry{{"tab", numbered(grant.tabs, tab["id"].toULongLong())},
                       {"title", page.value("title", tab["title"]).toString()},
                       {"url", page.value("url", tab["url"]).toString()},
                       {"active", tab["active"].toBool()}};
-    if (page.value("document").toDouble() > 0)
-        entry["document"] = page["document"].toDouble();
+    if (const quint64 document = page.value("document").toULongLong())
+        entry["document"] = numbered(grant.documents, document);
     return entry;
 }
 
@@ -521,7 +534,7 @@ void Agents::allow(int number, quint64 tab, int container)
     m_grants.append(grant);
     const QByteArray token = randomHex(32);
     const QString session = QString::fromLatin1(randomHex(8));
-    m_granted.insert(number, {token, session, {}});
+    m_granted.insert(number, {token, session, {}, {}});
     Q_EMIT requestsChanged();
     Q_EMIT grantsChanged();
     for (auto client = m_clients.begin(); client != m_clients.end(); ++client) {
