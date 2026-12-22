@@ -185,6 +185,8 @@ Ctrl+Shift+L and its menu entry each filled the login.
   server then got two requests.
 - `SetNextTab` says which tab follows the selected one when it closes, or in which container a blank
   one opens. EmbedLite's own choice can be in another container.
+- A module can open a tab through `browserDOMWindow` with a page's principal. The tab gets that
+  principal's container, and the page's tab as its opener.
 - A browser with the attribute `embedlite-split` stays drawn and takes clicks and the wheel while
   another tab is selected.
 - Tabs join the `browsers` message group. Without it Gecko skips content scripts.
@@ -230,6 +232,19 @@ cancel arrives as the last bytes are written, so the module removes it as well. 
 host first has the module cancel the running downloads, because Gecko's own shutdown leaves an
 empty file and a partial one behind. `Questions.sys.mjs` also replaces the file picker, so that
 a page's request for files waits with its tab in the same way as a question.
+
+`Menu.sys.mjs` builds the page's right-click menu from the data that Firefox's `ContextMenuChild`
+sends with the click, and sends the host what to offer and the add-ons' entries. The addresses and
+the selected text stay in the module, so a page cannot change them while the menu is open, and the
+host only says which entry was chosen. `MenuChild.sys.mjs` runs in the clicked frame: it asks
+Gecko which edit commands a field allows, and keeps the pixels of a clicked picture. EmbedLite's
+clipboard takes only text, so a copied picture goes to the host as a PNG, which puts it on the
+clipboard. Saving goes through `Downloads.sys.mjs` as Firefox's **Save Link As** does: a request
+with the page's principal, container and referrer, handed to Gecko's external helper service, which
+asks the same question as for any download. **Save page** takes the page from Gecko's cache, and never
+sends a form again. A new tab from the menu opens through the chrome window's `browserDOMWindow`, as
+for a link that opens one itself, so that a site sees which site the request came from. A link opened
+in another Space has no referrer.
 
 `Address.sys.mjs` resolves what the user types in the address field with Gecko's address fixup
 and default search engine, as Firefox's address bar does. EmbedLite leaves the search service

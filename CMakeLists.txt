@@ -51,7 +51,7 @@ qt_add_executable(foxcult-browser src/main.cpp src/geckoview.cpp src/problem.cpp
     "${FOXCULT_GECKO}/view/src/runtime/qmozruntime_p.cpp")
 add_dependencies(foxcult foxcult-browser)
 pkg_get_variable(protocols wayland-protocols pkgdatadir)
-qt_generate_wayland_protocol_client_sources(foxcult-browser
+qt_generate_wayland_protocol_client_sources(foxcult-browser PRIVATE_CODE
     FILES "${protocols}/unstable/idle-inhibit/idle-inhibit-unstable-v1.xml")
 qt_add_resources(foxcult-browser browser PREFIX "/" FILES src/Browser.qml src/Chooser.qml
     src/Problem.qml)

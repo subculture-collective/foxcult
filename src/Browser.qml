@@ -104,6 +104,7 @@ Window {
     }
     function zoom(step) { page.commandAddOns({ command: "zoom", tab: tabId, step }) }
     onTabIdChanged: {
+        menu.close()
         offer.waiting = ""
         if (address.activeFocus || findText.activeFocus) focusPage()
         findBar.close()
@@ -111,7 +112,11 @@ Window {
         // Let both the tab ID and URL settle before moving focus.
         Qt.callLater(focusNewTab)
     }
+    // The page's menu goes when its tab moves on.
+    readonly property bool loading: selected?.loading ?? false
+    onLoadingChanged: if (loading) menu.close()
     onLoadedChanged: {
+        menu.close()
         if (!address.editing) address.reset()
         Qt.callLater(focusNewTab)
     }
@@ -913,15 +918,7 @@ Window {
         focus: true
         onSpaceCreated: container => host.openTab(container)
         onLeavePromptChanged: "request" in leavePrompt ? leave.open() : leave.close()
-        onAddOnMenu: entries => {
-            while (menu.count) {
-                const child = menu.menuAt(0)
-                if (child) menu.removeMenu(child)
-                else menu.removeItem(menu.itemAt(0))
-            }
-            menu.fill(entries)
-            menu.popup()
-        }
+        onPageMenu: clicked => menu.show(clicked)
     }
 
     // The part of the page area that the selected tab has.
@@ -1141,7 +1138,7 @@ Window {
             if (!tab) open()
             if (findText.text) find(true, backwards)
         }
-        readonly property bool loading: host.selected?.loading ?? false
+        readonly property bool loading: host.loading
         onLoadingChanged: if (loading) result = {} // It was about the page before.
         visible: tab > 0
         anchors { left: parent.left; right: sidebar.left; bottom: parent.bottom }
@@ -1508,7 +1505,7 @@ Window {
         }
     }
 
-    // Entries that add-ons put in the page's context menu.
+    // The entries of the page's context menu, the browser's own and those of add-ons.
     component AddOnEntry: MenuItem {
         id: addOnEntry
         contentItem: Label {
@@ -1516,7 +1513,9 @@ Window {
             rightPadding: addOnEntry.subMenu ? 20 : 0
             text: addOnEntry.text
             textFormat: Text.PlainText
-            opacity: addOnEntry.enabled ? 1 : 0.4
+            // Some desktop themes already grey a disabled entry's text, and fading it too would
+            // leave none.
+            color: addOnEntry.enabled ? addOnEntry.palette.windowText : "#8a8f98"
             elide: Text.ElideRight
             verticalAlignment: Text.AlignVCenter
         }
@@ -1525,17 +1524,21 @@ Window {
         id: addOnMenu
         delegate: AddOnEntry {}
         // Objects without a parent are garbage-collected, and addMenu() does not give them one.
+        // An entry has a function to call, or is an add-on's and has its number.
         function fill(entries) {
-            for (const { entry, kind, text, enabled, checkable, checked, entries: inner } of entries) {
+            for (const { entry, kind, text, enabled, checkable, checked, entries: inner,
+                         choose } of entries) {
                 if (kind === "menuseparator") {
-                    addItem(separators.createObject(addOnMenu))
+                    addItem(separators.createObject(addOnMenu.contentItem))
                 } else if (kind === "menu") {
                     const child = submenus.createObject(addOnMenu, { title: text, enabled })
                     child.fill(inner)
                     addMenu(child)
                 } else {
-                    const item = items.createObject(addOnMenu, { text, enabled, checkable, checked })
-                    item.triggered.connect(() => page.commandAddOns({ command: "chooseMenu", entry }))
+                    const item = items.createObject(addOnMenu.contentItem,
+                        { text, enabled, checkable: !!checkable, checked: !!checked })
+                    item.triggered.connect(choose ?? (() => page.commandAddOns({ command: "chooseMenu",
+                                                                                  entry })))
                     addItem(item)
                 }
             }
@@ -1551,6 +1554,61 @@ Window {
         onClosed: {
             host.focusPage()
             page.commandAddOns({ command: "closeMenu" })
+        }
+        function show(clicked) {
+            if (clicked.tab !== host.tabId) return
+            while (count) {
+                const child = menuAt(0)
+                if (child) removeMenu(child)
+                else removeItem(itemAt(0))
+            }
+            const entries = own(clicked)
+            if (entries.length && clicked.entries.length) entries.push({ kind: "menuseparator" })
+            fill([...entries, ...clicked.entries])
+            popup()
+        }
+        // The browser's own entries for what was clicked. Menu.sys.mjs keeps the addresses and
+        // the text, so these only say what to do with them.
+        function own({ menu: number, tab, link, image, field, selection, save }) {
+            const item = (text, choose, enabled = true) =>
+                ({ kind: "menuitem", text, choose, enabled: !!enabled })
+            const act = (action, details = {}) => () => page.commandAddOns(
+                Object.assign({ command: "menuAction", menu: number, action }, details))
+            const sections = []
+            if (link) {
+                const others = host.spaces.filter(space => !space.missing && !space.archived
+                    && space.container !== host.space.container)
+                sections.push([
+                    ...link.web ? [item("Open link in new tab", act("openLink"),
+                                        !host.space.missing),
+                        { kind: "menu", text: "Open link in", enabled: others.length > 0,
+                          entries: others.map(({ name, container }) =>
+                              item(name, act("openLink", { container, active: true }))) }] : [],
+                    item("Copy link", act("copyLink")),
+                    ...link.web ? [item("Save link…", act("saveLink"))] : []])
+            }
+            if (image) sections.push([
+                item("Open image in new tab", act("openImage"), image.web && !host.space.missing),
+                item("Copy image", act("copyImage"), image.copy),
+                item("Save image…", act("saveImage"), image.save)])
+            if (field) sections.push([
+                ...[["Undo", "undo"], ["Cut", "cut"], ["Copy", "copy"], ["Paste", "paste"],
+                    ["Select all", "selectAll"]].map(([text, edit]) =>
+                        item(text, act("edit", { edit }), field[edit]))])
+            if (selection) {
+                const short = selection.length > 24 ? selection.slice(0, 24).trim() + "…" : selection
+                sections.push([
+                    ...field ? [] : [item("Copy", act("copyText"))],
+                    item(`Search for “${short}”`, act("search"), !host.space.missing)])
+            }
+            if (!sections.length) sections.push([
+                item("Back", () => page.back(tab), host.selected?.canGoBack),
+                item("Forward", () => page.forward(tab), host.selected?.canGoForward),
+                item("Reload", () => page.reload(tab)),
+                item("Save page…", act("savePage"), save)])
+            // QML's JavaScript has no flatMap().
+            return sections.reduce((all, section) => all.length
+                ? all.concat({ kind: "menuseparator" }, section) : section, [])
         }
     }
 

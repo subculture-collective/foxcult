@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLoggingCategory>
@@ -834,10 +835,15 @@ void GeckoView::addOnEvent(const QVariantMap &event)
         m_popup = event["id"].toString();
         Q_EMIT popupChanged();
     } else if (type == "menu") {
-        Q_EMIT addOnMenu(event["entries"].toList());
+        Q_EMIT pageMenu(event);
     } else if (type == "open") {
         tabs->NewTab(event.value("url", "about:blank").toString().toUtf8().constData(),
                      ++m_persistent, false, !event["active"].toBool(), event["container"].toInt());
+    } else if (type == "copyImage") {
+        const QByteArray png = event["data"].toString().section(u',', 1).toLatin1();
+        const QImage image = QImage::fromData(QByteArray::fromBase64(png), "PNG");
+        if (!image.isNull())
+            QGuiApplication::clipboard()->setImage(image);
     } else if (type == "select") {
         tabs->SelectTab(event["tab"].toULongLong());
     } else if (type == "close") {
