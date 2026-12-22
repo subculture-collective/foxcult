@@ -436,12 +436,15 @@ which tabs, all without an engine. It needs Python 3. `tests/app.py` runs the re
 private headless Sway with its own home, and tests sound with a private PipeWire that has no real
 sound card. It needs Sway, wtype, grim, wl-clipboard, PipeWire, WirePlumber, pipewire-pulse, libpulse,
 qtengine, dbus, xdg-utils, openssl and nss. It takes about two minutes, because Gecko checks for
-add-on updates at most twice a minute. Its thirty-six parts run at the same time: `sessions`,
+add-on updates at most twice a minute. Its thirty-eight parts run at the same time: `sessions`,
 `arranging`, `closing`, `ordering`, `grouping`, `splitting`, `halves`, `filling`, `linking`,
 `sending`, `interrupting`, `showing`, `essentials`, `assigning`, `pages`, `suggesting`, `finding`,
 `addons`, `updates`, `saving`, `starting`, `menus`, `clicking`, `installing`, `theming`, `signing`,
 `warning`, `choosing`, `rebinding`, `explaining`, `layouts`, `hovering`, `ruling`, `granting`,
-`commanding` and `seeking`. Name one to run only that part, as in `tests/app.py build "" pages`.
+`commanding`, `seeking`, `accounts` and `identities`. Name one to run only that part, as in
+`tests/app.py build "" pages`. `accounts` and `identities` follow the logins of two Spaces through
+Essentials, tab search, a layout, restarts, links at launch and a lost container. After each step they
+check that the server saw exactly the expected requests, each with the right login.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.
