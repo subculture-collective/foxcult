@@ -136,6 +136,22 @@ PAGES = {
               "setInterval(() => document.title = `load ${load} tick ${++ticks}`, 300);"
               "onclick = () => { while (true); }</script>",
 }
+# A half of a split view. Its title says what was typed in it, and whether it fills the screen. It
+# asks for the location once the test says so.
+PAGES["/half"] = (
+    "<body style='margin:0'><input id=field style='position:fixed;left:20px;top:150px;width:200px;"
+    "height:30px'><input type=file style='position:fixed;left:20px;top:200px'>"
+    "<button id=fill style='position:fixed;left:20px;top:300px;width:200px;height:30px' "
+    "onclick='document.documentElement.requestFullscreen()'>fill</button><script>"
+    "const name = location.search.slice(1);"
+    "document.body.style.background = {one: '#574177', two: '#21564c', three: '#7a4b21'}[name];"
+    "let answer = ''; const show = () => document.title = [name, field.value, answer,"
+    "document.fullscreenElement && 'full'].filter(Boolean).join(' ');"
+    "field.oninput = document.onfullscreenchange = show; show();"
+    "const wait = setInterval(async () => { if (await (await fetch('/asks?' + name)).text()) {"
+    "clearInterval(wait); navigator.geolocation.getCurrentPosition(() => {},"
+    "() => { answer = 'refused'; show() }) } }, 200)</script>")
+ASKS = set()  # The names of the halves that are to ask for the location.
 # What the page's menu is used on, at these places in the window, which has the page from y = 40.
 # The page changes its first link and its picture just after a right click.
 PAGES["/menu"] = (
@@ -351,6 +367,9 @@ class Server(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlparse(self.path)
+        if url.path == "/asks":
+            self.send("text/plain", b"yes" if url.query in ASKS else b"")
+            return
         if url.path in ("/file", "/private", "/endless"):
             query = parse_qs(url.query)
             if url.path == "/private" and "user=Work" not in (self.headers["Cookie"] or ""):
@@ -2842,6 +2861,153 @@ def splitting():
         close_window(browser)
 
 
+def halves():
+    def both(left=ONE, right=TWO):
+        def shown():
+            at = pixels("halves")
+            return near(at(280, 500), left) and near(at(580, 500), right)
+        wait("both halves", shown, 10)
+    def selected(name):
+        titled(rf"{name} — Foxcult")
+    def other():
+        keys("-k", "F6")
+    def type_at(x, text):
+        click(x, FIELD_AT)
+        keys(text)
+
+    FIELD_AT = 43 + 165  # The field in a half, and the button that fills the screen.
+    FILL_AT = 43 + 315
+    BLOCK, CHOOSE, RELOAD_LEFT, RELOAD_RIGHT = (463, 99), (429, 99), (149, 290), (451, 290)
+    elsewhere = site.replace("127.0.0.1", "localhost")
+    with foxcult() as browser:
+        first_tab()
+        visit("/half?one")
+        selected("one")
+        new_tab()
+        go(elsewhere + "/half?two")
+        selected("two")
+        click(*tab(0))
+        selected("one")
+        tab_menu(1, 4)  # Show beside current tab
+        selected("two")
+        both()
+
+        type_at(400, "right")
+        selected("two right")
+        type_at(100, "left")
+        selected("one left")
+        other()
+        selected("two right")
+        keys("er")  # The caret is where it was.
+        selected("two righter")
+        other()
+        selected("one left")
+        keys("-M", "ctrl", "l", "-m", "ctrl")
+        keys("-k", "Escape")
+        keys("x")
+        selected("one leftx")
+        session.pointer.move(300, 300)
+        session.pointer.event(2, "II", 0x110, 1)
+        session.pointer.move(330, 300)
+        session.pointer.event(2, "II", 0x110, 0)
+        keys("y")  # Resizing keeps the keyboard where it was.
+        selected("one leftxy")
+        session.pointer.move(330, 300)
+        session.pointer.event(2, "II", 0x110, 1)
+        session.pointer.move(300, 300)
+        session.pointer.event(2, "II", 0x110, 0)
+        print("PASS F6 and clicks move between the halves, and typing stays in the one in use")
+
+        other()
+        selected("two righter")
+        visit("/half?three")
+        selected("three")
+        back()
+        titled("two.* — Foxcult")
+        other()
+        selected("one leftxy")
+        other()
+        visit("/half?three")
+        selected("three")
+        other()
+        selected("one leftxy")
+        session.pointer.move(450, 450)
+        for down in (1, 0):
+            session.pointer.event(2, "II", 0x113, down)  # The mouse's back button.
+        titled("two.* — Foxcult")
+        other()
+        selected("one leftxy")
+        print("PASS Back goes back in one half, by the keyboard or the mouse over it")
+
+        ASKS.add("two")
+        def question(shown):
+            def check():
+                at = pixels("other-asks")
+                return near(at(590, 48), QUESTION) == shown and near(at(290, 48), ONE)
+            wait(f"a question {'on' if shown else 'gone from'} the right half", check, 10)
+        question(True)
+        selected("one leftxy")  # The selection stays until the user takes it there.
+        time.sleep(1.2)  # The yes button ignores clicks at first.
+        click(*BLOCK)
+        titled("two.* refused — Foxcult")
+        question(False)
+        ASKS.clear()
+        print("PASS a half that asks says so on itself, and the answer reaches its tab")
+
+        go(elsewhere + "/half?two")
+        selected("two")
+        click(400, 43 + 212)  # Browse
+        chooser()
+        other()
+        selected("one leftxy")
+        chooser(False)
+        question(True)  # It now waits on its own half.
+        click(*CHOOSE)
+        selected("two")
+        chooser()
+        keys("-k", "Escape")
+        chooser(False)
+        question(False)
+        print("PASS a half's file chooser waits on it, and comes back with it")
+
+        kill_pages(browser)
+        def stopped(*places):
+            wait("the notices", lambda: all(
+                near(pixels("stopped")(*place), START) for place in places), 10)
+        stopped((280, 500), (580, 500))
+        click(*RELOAD_LEFT)
+        selected("one")
+        both(ONE, START)
+        click(*RELOAD_RIGHT)
+        selected("two")
+        both()
+        print("PASS each stopped half says so, and reloads")
+
+        def filled(color, name):
+            titled(rf"{name}.* full — Foxcult")
+            def shown():
+                at = pixels("half-filled")
+                return all(near(at(*place), color) for place in ((4, 4), (1195, 795), (600, 700)))
+            wait("one half on the whole screen", shown, 10)
+        def restored(name):
+            titled(rf"{name}(?!.*full).* — Foxcult")
+            both()
+        for x, name, color in (100, "one", ONE), (400, "two", TWO):
+            other_name = "two" if name == "one" else "one"
+            click(400 if name == "one" else 100, 500)  # Select the other half first.
+            selected(f"{other_name}.*")
+            click(x, FILL_AT)
+            filled(color, name)
+            keys("-k", "Escape")
+            restored(name)
+            keys("-k", "Return")  # The button still has the keyboard.
+            filled(color, name)
+            keys("-k", "Escape")
+            restored(name)
+        print("PASS either half fills the screen, and Escape brings back both, with the same one in use")
+        close_window(browser)
+
+
 def filling():
     def filled(names, colors=(ONE, ONE)):
         """Wait until the page has the whole screen, and Foxcult's notice has gone if it was there."""
@@ -3943,6 +4109,16 @@ def signing():
         finish()
         visit("/shop?own")
         title("blocked")
+        tab_menu(1, 4)  # Show beside current tab
+        title("600x480 at 1x")
+        wait("question on the other half", lambda: near(pixels("asked")(290, 48), QUESTION), 10)
+        time.sleep(1.2)  # Open ignores clicks at first.
+        click(240, 99)
+        title("sign in")
+        finish()
+        tab_menu(0, 4)  # End split view
+        visit("/shop?own")
+        title("blocked")
         asked()
         answer(REMEMBER, NO)
         asked(False)
@@ -4083,9 +4259,8 @@ def theming():
 
 # Each part has its own home, server and compositor, so they run at the same time.
 PARTS = [sessions, arranging, closing, ordering, grouping, linking, sending, interrupting, showing,
-         essentials, assigning, pages, finding, addons, updates, saving, starting, splitting, filling,
-         menus, clicking, installing, theming,
-         signing]
+         essentials, assigning, pages, finding, addons, updates, saving, starting, splitting, halves,
+         filling, menus, clicking, installing, theming, signing]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
