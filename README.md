@@ -42,6 +42,10 @@ the current Space. A duplicate or reopened tab stays in its Space, keeps its Bac
 history and loads its page again, without what you had typed there. Foxcult remembers the last 100
 closed tabs until you close it, and only `http` and `https` pages.
 
+Drag a tab in the sidebar to move it, or press Ctrl+Shift+PageUp or Ctrl+Shift+PageDown to move the
+selected one. **Pin tab** in the menu keeps a tab above the others in its Space and hides its close
+button. Pinned tabs move among themselves. The order and the pins are saved with the tabs.
+
 **Open a copy in**, in the same menu, opens the tab's address in another Space, with that Space's
 logins. Only the address goes along, and your tab stays as it is. A Space whose container is missing
 is not offered.
@@ -75,6 +79,7 @@ If a page's process stops, the page says so. **Reload** starts it again, without
 | New tab in the current Space | Ctrl+T |
 | Close the tab | Ctrl+W |
 | Reopen the tab last closed in the current Space | Ctrl+Shift+T |
+| Move the tab up or down | Ctrl+Shift+PageUp, Ctrl+Shift+PageDown |
 | Enter an address or a search | Ctrl+L |
 | Return to the page | Escape |
 | Back, Forward | Alt+Left, Alt+Right |
@@ -140,9 +145,9 @@ tests/app.py build [SCREENSHOT_DIRECTORY [PART]]
 
 CTest checks the launcher and the profile rules without an engine. `tests/app.py` runs the
 real browser in a private headless Sway with its own home. It needs Sway, wtype, grim and wl-clipboard, and
-takes about two minutes, because Gecko checks for add-on updates at most twice a minute. Its six
-parts run at the same time: `sessions`, `arranging`, `closing`, `pages`, `addons` and `updates`.
-Name one to run only that part, as in `tests/app.py build "" pages`.
+takes about two minutes, because Gecko checks for add-on updates at most twice a minute. Its seven
+parts run at the same time: `sessions`, `arranging`, `closing`, `ordering`, `pages`, `addons` and
+`updates`. Name one to run only that part, as in `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.

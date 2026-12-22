@@ -277,13 +277,25 @@ def tab(number):
 
 
 def tab_menu(number, item):
-    """Right-click a tab and choose Duplicate tab (0), Open a copy in (1), Close tab (2) or Reopen
-    closed tab (3)."""
+    """Right-click a tab and choose Duplicate tab (0), Open a copy in (1), Pin or Unpin tab (2),
+    Close tab (3) or Reopen closed tab (4)."""
     x, y = tab(number)
     click(x, y, right=True)
     time.sleep(0.5)
     pixels(f"tab-menu-{item}")
     click(x, y + 15 + 29 * item)
+
+
+def drag(number, target, meanwhile=lambda: None, start=None):
+    """Drag one of the current Space's tabs onto another."""
+    session.pointer.move(*(start or tab(number)))
+    session.pointer.event(2, "II", 0x110, 1)
+    for x, y in (start or tab(number), tab(target)):
+        session.pointer.move(x, y + 12)
+    meanwhile()
+    pixels("drag")
+    session.pointer.event(2, "II", 0x110, 0)
+    time.sleep(0.5)
 
 
 def back():
@@ -754,10 +766,10 @@ def closing():
         click(*tab(2))
         title("plain")
         print("PASS a duplicate has the same history and Space as its tab, which stays as it was")
-        tab_menu(0, 2)
+        tab_menu(0, 3)
         time.sleep(1)
         title("plain")
-        tab_menu(0, 3)
+        tab_menu(0, 4)
         time.sleep(1.5)
         back()
         title("login user=Personal")
@@ -796,6 +808,132 @@ def closing():
     assert sorted(pages) == sorted([
         (2, "/login?user=Work"), (2, "/who"), (2, "/who"), (1, "/who"), (1, "/plain"), (1, "/who"),
         (1, "/login?user=Personal")]), pages
+
+
+def ordering():
+    def saved(container=2):
+        """The current page of each of a Space's saved tabs, and whether it is pinned."""
+        return [(tab["history"][tab["index"]]["url"].removeprefix(site), tab["pinned"])
+                for tab in json.loads((profile / "session.json").read_text())["tabs"]
+                if tab["container"] == container]
+    def arranged(*tabs):
+        wait(f"tabs {tabs}", lambda: saved() == [*tabs], 20)
+
+    with foxcult() as browser:
+        title("", 60)
+        time.sleep(2)
+        # Open the tabs of two Spaces by turns.
+        space("Personal")
+        title("")
+        visit("/login?user=Personal")
+        title("login user=Personal")
+        space("Work")
+        title("")
+        visit("/plain")
+        title("plain")
+        space("Personal")
+        title("login user=Personal")
+        new_tab()
+        visit("/who")
+        title("who user=Personal")
+        space("Work")
+        title("plain")
+        new_tab()
+        visit("/who")
+        title("who")
+        visit("/plain")  # Going back tells this one from the first.
+        title("plain")
+        new_tab()
+        visit("/link")
+        title("link")
+        drag(2, 0)
+        click(*tab(2))
+        title("plain")
+        keys("-M", "ctrl", "-M", "shift", "-k", "Prior", "-m", "shift", "-m", "ctrl")
+        click(*tab(1))
+        back()
+        title("who")
+        arranged(("/link", False), ("/who", False), ("/plain", False))
+        print("PASS dragging and Ctrl+Shift+PageUp move a tab, also past one with the same title")
+
+        tab_menu(2, 2)  # Pin
+        arranged(("/plain", True), ("/link", False), ("/who", False))
+        drag(1, 0)
+        drag(0, 2)
+        click(*tab(0))
+        title("plain")
+        click(*tab(1))
+        title("link")
+        click(*tab(2))
+        title("who")
+        drag(1, 2, meanwhile=close_tab)
+        title("link")
+        undo()
+        title("who")
+        arranged(("/plain", True), ("/link", False), ("/who", False))
+        print("PASS a pinned tab stays above the others, and dropping a tab on a closed one does "
+              "nothing")
+        tab_menu(0, 0)  # Duplicate
+        arranged(("/plain", True), ("/link", False), ("/who", False), ("/plain", False))
+        close_tab()
+        title("who")
+        tab_menu(0, 3)  # Close
+        arranged(("/link", False), ("/who", False))
+        undo()
+        title("plain")
+        undo()
+        title("plain")
+        arranged(("/plain", True), ("/link", False), ("/who", False), ("/plain", False))
+        close_tab()
+        title("plain")
+        click(*tab(2))
+        title("who")
+        print("PASS a duplicate of a pinned tab is not pinned, and a reopened one is pinned again")
+        close_window(browser)
+
+    with foxcult() as browser:
+        title("who", 60)
+        arranged(("/plain", True), ("/link", False), ("/who", False))
+        click(*tab(0))
+        title("plain")
+        tab_menu(0, 2)  # Unpin
+        drag(0, 2)
+        arranged(("/link", False), ("/who", False), ("/plain", False))
+        click(*tab(0))
+        title("link")
+        time.sleep(0.5)
+        click(300, 300)
+        title("who")
+        arranged(("/link", False), ("/who", False), ("/who", False), ("/plain", False))
+        click(*tab(3))
+        title("plain")
+        assert saved(1) == [("/login?user=Personal", False), ("/who", False)], saved(1)
+        print("PASS a relaunch keeps the order and the pins, and a link's new tab opens below its own")
+        close_window(browser)
+
+    many = json.loads((profile / "session.json").read_text())
+    many["tabs"] = [{"container": 2, "index": 0, "used": number, "history": [
+        {"url": f"{site}/login?user={number}", "title": ""}]} for number in range(12)]
+    (profile / "session.json").write_text(json.dumps(many))
+    with foxcult() as browser:
+        title("login user=11", 60)
+        time.sleep(1)
+        click(700, 440 - 56)  # The last row but one.
+        title("login user=10")
+        click(700, 440)
+        title("login user=11")
+        print("PASS a long list shows the selected tab and stays where it is when a tab changes")
+        # Take the last tab, scroll its row out of view and drop it on the first.
+        def scroll():
+            session.pointer.wheel(-60)
+            time.sleep(1)
+            session.pointer.move(*tab(0))
+        drag(0, 0, start=(700, 440), meanwhile=scroll)
+        arranged(*[(f"/login?user={number}", False) for number in (11, *range(11))])
+        click(*tab(1))
+        title("login user=0")
+        print("PASS a tab can be dragged through a long list with the wheel")
+        close_window(browser)
 
 
 def pages():
@@ -1158,7 +1296,7 @@ def updates():
 
 
 # Each part has its own home, server and compositor, so they run at the same time.
-PARTS = [sessions, arranging, closing, pages, addons, updates]
+PARTS = [sessions, arranging, closing, ordering, pages, addons, updates]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

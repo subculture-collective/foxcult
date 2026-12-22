@@ -71,6 +71,9 @@ public:
     Q_INVOKABLE void reopenTab(int container);
     Q_INVOKABLE bool hasClosed(int container) const;
     Q_INVOKABLE void duplicateTab(quint64 tab);
+    // Moves a tab to the place of another one in the same Space, if both are pinned or neither is.
+    Q_INVOKABLE void moveTab(quint64 tab, quint64 target);
+    Q_INVOKABLE void pinTab(quint64 tab, bool pinned);
     bool reopen() const { return m_reopen; }
     void setReopen(bool reopen);
 
@@ -119,6 +122,7 @@ private:
     void ChromeTabSessionDestroyed() override { m_selected = 0; }
 
     void addOnEvent(const QVariantMap &event);
+    qsizetype tabAt(quint64 tab) const;
     qsizetype spaceAt(int container) const;
     bool opens(int container) const;
     bool archived(int container) const;
@@ -140,7 +144,8 @@ private:
     QMozRuntime *m_runtime = nullptr;
     mozilla::embedlite::EmbedLiteWindow *m_window = nullptr;
     std::atomic<quint64> m_epoch = 0;
-    QVariantList m_tabs;
+    QVariantList m_tabs; // In the host's own order, pinned ones first.
+    QSet<quint64> m_pinned;
     QVariantMap m_leavePrompt;
     QVariantMap m_addOns;
     QVariantMap m_buttons;

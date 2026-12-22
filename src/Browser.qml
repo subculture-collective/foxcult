@@ -77,6 +77,8 @@ Window {
             address.selectAll()
         }
     }
+    Shortcut { sequence: "Ctrl+Shift+PgUp"; onActivated: list.moveSelected(-1) }
+    Shortcut { sequence: "Ctrl+Shift+PgDown"; onActivated: list.moveSelected(1) }
     Shortcut { sequence: "Ctrl+Shift+A"; onActivated: addOns.open() }
     Shortcut { sequence: "Alt+Left"; onActivated: page.back(host.tabId) }
     Shortcut { sequence: "Alt+Right"; onActivated: page.forward(host.tabId) }
@@ -320,14 +322,50 @@ Window {
             onClicked: host.openTab(host.space.container)
         }
         ListView {
+            id: list
+            readonly property int rowHeight: 56
+            readonly property var rows: page.tabs.filter(
+                tab => host.spaceOf(tab).container === host.space.container)
+            // The row being dragged, and the one under the pointer. The rows stay as they are until
+            // the drop, so that a page loading elsewhere does not end the drag.
+            property int from: -1
+            property int to: -1
+            property var shown // The selected tab, once it was scrolled into view.
+            onRowsChanged: refresh()
+            onFromChanged: refresh()
+            function refresh() {
+                if (from >= 0) return
+                const y = contentY
+                model = rows // This scrolls to the top.
+                forceLayout()
+                contentY = Math.max(0, Math.min(y, contentHeight - height))
+                const selected = rows.findIndex(tab => tab.active)
+                if (selected < 0 || rows[selected].id === shown) return
+                shown = rows[selected].id
+                positionViewAtIndex(selected, ListView.Contain)
+            }
+            function drop() {
+                const tab = model[from].id
+                const target = model[to].id
+                from = -1
+                page.moveTab(tab, target)
+            }
+            function moveSelected(step) {
+                const at = rows.findIndex(tab => tab.id === host.tabId)
+                const target = rows[at + step]
+                if (!target || target.pinned !== rows[at].pinned) return
+                shown = undefined // Follow it.
+                page.moveTab(host.tabId, target.id)
+            }
             anchors { top: create.bottom; bottom: reopen.top; left: parent.left; right: parent.right }
             clip: true
-            model: page.tabs.filter(tab => host.spaceOf(tab).container === host.space.container)
             delegate: Rectangle {
                 id: row
                 required property var modelData
+                required property int index
                 width: ListView.view.width
-                height: 56
+                height: list.rowHeight
+                opacity: list.from === index ? 0.5 : 1
                 color: modelData.active ? "#31435a" : "#171c26"
                 Column {
                     anchors { left: parent.left; leftMargin: 10; right: close.left; verticalCenter: parent.verticalCenter }
@@ -340,23 +378,24 @@ Window {
                     }
                     Text {
                         width: parent.width
-                        text: row.modelData.url
+                        text: (row.modelData.pinned ? "Pinned · " : "") + row.modelData.url
                         textFormat: Text.PlainText
                         color: "#acbcd2"
                         font.pixelSize: 11
                         elide: Text.ElideRight
                     }
                 }
-                MouseArea {
-                    anchors.fill: parent
-                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    onClicked: mouse => {
-                        if (mouse.button === Qt.RightButton) tabMenu.show(row.modelData)
-                        else page.selectTab(row.modelData.id)
-                    }
+                Rectangle {
+                    visible: list.from >= 0 && list.to === row.index && list.from !== list.to
+                             && list.model[list.from].pinned === row.modelData.pinned
+                    anchors { left: parent.left; right: parent.right }
+                    y: list.to > list.from ? parent.height - height : 0
+                    height: 3
+                    color: "#7aa2f7"
                 }
                 ToolButton {
                     id: close
+                    visible: !row.modelData.pinned
                     anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                     text: "×"
                     palette.buttonText: "#f1f5fa"
@@ -365,16 +404,57 @@ Window {
                     onClicked: page.closeTab(row.modelData.id)
                 }
             }
+            // One area behind all rows, because a row is made again whenever a tab changes and goes
+            // away when it scrolls out of view.
+            MouseArea {
+                property var pressedTab
+                property real start: 0
+                function rowAt(y) {
+                    return Math.max(0, Math.min(list.count - 1, Math.floor(y / list.rowHeight)))
+                }
+                parent: list.contentItem
+                z: -1
+                width: list.width
+                height: list.count * list.rowHeight
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                preventStealing: true // Dragging moves a tab. The wheel scrolls.
+                onPressed: mouse => {
+                    if (mouse.button === Qt.RightButton) {
+                        if (list.from < 0) tabMenu.show(list.model[rowAt(mouse.y)])
+                        return
+                    }
+                    pressedTab = list.model[rowAt(mouse.y)].id
+                    start = mouse.y
+                }
+                onPositionChanged: mouse => {
+                    if (list.from < 0 && pressedButtons & Qt.LeftButton
+                        && Math.abs(mouse.y - start) >= Qt.styleHints.startDragDistance)
+                        list.from = list.rows.findIndex(tab => tab.id === pressedTab)
+                    list.to = rowAt(mouse.y)
+                }
+                onReleased: mouse => {
+                    if (mouse.button !== Qt.LeftButton) return
+                    if (list.from < 0) {
+                        page.selectTab(pressedTab)
+                        return
+                    }
+                    list.to = rowAt(mouse.y)
+                    list.drop()
+                }
+                onCanceled: list.from = -1
+            }
         }
         // Not in the rows, which are made again whenever a tab changes.
         Menu {
             id: tabMenu
             property var tab
             property string url
+            property bool pinned: false
             property bool closed: false
             function show(row) {
                 tab = row.id
                 url = row.url
+                pinned = row.pinned
                 closed = page.hasClosed(host.space.container)
                 popup()
             }
@@ -398,6 +478,10 @@ Window {
                         onTriggered: page.newTab(modelData.container, tabMenu.url)
                     }
                 }
+            }
+            MenuItem {
+                text: tabMenu.pinned ? "Unpin tab" : "Pin tab"
+                onTriggered: page.pinTab(tabMenu.tab, !tabMenu.pinned)
             }
             MenuItem {
                 text: "Close tab"

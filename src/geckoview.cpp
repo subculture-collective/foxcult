@@ -132,10 +132,8 @@ void GeckoView::reopenTab(int container)
             continue;
         // A blank tab that is alone in the Space, as after its last tab closed, makes way.
         const quint64 alone = lastUsed(container, m_selected) ? 0 : m_selected;
-        const bool blank = std::any_of(m_tabs.cbegin(), m_tabs.cend(), [&](const QVariant &item) {
-            const QVariantMap tab = item.toMap();
-            return tab["id"].toULongLong() == alone && tab["url"].toString() == "about:blank";
-        });
+        const qsizetype at = tabAt(alone);
+        const bool blank = at >= 0 && m_tabs[at].toMap()["url"].toString() == "about:blank";
         if (restoreTabs({m_closed.takeAt(i)}, 0) && blank)
             closeTab(alone);
         return;
@@ -151,12 +149,11 @@ bool GeckoView::hasClosed(int container) const
 
 void GeckoView::duplicateTab(quint64 id)
 {
-    const auto found = std::find_if(m_tabs.cbegin(), m_tabs.cend(), [id](const QVariant &item) {
-        return item.toMap()["id"].toULongLong() == id;
-    });
-    if (!m_selected || found == m_tabs.cend())
+    const qsizetype at = tabAt(id);
+    if (!m_selected || at < 0)
         return;
-    const QVariantMap tab = found->toMap();
+    QVariantMap tab = m_tabs[at].toMap();
+    tab["pinned"] = false;
     const int container = tab["container"].toInt();
     if (!opens(container))
         return;
@@ -164,6 +161,49 @@ void GeckoView::duplicateTab(quint64 id)
         restoreTabs({saved}, 0);
     else
         newTab(container);
+}
+
+static bool pinned(const QVariant &tab)
+{
+    return tab.toMap()["pinned"].toBool();
+}
+
+void GeckoView::moveTab(quint64 tab, quint64 target)
+{
+    const qsizetype from = tabAt(tab);
+    const qsizetype to = tabAt(target);
+    if (from < 0 || to < 0 || pinned(m_tabs[from]) != pinned(m_tabs[to])
+        || m_tabs[from].toMap()["container"] != m_tabs[to].toMap()["container"])
+        return;
+    m_tabs.move(from, to);
+    Q_EMIT tabsChanged();
+    saveSession();
+}
+
+void GeckoView::pinTab(quint64 id, bool pin)
+{
+    const qsizetype at = tabAt(id);
+    if (at < 0)
+        return;
+    QVariantMap tab = m_tabs[at].toMap();
+    tab["pinned"] = pin;
+    m_tabs[at] = tab;
+    if (pin)
+        m_pinned.insert(id);
+    else
+        m_pinned.remove(id);
+    std::stable_partition(m_tabs.begin(), m_tabs.end(), pinned);
+    Q_EMIT tabsChanged();
+    saveSession();
+}
+
+qsizetype GeckoView::tabAt(quint64 id) const
+{
+    for (qsizetype i = 0; i < m_tabs.size(); ++i) {
+        if (m_tabs[i].toMap()["id"].toULongLong() == id)
+            return i;
+    }
+    return -1;
 }
 
 bool GeckoView::load(quint64 tab, const QString &address)
@@ -508,7 +548,7 @@ QJsonObject GeckoView::reopenable(const QJsonObject &tab) const
     if (index < 0)
         return {};
     return {{"container", container}, {"index", index}, {"history", kept},
-            {"used", tab["used"].toDouble()}};
+            {"used", tab["used"].toDouble()}, {"pinned", tab["pinned"].toBool()}};
 }
 
 // What it takes to reopen a listed tab. Empty if its page cannot be reopened.
@@ -530,6 +570,7 @@ QJsonObject GeckoView::savedTab(const QVariantMap &tab) const
     }
     history["container"] = tab["container"].toInt();
     history["used"] = m_used.value(tab["id"].toULongLong());
+    history["pinned"] = tab["pinned"].toBool();
     return reopenable(history);
 }
 
@@ -671,17 +712,26 @@ void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChrome
     const bool switched = selected != m_selected;
     m_selected = selected;
     const QVariantList before = std::exchange(m_tabs, {});
-    QSet<quint64> open;
+    QList<quint64> order;
+    for (const QVariant &tab : before)
+        order.append(tab.toMap()["id"].toULongLong());
+    QHash<quint64, QVariantMap> open;
     bool prompting = false;
     for (uint32_t i = 0; i < count; ++i) {
         const bool active = tabs[i].id == selected;
         if (active)
             m_container = tabs[i].userContextId;
         prompting |= tabs[i].id == m_leavePrompt["tab"].toULongLong();
-        open.insert(tabs[i].id);
-        if (!m_used.contains(tabs[i].id))
-            m_used[tabs[i].id] = m_restored.value(tabs[i].persistentId)["used"].toDouble();
-        m_tabs.append(QVariantMap{
+        if (!order.contains(tabs[i].id)) {
+            const QJsonObject restored = m_restored.value(tabs[i].persistentId);
+            m_used[tabs[i].id] = restored["used"].toDouble();
+            if (restored["pinned"].toBool())
+                m_pinned.insert(tabs[i].id);
+            // After the tab that opened it, or else last.
+            const qsizetype opener = order.indexOf(tabs[i].openerId);
+            order.insert(opener < 0 ? order.size() : opener + 1, tabs[i].id);
+        }
+        open[tabs[i].id] = QVariantMap{
             {"id", QVariant::fromValue<quint64>(tabs[i].id)},
             {"persistent", QVariant::fromValue<quint64>(tabs[i].persistentId)},
             {"discarded", tabs[i].discarded},
@@ -689,8 +739,14 @@ void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChrome
             {"title", QString::fromUtf16(tabs[i].title)},
             {"url", QString::fromUtf8(tabs[i].location)},
             {"container", tabs[i].userContextId}, {"active", active},
-            {"canGoBack", tabs[i].canGoBack}, {"canGoForward", tabs[i].canGoForward}});
+            {"pinned", m_pinned.contains(tabs[i].id)},
+            {"canGoBack", tabs[i].canGoBack}, {"canGoForward", tabs[i].canGoForward}};
     }
+    for (const quint64 id : std::as_const(order)) {
+        if (open.contains(id))
+            m_tabs.append(open[id]);
+    }
+    std::stable_partition(m_tabs.begin(), m_tabs.end(), pinned);
     for (const QVariant &item : before) {
         const QVariantMap tab = item.toMap();
         // Gecko empties the tab list as it stops.
@@ -704,6 +760,7 @@ void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChrome
     const auto closed = [&open](auto item) { return !open.contains(item.key()); };
     m_history.removeIf(closed);
     m_used.removeIf(closed);
+    m_pinned.removeIf([&open](quint64 id) { return !open.contains(id); });
     if (switched && selected)
         m_used[selected] = ++m_clock;
     Q_EMIT tabsChanged();

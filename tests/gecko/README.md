@@ -223,6 +223,10 @@ its title changes. EmbedLite keeps that history only for a restored tab that has
 The host saves the tabs in `session.json` in the profile and passes them to `RestoreTabs` at the
 next launch. `used` orders the tabs by when each was last selected.
 
+The host keeps the order of the tabs and which are pinned. Gecko cannot move a tab's browser without
+loading its page again. Add-ons therefore see the tabs in Gecko's order until the next launch, and
+none of them as pinned.
+
 `Spaces.sys.mjs` makes, renames and repairs the containers behind Spaces with Gecko's
 `ContextualIdentityService`, and sends the host the list of containers whenever one changes. The host
 keeps which containers are Spaces, in order, in `session.json`. A Space whose container is gone stays
