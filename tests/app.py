@@ -191,7 +191,7 @@ class Server(BaseHTTPRequestHandler):
         LOGINS.append(self.headers["Cookie"])
         self.send_response(200 if url.path in PAGES else 404)
         self.send_header("Content-Type", "text/html; charset=utf-8")
-        if url.path not in ("/icon", "/who"):  # Gecko keeps these two as they are for Back.
+        if url.path != "/icon":  # Gecko keeps this one as it is for Back.
             self.send_header("Cache-Control", "no-store")
         if url.path == "/sound":  # Such a page never shares its tab's browsing context.
             self.send_header("Cross-Origin-Opener-Policy", "same-origin")
@@ -260,10 +260,16 @@ def titled(pattern):
 
 
 SPACES = ["Work", "Personal", "Unassigned"]  # The sidebar's Spaces, top to bottom.
+ESSENTIALS = []  # The names of the Essentials, which take a row above the Spaces.
+
+
+def below(y):
+    """Where something in the sidebar is, given its place without Essentials."""
+    return y + 36 * bool(ESSENTIALS)
 
 
 def space(name):
-    click(700, 58 + 36 * SPACES.index(name))
+    click(700, below(58 + 36 * SPACES.index(name)))
 
 
 def new_space(name):
@@ -318,12 +324,12 @@ def undo():
 
 def tab(number):
     """The middle of one of the current Space's tabs in the sidebar."""
-    return 700, 118 + 36 * len(SPACES) + 56 * number
+    return 700, below(118 + 36 * len(SPACES) + 56 * number)
 
 
 def tab_menu(number, item):
     """Right-click a tab and choose Duplicate tab (0), Open a copy in (1), Pin or Unpin tab (2),
-    Close tab (3) or Reopen closed tab (4)."""
+    Add to Essentials (3), Close tab (4) or Reopen closed tab (5)."""
     x, y = tab(number)
     click(x, y, right=True)
     time.sleep(0.5)
@@ -815,10 +821,10 @@ def closing():
         click(*tab(2))
         title("plain")
         print("PASS a duplicate has the same history and Space as its tab, which stays as it was")
-        tab_menu(0, 3)
+        tab_menu(0, 4)
         time.sleep(1)
         title("plain")
-        tab_menu(0, 4)
+        tab_menu(0, 5)
         time.sleep(1.5)
         back()
         title("login user=Personal")
@@ -926,7 +932,7 @@ def ordering():
         arranged(("/plain", True), ("/link", False), ("/who", False), ("/plain", False))
         close_tab()
         title("who")
-        tab_menu(0, 3)  # Close
+        tab_menu(0, 4)  # Close
         arranged(("/link", False), ("/who", False))
         undo()
         title("plain")
@@ -1188,6 +1194,145 @@ def showing():
             wait("no sound button", lambda: not button(2, False))
             print("PASS a tab that plays sound can be muted without selecting it, and stays muted")
         close_window(browser)
+
+
+def essentials():
+    def essential(number):
+        return 618 + 36 * number, 58
+    def looks(*colors):
+        def shown():
+            at = pixels("essentials")
+            return all(near(at(essential(i)[0] - 6, essential(i)[1] - 5), color)
+                       for i, color in enumerate(colors))
+        wait(f"Essentials {colors}", shown, 10)
+    def edit(number, *typed):
+        """Open an Essential's editor, where Tab goes from the name to the address, Move left,
+        Move right and Remove."""
+        click(*essential(number), right=True)
+        time.sleep(0.5)
+        pixels("essential-editor")
+        keys(*typed)
+        time.sleep(0.5)
+    def saved():
+        return json.loads((profile / "session.json").read_text())
+    tabbed = ("-k", "Tab")
+    everything = ("-M", "ctrl", "a", "-m", "ctrl")
+
+    with foxcult() as browser:
+        title("", 60)
+        time.sleep(2)
+        space("Personal")
+        title("")
+        visit("/login?user=Personal")
+        title("login user=Personal")
+        space("Work")
+        title("")
+        visit("/login?user=Work")
+        title("login user=Work")
+        visit("/who")
+        title("who user=Work")
+        tab_menu(0, 3)
+        time.sleep(0.5)
+        pixels("new-essential")
+        keys("Account", "-k", "Return")
+        ESSENTIALS.append("Account")
+        looks(LETTER)
+        LOGINS.clear()
+        new_tab()
+        click(*essential(0))
+        title("who user=Work")
+        assert not LOGINS, LOGINS
+        space("Personal")
+        title("login user=Personal")
+        click(*essential(0))
+        click(*essential(0))  # Before the tab is there.
+        title("who user=Personal")
+        assert LOGINS == ["user=Personal"], LOGINS
+        click(*essential(0))
+        click(*tab(0))
+        title("login user=Personal")
+        click(*essential(0))
+        title("who user=Personal")
+        assert LOGINS == ["user=Personal"], LOGINS
+        print("PASS an Essential opens one tab in each Space, with that Space's login")
+
+        close_tab()
+        title("login user=Personal")
+        click(*essential(0))
+        title("who user=Personal")
+        assert LOGINS == ["user=Personal"] * 2, LOGINS
+        close_tab()
+        title("login user=Personal")
+        undo()
+        title("who user=Personal")
+        click(*tab(0))
+        title("login user=Personal")
+        LOGINS.clear()
+        click(*essential(0))
+        title("who user=Personal")
+        assert not LOGINS, LOGINS
+        print("PASS an Essential opens its tab again after it was closed, or finds the reopened one")
+
+        space("Unassigned")
+        title("")
+        visit("/icon")
+        title("icon")
+        tab_menu(0, 3)
+        time.sleep(0.5)
+        keys("-k", "Return")
+        ESSENTIALS.append("icon")
+        looks(LETTER, ICON)
+        edit(1, *tabbed * 2, "-k", "space", "-k", "Escape")  # Move left
+        looks(ICON, LETTER)
+        edit(1, "Plain", *tabbed, *everything, "ftp://example.com", "-k", "Return",
+             *everything, f"{site}/plain", "-k", "Return")
+        click(*essential(1))
+        title("plain")
+        click(*essential(0))
+        title("icon")
+        click(*essential(1))
+        title("plain")
+        space("Personal")
+        title("who user=Personal")
+        click(*tab(0))
+        title("login user=Personal")
+        click(*essential(1))
+        title("who user=Personal")
+        print("PASS an Essential shows its site's icon, moves and takes another name and address")
+        close_window(browser)
+    assert [(each["name"], each["url"]) for each in saved()["essentials"]] \
+        == [("icon", f"{site}/icon"), ("Plain", f"{site}/plain")], saved()["essentials"]
+    names = {each["id"]: each["name"] for each in saved()["essentials"]}
+    opened = [(each["container"], each["history"][each["index"]]["url"].removeprefix(site),
+               names.get(each["essential"])) for each in saved()["tabs"]]
+    assert sorted(opened) == [(0, "/icon", "icon"), (0, "/plain", "Plain"),
+                              (1, "/login?user=Personal", None), (1, "/who", "Plain"),
+                              (2, "/who", "Plain")], opened
+
+    LOGINS.clear()
+    with foxcult() as browser:
+        title("who user=Personal", 60)
+        looks(ICON, LETTER)
+        click(*tab(0))
+        title("login user=Personal")
+        click(*essential(1))
+        title("who user=Personal")
+        assert LOGINS == ["user=Personal"] * 2, LOGINS
+        space("Unassigned")
+        title("plain")
+        click(*essential(0))
+        title("icon")
+        print("PASS a relaunch keeps the Essentials and their tabs")
+        for left in (1, 0):
+            edit(0, *tabbed * 4, "-k", "space")  # Remove
+            ESSENTIALS.pop(0)
+            wait("removal", lambda: len(saved()["essentials"]) == left)
+            title("icon")
+        click(*tab(1))
+        title("plain")
+        close_window(browser)
+    assert len(saved()["tabs"]) == 5 and not any(each["essential"] for each in saved()["tabs"])
+    print("PASS removing an Essential leaves its tabs open")
 
 
 def pages():
@@ -1550,7 +1695,8 @@ def updates():
 
 
 # Each part has its own home, server and compositor, so they run at the same time.
-PARTS = [sessions, arranging, closing, ordering, linking, showing, pages, addons, updates]
+PARTS = [sessions, arranging, closing, ordering, linking, showing, essentials, pages, addons,
+         updates]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

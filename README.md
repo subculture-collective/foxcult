@@ -55,6 +55,11 @@ Drag a tab in the sidebar to move it, or press Ctrl+Shift+PageUp or Ctrl+Shift+P
 selected one. **Pin tab** in the menu keeps a tab above the others in its Space and hides its close
 button. Pinned tabs move among themselves. The order and the pins are saved with the tabs.
 
+**Add to Essentials**, in the same menu, puts the site's icon in a row above the Spaces. Click the
+icon to go to its tab in the current Space, or to open one there with that Space's login. A tab
+stays the Essential's own when you browse on in it. Right-click the icon to change its name or
+address, move it or remove it. Its tabs stay open. Essentials are kept with the Spaces.
+
 **Open a copy in**, in the same menu, opens the tab's address in another Space, with that Space's
 logins. Only the address goes along, and your tab stays as it is. A Space whose container is missing
 is not offered.
@@ -137,7 +142,7 @@ has them in a submenu under its name.
 Foxcult keeps logins, history and settings in `$XDG_DATA_HOME/foxcult/profile`, normally
 `~/.local/share/foxcult/profile`. The directory must be private to your user. Foxcult
 refuses linked paths, a directory with another program’s files, and a second launch while
-the profile is in use. Your Spaces and the tabs to reopen are saved there in `session.json`.
+the profile is in use. Your Spaces, Essentials and the tabs to reopen are saved there in `session.json`.
 
 `./build/foxcult --disposable` uses a temporary profile and deletes it on exit.
 
@@ -156,8 +161,8 @@ CTest checks the launcher and the profile rules without an engine. `tests/app.py
 real browser in a private headless Sway with its own home, and tests sound with a private PipeWire
 that has no real sound card. It needs Sway, wtype, grim, wl-clipboard, PipeWire, WirePlumber,
 pipewire-pulse and libpulse. It takes about two minutes, because Gecko checks for add-on updates at
-most twice a minute. Its nine parts run at the same time: `sessions`, `arranging`, `closing`,
-`ordering`, `linking`, `showing`, `pages`, `addons` and `updates`. Name one to run only that part, as in `tests/app.py build "" pages`.
+most twice a minute. Its ten parts run at the same time: `sessions`, `arranging`, `closing`,
+`ordering`, `linking`, `showing`, `essentials`, `pages`, `addons` and `updates`. Name one to run only that part, as in `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.

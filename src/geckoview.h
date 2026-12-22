@@ -40,6 +40,8 @@ class GeckoView : public QQuickItem,
     // The Spaces in order, each a container with its name and colour. A Space whose container
     // disappeared stays missing until it is repaired, and gets no new tabs. An archived one is hidden.
     Q_PROPERTY(QVariantList spaces MEMBER m_spaces NOTIFY spacesChanged)
+    // The Essentials in order, each a site with an ID, a name, an address and maybe an icon.
+    Q_PROPERTY(QVariantList essentials MEMBER m_essentials NOTIFY essentialsChanged)
     // The address that Foxcult was started with, until the user picks a Space for it or cancels.
     Q_PROPERTY(QString link MEMBER m_link NOTIFY linkChanged)
 
@@ -47,7 +49,7 @@ public:
     GeckoView();
 
     // An http or https address in the form that Gecko loads, or nothing if it is not one.
-    static QByteArray webAddress(const QString &address);
+    Q_INVOKABLE static QByteArray webAddress(const QString &address);
 
     void start(const QByteArray &engine, const QByteArray &profile);
     // Returns true once Gecko has stopped. Until then it stops step by step and
@@ -81,6 +83,15 @@ public:
     Q_INVOKABLE void moveTab(quint64 tab, quint64 target);
     Q_INVOKABLE void pinTab(quint64 tab, bool pinned);
     Q_INVOKABLE void muteTab(quint64 tab, bool muted);
+    // Makes a site an Essential, and this tab the one that it opens in the tab's Space.
+    Q_INVOKABLE void addEssential(const QString &name, const QString &address, quint64 tab);
+    Q_INVOKABLE void editEssential(const QString &id, const QString &name, const QString &address);
+    // Moves an Essential one place left (-1) or right (1).
+    Q_INVOKABLE void moveEssential(const QString &id, int step);
+    // Its tabs stay open.
+    Q_INVOKABLE void removeEssential(const QString &id);
+    // Goes to the Essential's tab in a container, or opens one there.
+    Q_INVOKABLE void openEssential(const QString &id, int container);
     bool reopen() const { return m_reopen; }
     void setReopen(bool reopen);
 
@@ -96,6 +107,7 @@ Q_SIGNALS:
     void reopenChanged();
     void linkChanged();
     void spacesChanged();
+    void essentialsChanged();
     // A Space the user asked for is ready for its first tab.
     void spaceCreated(int container);
     // What a resolveAddress command found: the tab, the text and its web address, if any.
@@ -133,6 +145,10 @@ private:
     qsizetype tabAt(quint64 tab) const;
     void markTab(quint64 tab, const QVariantMap &marks);
     qsizetype spaceAt(int container) const;
+    qsizetype essentialAt(const QString &id) const;
+    quint64 essentialTab(const QString &id, int container) const;
+    void setEssentialTab(quint64 tab, const QString &id);
+    bool addTab(const QJsonObject &tab);
     bool opens(int container) const;
     bool archived(int container) const;
     void changeSpace(qsizetype at, const QString &key, const QVariant &value);
@@ -179,6 +195,9 @@ private:
     QHash<quint64, QJsonObject> m_restored;
     QList<QJsonObject> m_closed; // Tabs closed since the launch, the last one at the end.
     QVariantList m_spaces;
+    QVariantList m_essentials;
+    QHash<quint64, QString> m_essentialTabs; // The Essential that a tab belongs to, by tab ID.
+    bool m_openingEssential = false; // Until Gecko lists the new tab.
     // When each tab was last selected, by tab ID, on a clock that ticks once per selection.
     QHash<quint64, double> m_used;
     double m_clock = 0;
