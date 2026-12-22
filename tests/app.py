@@ -267,6 +267,24 @@ def close_tab():
     keys("-M", "ctrl", "w", "-m", "ctrl")
 
 
+def undo():
+    keys("-M", "ctrl", "-M", "shift", "t", "-m", "shift", "-m", "ctrl")
+
+
+def tab(number):
+    """The middle of one of the current Space's tabs in the sidebar."""
+    return 700, 118 + 36 * len(SPACES) + 56 * number
+
+
+def tab_menu(number, item):
+    """Right-click a tab and choose Duplicate tab (0), Close tab (1) or Reopen closed tab (2)."""
+    x, y = tab(number)
+    click(x, y, right=True)
+    time.sleep(0.5)
+    pixels(f"tab-menu-{item}")
+    click(x, y + 16 + 31 * item)
+
+
 def back():
     keys("-M", "alt", "-k", "Left", "-m", "alt")
 
@@ -675,6 +693,83 @@ def arranging():
         close_window(browser)
 
 
+def closing():
+    with foxcult() as browser:
+        title("", 60)
+        time.sleep(2)
+        for name in ("Personal", "Work"):
+            space(name)
+            title("")
+            visit(f"/login?user={name}")
+            title(f"login user={name}")
+            visit("/plain")
+            title("plain")
+            new_tab()
+            visit("/who")
+            title(f"who user={name}")
+        # Close tabs in both Spaces by turns.
+        close_tab()
+        title("plain")
+        space("Personal")
+        title("who user=Personal")
+        close_tab()
+        title("plain")
+        space("Work")
+        title("plain")
+        close_tab()
+        title("")
+        undo()
+        title("plain")
+        back()
+        title("login user=Work")
+        undo()
+        title("who user=Work")
+        click(*tab(0))  # The blank tab made way for the first one.
+        title("login user=Work")
+        click(*tab(1))
+        title("who user=Work")
+        LOGINS.clear()
+        undo()  # Nothing else was closed in Work.
+        time.sleep(1.5)
+        title("who user=Work")
+        assert not LOGINS, LOGINS
+        space("Personal")
+        title("plain")
+        undo()
+        title("who user=Personal")
+        print("PASS Ctrl+Shift+T reopens the tabs closed in this Space only, the last one first and "
+              "with its history")
+
+        # Two tabs titled plain. Going back tells them apart.
+        new_tab()
+        visit("/who")
+        title("who user=Personal")
+        visit("/plain")
+        title("plain")
+        tab_menu(2, 0)
+        time.sleep(1.5)
+        back()
+        title("who user=Personal")
+        click(*tab(2))
+        title("plain")
+        print("PASS a duplicate has the same history and Space as its tab, which stays as it was")
+        tab_menu(0, 1)
+        time.sleep(1)
+        title("plain")
+        tab_menu(0, 2)
+        time.sleep(1.5)
+        back()
+        title("login user=Personal")
+        print("PASS a tab's menu closes that tab without selecting it, and reopens it")
+        close_window(browser)
+    saved = json.loads((profile / "session.json").read_text())["tabs"]
+    pages = [(tab["container"], tab["history"][tab["index"]]["url"].removeprefix(site))
+             for tab in saved]
+    assert sorted(pages) == sorted([
+        (2, "/login?user=Work"), (2, "/who"), (1, "/who"), (1, "/plain"), (1, "/who"),
+        (1, "/login?user=Personal")]), pages
+
+
 def pages():
     for folder in (profile.parent, profile):
         folder.mkdir(mode=0o700)
@@ -1035,7 +1130,7 @@ def updates():
 
 
 # Each part has its own home, server and compositor, so they run at the same time.
-PARTS = [sessions, arranging, pages, addons, updates]
+PARTS = [sessions, arranging, closing, pages, addons, updates]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

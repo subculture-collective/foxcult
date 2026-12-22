@@ -1,5 +1,5 @@
 diff --git a/embedding/embedlite/EmbedLiteChromeTabSession.h b/embedding/embedlite/EmbedLiteChromeTabSession.h
-index 9c28717..d5f97b5 100644
+index 9c28717..dd57392 100644
 --- a/embedding/embedlite/EmbedLiteChromeTabSession.h
 +++ b/embedding/embedlite/EmbedLiteChromeTabSession.h
 @@ -26,6 +26,7 @@ struct EmbedLiteChromeRestoredTab
@@ -20,7 +20,14 @@ index 9c28717..d5f97b5 100644
  };
  
  struct EmbedLiteChromeBeforeUnloadPrompt
-@@ -94,12 +98,18 @@ public:
+@@ -89,17 +93,23 @@ public:
+ 
+   // These results only report whether IPC accepted the request. Gecko owns
+   // tab IDs and publishes the authoritative result in OnTabsChanged().
+-  // RestoreTabs() is a one-shot operation and may be sent before the chrome
+-  // window reports that it has initialized.
++  // The first RestoreTabs() may be sent before the chrome window reports that
++  // it has initialized. Later ones add their tabs after the open ones.
    virtual bool RestoreTabs(const EmbedLiteChromeRestoredTab* aTabs,
                             uint32_t aTabCount,
                             int32_t aSelectedTabIndex) = 0;
@@ -86,7 +93,7 @@ index de035f5..15ed093 100644
      "chrome://embedlitechrome/content/find-parent.sys.mjs");
    const { getPdfjsActor } = ChromeUtils.importESModule(
 diff --git a/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.cpp b/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.cpp
-index f81de6c..88207d4 100644
+index f81de6c..65baef5 100644
 --- a/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.cpp
 +++ b/embedding/embedlite/embedshared/EmbedLiteChromeSessionChild.cpp
 @@ -1228,6 +1228,8 @@ nsresult EmbedLiteChromeSessionChild::CreateBrowserForTab(
@@ -151,7 +158,32 @@ index f81de6c..88207d4 100644
    TabRecord* tab = record.get();
    uint32_t insertionIndex = mTabs.Length();
    if (openerId) {
-@@ -2236,6 +2247,7 @@ bool EmbedLiteChromeSessionChild::RestoreTabs(
+@@ -2198,9 +2209,10 @@ bool EmbedLiteChromeSessionChild::RestoreTabs(
+     int32_t aSelectedTabIndex)
+ {
+   RefPtr<EmbedLiteChromeSessionChild> self(this);
+-  if (!mWindow || mRestoreTabsReceived || !mTabs.IsEmpty() ||
++  const bool adding = !mTabs.IsEmpty();
++  if (!mWindow || (!mReady && (mRestoreTabsReceived || adding)) ||
+       aTabs.Length() > kMaxRestoredTabs ||
+-      (aTabs.IsEmpty() && aSelectedTabIndex != -1) ||
++      (aTabs.IsEmpty() && (adding || aSelectedTabIndex != -1)) ||
+       (!aTabs.IsEmpty() &&
+        (aSelectedTabIndex < 0 ||
+         static_cast<uint32_t>(aSelectedTabIndex) >= aTabs.Length()))) {
+@@ -2228,6 +2240,11 @@ bool EmbedLiteChromeSessionChild::RestoreTabs(
+         return false;
+       }
+     }
++    for (const UniquePtr<TabRecord>& existing : mTabs) {
++      if (existing->persistentId == source.persistentId()) {
++        return false;
++      }
++    }
+ 
+     uint64_t tabId = nextTabId++;
+     if (!tabId) {
+@@ -2236,6 +2253,7 @@ bool EmbedLiteChromeSessionChild::RestoreTabs(
      UniquePtr<TabRecord> record =
        MakeUnique<TabRecord>(tabId, source.persistentId());
      record->discarded = true;
@@ -159,7 +191,23 @@ index f81de6c..88207d4 100644
  
      const size_t historyLength = source.history().Length();
      const size_t selectedHistoryIndex =
-@@ -2331,7 +2343,7 @@ bool EmbedLiteChromeSessionChild::AssociateTab(
+@@ -2286,6 +2304,15 @@ bool EmbedLiteChromeSessionChild::RestoreTabs(
+ 
+   mRestoreTabsReceived = true;
+   mNextTabId = nextTabId;
++  if (adding) {
++    TabRecord* selected =
++      restoredTabs[static_cast<uint32_t>(aSelectedTabIndex)].get();
++    mTabs.AppendElements(std::move(restoredTabs));
++    (void) SelectTab(*selected);
++    UpdateSiblingState();
++    ScheduleTabSnapshot();
++    return true;
++  }
+   mTabs = std::move(restoredTabs);
+   if (!mTabs.IsEmpty()) {
+     mSelectedTabId =
+@@ -2331,7 +2358,7 @@ bool EmbedLiteChromeSessionChild::AssociateTab(
  
  bool EmbedLiteChromeSessionChild::NewTab(
      const nsACString& aURL, uint64_t aPersistentId,
@@ -168,7 +216,7 @@ index f81de6c..88207d4 100644
  {
    if (!mReady) {
      return false;
-@@ -2339,7 +2351,8 @@ bool EmbedLiteChromeSessionChild::NewTab(
+@@ -2339,7 +2366,8 @@ bool EmbedLiteChromeSessionChild::NewTab(
  
    TabRecord* tab = nullptr;
    nsresult rv = CreateTab(
@@ -178,7 +226,7 @@ index f81de6c..88207d4 100644
    if (NS_FAILED(rv) || !tab) {
      return false;
    }
-@@ -2870,6 +2883,14 @@ bool EmbedLiteChromeSessionChild::CloseTab(uint64_t aTabId)
+@@ -2870,6 +2898,14 @@ bool EmbedLiteChromeSessionChild::CloseTab(uint64_t aTabId)
    return true;
  }
  
@@ -193,7 +241,7 @@ index f81de6c..88207d4 100644
  void EmbedLiteChromeSessionChild::SendTabCloseResult(
      uint64_t aTabId, bool aClosed)
  {
-@@ -2887,6 +2908,10 @@ void EmbedLiteChromeSessionChild::SendTabCloseResult(
+@@ -2887,6 +2923,10 @@ void EmbedLiteChromeSessionChild::SendTabCloseResult(
  bool EmbedLiteChromeSessionChild::RemoveTab(uint64_t aTabId)
  {
    RefPtr<EmbedLiteChromeSessionChild> self(this);
@@ -204,7 +252,7 @@ index f81de6c..88207d4 100644
    TabRecord* tab = FindTab(aTabId);
    if (!tab) {
      return false;
-@@ -2898,12 +2923,13 @@ bool EmbedLiteChromeSessionChild::RemoveTab(uint64_t aTabId)
+@@ -2898,12 +2938,13 @@ bool EmbedLiteChromeSessionChild::RemoveTab(uint64_t aTabId)
      MOZ_RELEASE_ASSERT(tab->id == mSelectedTabId);
      mSelectedTabId = 0;
    } else if (tab->id == mSelectedTabId) {
@@ -222,7 +270,7 @@ index f81de6c..88207d4 100644
        if (mTabs[index].get() != tab) {
          continue;
        }
-@@ -2925,7 +2951,8 @@ bool EmbedLiteChromeSessionChild::RemoveTab(uint64_t aTabId)
+@@ -2925,7 +2966,8 @@ bool EmbedLiteChromeSessionChild::RemoveTab(uint64_t aTabId)
      }
      if (!replacement) {
        if (NS_FAILED(CreateTab(
@@ -232,7 +280,7 @@ index f81de6c..88207d4 100644
            !replacement) {
          tab->closing = false;
          ScheduleTabSnapshot();
-@@ -3168,6 +3195,7 @@ void EmbedLiteChromeSessionChild::SendTabSnapshot()
+@@ -3168,6 +3210,7 @@ void EmbedLiteChromeSessionChild::SendTabSnapshot()
      data.id() = tab->id;
      data.openerId() = tab->openerId;
      data.persistentId() = tab->persistentId;
@@ -240,7 +288,7 @@ index f81de6c..88207d4 100644
      data.locationRevision() = tab->locationRevision;
      data.location() = tab->location;
      data.title() = tab->title;
-@@ -3175,6 +3203,7 @@ void EmbedLiteChromeSessionChild::SendTabSnapshot()
+@@ -3175,6 +3218,7 @@ void EmbedLiteChromeSessionChild::SendTabSnapshot()
      data.closing() = tab->closing;
      data.discarded() = tab->discarded;
      data.mediaPlaying() = tab->mediaPlaying;
@@ -295,10 +343,29 @@ index 789f845..e367fd6 100644
    uint64_t mTabRevision;
    uint64_t mContentRevision;
 diff --git a/embedding/embedlite/embedshared/EmbedLiteHostedWindow.cpp b/embedding/embedlite/embedshared/EmbedLiteHostedWindow.cpp
-index 23f7ae7..fb11200 100644
+index 23f7ae7..54279ac 100644
 --- a/embedding/embedlite/embedshared/EmbedLiteHostedWindow.cpp
 +++ b/embedding/embedlite/embedshared/EmbedLiteHostedWindow.cpp
-@@ -264,6 +264,7 @@ bool EmbedLiteHostedWindow::RestoreTabs(
+@@ -246,7 +246,8 @@ bool EmbedLiteHostedWindow::RestoreTabs(
+   if (mDestroying) {
+     return true;
+   }
+-  if (mRestoreTabsReceived) {
++  const bool again = mRestoreTabsReceived;
++  if (again && !mInitialized) {
+     return false;
+   }
+ 
+@@ -255,7 +256,7 @@ bool EmbedLiteHostedWindow::RestoreTabs(
+   mRestoreTabsReceived = true;
+   if (session) {
+     if (!session->RestoreTabs(aTabs, aSelectedTabIndex)) {
+-      mRestoreTabsReceived = false;
++      mRestoreTabsReceived = again;
+       return false;
+     }
+   } else {
+@@ -264,6 +265,7 @@ bool EmbedLiteHostedWindow::RestoreTabs(
        EmbedLiteChromeTabRestoreData tab;
        tab.persistentId() = source.persistentId();
        tab.selectedHistoryIndex() = source.selectedHistoryIndex();
@@ -306,7 +373,7 @@ index 23f7ae7..fb11200 100644
        tab.history().SetCapacity(source.history().Length());
        for (const EmbedLiteChromeHistoryData& sourceEntry :
             source.history()) {
-@@ -282,11 +283,12 @@ bool EmbedLiteHostedWindow::RestoreTabs(
+@@ -282,11 +284,12 @@ bool EmbedLiteHostedWindow::RestoreTabs(
  void EmbedLiteHostedWindow::NewTab(const nsACString& aURL,
                                     uint64_t aPersistentId,
                                     bool aFromExternal,
@@ -321,7 +388,7 @@ index 23f7ae7..fb11200 100644
    }
  }
  
-@@ -312,6 +314,14 @@ void EmbedLiteHostedWindow::CloseTab(uint64_t aTabId)
+@@ -312,6 +315,14 @@ void EmbedLiteHostedWindow::CloseTab(uint64_t aTabId)
    }
  }
  
@@ -354,10 +421,20 @@ index 1fc9c64..1cc1bfd 100644
                                   bool aPermit);
    bool LoadContentFrameScript(const nsACString& aURI);
 diff --git a/embedding/embedlite/embedshared/EmbedLiteWindowParent.cpp b/embedding/embedlite/embedshared/EmbedLiteWindowParent.cpp
-index 5ce5162..e2dbca0 100644
+index 5ce5162..8a187c1 100644
 --- a/embedding/embedlite/embedshared/EmbedLiteWindowParent.cpp
 +++ b/embedding/embedlite/embedshared/EmbedLiteWindowParent.cpp
-@@ -778,6 +778,7 @@ bool EmbedLiteWindowParent::RestoreTabs(
+@@ -751,7 +751,8 @@ bool EmbedLiteWindowParent::RestoreTabs(
+     const EmbedLiteChromeRestoredTab* aTabs, uint32_t aTabCount,
+     int32_t aSelectedTabIndex)
+ {
+-  if (mDestroying || mRestoreTabsSent ||
++  if (mDestroying ||
++      (mRestoreTabsSent && !CanSendChromeSessionCommand()) ||
+       (!aTabCount && aSelectedTabIndex != -1) ||
+       (aTabCount &&
+        (!aTabs || aSelectedTabIndex < 0 ||
+@@ -778,6 +779,7 @@ bool EmbedLiteWindowParent::RestoreTabs(
      EmbedLiteChromeTabRestoreData data;
      data.persistentId() = tab.persistentId;
      data.selectedHistoryIndex() = tab.selectedHistoryIndex;
@@ -365,7 +442,7 @@ index 5ce5162..e2dbca0 100644
      data.history().SetCapacity(tab.historyCount);
      for (uint32_t historyIndex = 0; historyIndex < tab.historyCount;
           ++historyIndex) {
-@@ -807,13 +808,15 @@ bool EmbedLiteWindowParent::RestoreTabs(
+@@ -807,13 +809,15 @@ bool EmbedLiteWindowParent::RestoreTabs(
  bool EmbedLiteWindowParent::NewTab(const char* aURL,
                                     uint64_t aPersistentId,
                                     bool aFromExternal,
@@ -383,7 +460,7 @@ index 5ce5162..e2dbca0 100644
    return true;
  }
  
-@@ -850,6 +853,16 @@ bool EmbedLiteWindowParent::CloseTab(uint64_t aTabId)
+@@ -850,6 +854,16 @@ bool EmbedLiteWindowParent::CloseTab(uint64_t aTabId)
    return true;
  }
  
@@ -400,7 +477,7 @@ index 5ce5162..e2dbca0 100644
  bool EmbedLiteWindowParent::ResolveBeforeUnloadPrompt(
      uint64_t aRequestId, uint64_t aTabId, bool aPermit)
  {
-@@ -919,7 +932,8 @@ void EmbedLiteWindowParent::ReplayTabSnapshot()
+@@ -919,7 +933,8 @@ void EmbedLiteWindowParent::ReplayTabSnapshot()
        tab.id(), tab.openerId(), tab.persistentId(), tab.locationRevision(),
        tab.location().get(), tab.title().get(), tab.loading(), tab.closing(),
        tab.discarded(), tab.canGoBack(), tab.canGoForward(), tab.progress(),
