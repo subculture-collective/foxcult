@@ -13,8 +13,8 @@ are a manual rebuild, nothing warns about phishing or malware sites, and the par
 Build the engine first. [The engine guide](tests/gecko/README.md) lists its tools and
 steps. It takes about 9 GB and half an hour on a fast laptop, and ends with `tests/gecko/window/build.sh build/gecko`.
 
-On Omarchy, Foxcult then needs `base-devel`, `cmake`, `qt6-base`, `qt6-declarative` and
-`qt6-wayland`.
+On Omarchy, Foxcult then needs `base-devel`, `cmake`, `qt6-base`, `qt6-declarative`,
+`qt6-wayland` and `wayland-protocols`.
 
 ```sh
 cmake -S . -B build -DFOXCULT_GECKO="$PWD/build/gecko"
@@ -146,7 +146,8 @@ addresses: `javascript:`, `data:`, `file:` and other schemes show **Not a web ad
 
 A page can fill the whole screen after you click or press a key in it, for example with a video's
 own button. A notice names the site. Escape always leaves, and the page does not see that key.
-Another tab, a question from Foxcult and moving on to another page end it too.
+Another tab, a question from Foxcult and moving on to another page end it too. The screen stays on
+while a video with sound plays in a tab that you can see, or while such a page asks for it.
 
 The **☰** button opens a menu with Foxcult's tools and settings.
 

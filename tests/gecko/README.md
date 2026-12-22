@@ -194,6 +194,8 @@ Ctrl+Shift+L and its menu entry each filled the login.
   Ctrl+A selects everything.
 - Child processes report their own process ID. EmbedLite reported 0 for all of
   them, so messages from different processes had the same sender ID.
+- EmbedLite starts Gecko's hardware layer after XPCOM, as Firefox does. Before that, nothing released
+  the wake lock of a page whose process died, so the screen would have stayed on.
 - Each browser element carries the host's tab ID, and the chrome window loads
   modules that the host registers. It also starts the [tracker lists](#mozillas-protection-lists).
 
@@ -270,6 +272,10 @@ else in the chrome window and handles Escape before the page does, and the host 
 fill the screen. Firefox's actors, which `build.sh` adds, take the request through the processes of
 the frames around a video from another site. They replace EmbedLite's actor, which does not do that.
 `build.sh` changes one call in them, so that a page that leaves gets its size from the host.
+
+`Awake.sys.mjs` tells the host when a page that shows plays a video or holds a screen wake lock. The
+host then holds a Wayland idle inhibitor for its window, which the desktop ignores while the window
+is hidden.
 
 When a tab's page process stops, EmbedLite marks the tab, and the patch passes that mark on in the
 tab list. EmbedLite starts a new process when that tab loads again, but with a new history.

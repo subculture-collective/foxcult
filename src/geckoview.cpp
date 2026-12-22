@@ -17,6 +17,7 @@
 #include <QUrl>
 #include <QUuid>
 
+#include "awake.h"
 #include "EmbedQtKeyUtils.h"
 #include "framenode.h"
 #include "programs.h"
@@ -922,6 +923,8 @@ void GeckoView::addOnEvent(const QVariantMap &event)
         m_fullscreen = event;
         m_fullscreen.remove("type");
         Q_EMIT fullscreenChanged();
+    } else if (type == "awake") {
+        keepAwake(window(), event["on"].toBool());
     } else if (type == "splitShown") {
         m_window->GetChromeSession()->SetActive(true);
     } else if (type == "zoom") {

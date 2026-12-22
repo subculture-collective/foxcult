@@ -11,4 +11,5 @@ category embedlite-window-module foxcult-tabs chrome://foxcult/content/Tabs.sys.
 category embedlite-window-module foxcult-downloads chrome://foxcult/content/Downloads.sys.mjs
 category embedlite-window-module foxcult-page chrome://foxcult/content/Page.sys.mjs
 category embedlite-window-module foxcult-split chrome://foxcult/content/Split.sys.mjs
+category embedlite-window-module foxcult-awake chrome://foxcult/content/Awake.sys.mjs
 category embedlite-window-module foxcult-fullscreen chrome://foxcult/content/Fullscreen.sys.mjs
