@@ -455,7 +455,7 @@ Window {
             text: "⇄"
             font.pixelSize: 18
             highlighted: true
-            Accessible.name: "Programs that see your tabs"
+            Accessible.name: "Programs that use your tabs"
             PlainToolTip {
                 text: showAgents.Accessible.name
                 visible: showAgents.hovered
@@ -1173,6 +1173,7 @@ Window {
                   bottom: findBar.visible ? findBar.top : parent.bottom }
         focus: true
         onSpaceCreated: container => host.openTab(container)
+        onAgentDone: reply => agents.done(reply)
         onLeavePromptChanged: "request" in leavePrompt ? leave.open() : leave.close()
         onPageMenu: clicked => menu.show(clicked)
         // While a page's list or picker is open, it may take keys before the page does.
@@ -2650,14 +2651,24 @@ Window {
         }
     }
 
-    // Programs that want to see tabs, and those that the user lets see them.
+    // Programs that want to use tabs, and those that the user lets use them.
     Agents {
         id: agents
         on: page.agentAccess
         tabs: page.tabs
+        spaces: page.spaces
+        rules: page.rules
+        essentials: page.essentials
+        leavePrompt: page.leavePrompt
+        // What the user types must not land in another page, and a video keeps the screen.
+        onLook: busy = host.covered() || chooser.visible || picking.open || page.popup !== ""
+                       || address.activeFocus || findText.activeFocus || page.typing() || host.filled
+        onEngineWanted: command => page.commandAddOns(Object.assign({ command: "agent" }, command))
+        onFocusWanted: tab => page.selectTab(tab)
+        onCloseWanted: tab => page.closeTab(tab)
     }
 
-    // Asks what the first of those programs may see.
+    // Asks what the first of those programs may use.
     Dialog {
         id: agentRequest
         palette: host.palette
@@ -2701,7 +2712,7 @@ Window {
         modal: true
         focus: true
         closePolicy: still.running ? Popup.NoAutoClose : Popup.CloseOnEscape
-        title: "Let this program see tabs?"
+        title: "Let this program use tabs?"
         onOpened: {
             still.restart()
             scope.currentIndex = 0
@@ -2731,7 +2742,8 @@ Window {
             }
             Label {
                 width: parent.width
-                text: "It sees titles and addresses until you revoke that or it ends."
+                text: "It sees their titles and addresses, and can open, change and close them, "
+                      + "until you revoke that or it ends."
                 wrapMode: Text.Wrap
             }
             ListView {
@@ -2832,8 +2844,8 @@ Window {
                     Label {
                         width: parent.width
                         text: grantRow.tab
-                              ? `Sees the tab ${grantRow.tab.title || grantRow.tab.url}`
-                              : "Sees all tabs in " + (host.spaces.find(
+                              ? `Uses the tab ${grantRow.tab.title || grantRow.tab.url}`
+                              : "Uses all tabs in " + (host.spaces.find(
                                   space => space.container === grantRow.modelData.container)?.name ?? "")
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
@@ -2843,7 +2855,7 @@ Window {
                     id: revoke
                     width: 90
                     text: "Revoke"
-                    Accessible.name: `Revoke what ${grantRow.modelData.name} sees`
+                    Accessible.name: `Revoke what ${grantRow.modelData.name} may use`
                     onClicked: agents.revoke(grantRow.modelData.number)
                 }
             }

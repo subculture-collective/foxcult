@@ -310,6 +310,16 @@ that, and the host selects the tab if its page is in front. Gecko blocks a windo
 without a click or a key. The module then asks through `Questions.sys.mjs`, about one window of a page
 at a time, and keeps the answer as Gecko's `popup` permission.
 
+`Agents.sys.mjs` does what a program may do with the tabs that it was granted. The host checks the
+grant, the tab, the Space and the address, then sends a command with a number, and the module answers
+once with that number. It finds the tab's browser by its `embedlite-tab` attribute, so it also works
+on a tab that is not in front, which `GeckoView::load`, `back`, `forward` and `reload` cannot. A new
+tab opens as a link does in `Links.sys.mjs`, with a null principal and no referrer, and so does a load
+in an open one. The answer waits for the tab's next location, or for the load to stop without one.
+A document is named by its window's `innerWindowId`, for which the host gives programs numbers of
+their own. A restored tab has no browser until it is
+selected.
+
 `Address.sys.mjs` resolves what the user types in the address field with Gecko's address fixup
 and default search engine, as Firefox's address bar does. EmbedLite leaves the search service
 out of `Services`, so the module imports it. Only `http` and `https` results go back to the host,

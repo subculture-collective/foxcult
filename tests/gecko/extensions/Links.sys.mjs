@@ -31,7 +31,7 @@ export function open(clicked, url, { principal = clicked.principal, referrerInfo
   }
   const inside = container === clicked.container;
   const { scriptSecurityManager } = Services;
-  clicked.browser.documentGlobal.browserDOMWindow.openURIInFrame(Services.io.newURI(url), {
+  return clicked.browser.documentGlobal.browserDOMWindow.openURIInFrame(Services.io.newURI(url), {
     QueryInterface: ChromeUtils.generateQI(["nsIOpenURIInFrameParams"]),
     openWindowInfo: null,
     isPrivate: false,

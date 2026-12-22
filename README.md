@@ -372,28 +372,58 @@ has them in a submenu under its name.
 
 ## Agent access
 
-A script or an AI agent on your computer can see tabs that you choose. So far it sees only their
-titles and addresses. This is off until you turn it on under **Agent access** in the **☰** menu.
+A script or an AI agent on your computer can use tabs that you choose: it sees their titles and
+addresses, and can open, change, focus and close them. It cannot read a page or click in it. This is
+off until you turn it on under **Agent access** in the **☰** menu.
 
 ```sh
-foxcultctl tabs
 foxcultctl --name "My script" run ./script.sh
 ```
 
-Foxcult then asks what the program may see: only the current tab, or all tabs of one Space, also ones
+Foxcult then asks what the program may use: only the current tab, or all tabs of one Space, also ones
 you open there later. The question names what started the program. A program chooses its own name, so
 do not take that as proof. It learns nothing before you allow it.
 
-`tabs` asks, prints the tabs as JSON and ends. `run` asks once for a whole command: until that ends,
-each `foxcultctl tabs` inside it uses the same answer, without another question. A tab keeps its
-number for as long as the grant lasts.
+`run` asks once for a whole command: until that ends, each `foxcultctl` inside it uses the same answer,
+without another question. Outside `run`, every call asks for itself.
 
-While a program sees tabs, the toolbar shows **⇄**. Click it to see which programs those are and to
-revoke what you allowed. A grant also ends when the program does, when its tab closes and when you
+| Command | What it does |
+|---|---|
+| `tabs` | Lists the tabs, each with its number, title, address, document and whether it is in front |
+| `open URL` | Opens a tab behind the current one, in the granted Space. Not with access to one tab |
+| `go TAB URL` | Loads an address in a tab |
+| `back TAB`, `forward TAB`, `reload TAB` | As the buttons do |
+| `focus TAB` | Brings a tab to the front. Foxcult's window stays where it is |
+| `close TAB` | Closes a tab |
+
+`TAB` is the number from `tabs`. A tab keeps it for as long as the grant lasts, and there is no way to
+name a tab by its title or address. `go`, `back`, `forward` and `reload` also take the tab's `document`
+number at the end, as in `foxcultctl reload 2 5`, and then do nothing if the tab shows another
+document by now. Each answer is JSON with `session`, a random name of the grant, so that numbers of an
+old grant are not taken for new ones. One about a tab has its number, title, address, document and
+whether it is in front, and one about a closed tab its number. `open`, `go`, `back`, `forward` and
+`reload` answer when the new document is there, or when it is clear that none comes, such as for a
+download. They do not wait until the page has loaded, so the title can still be empty.
+
+When Foxcult says no, `foxcultctl` prints a code and why, and ends with 3:
+
+| Code | Why |
+|---|---|
+| `missing` | The grant has no tab with this number, or the tab is closed |
+| `invalid` | The address is not `http` or `https` |
+| `refused` | You did not allow it. Or a site rule or an Essential gives this site to another Space, the Space is archived or its container is missing, a grant for one tab cannot open others, or the tab has no page since Foxcult started or after a crash |
+| `stale` | The tab shows another document by now |
+| `asks` | The page asks whether to leave it. The question waits for you |
+| `busy` | The command would put another page in front of you while you use Foxcult: a dialog or menu is open, the address or find field has the keys, a page fills the screen, or you typed in a page in the last two seconds. Also while another page asks whether to leave it, and a second `close` at the same time |
+| `timeout` | Nothing came in 30 seconds. It may still happen |
+| `ended` | The grant is over |
+
+It ends with 2 if it was called wrongly, and with 4 if Foxcult is not running or does not take
+questions. In the build folder it is `./build/foxcultctl`.
+
+While a program has tabs, the toolbar shows **⇄**. Click it to see which programs those are and to
+revoke what you allowed. A grant also ends when the program does, when its one tab closes and when you
 close Foxcult. It is never saved.
-
-`foxcultctl` ends with 3 if you did not allow it or the grant has ended, and with 4 if Foxcult is not
-running or does not take questions. In the build folder it is `./build/foxcultctl`.
 
 An AI agent that speaks MCP can use the same without a shell. Register `foxcultctl mcp` with it as a
 server that runs on standard input and output, for example:
@@ -402,11 +432,12 @@ server that runs on standard input and output, for example:
 { "mcpServers": { "foxcult": { "command": "foxcultctl", "args": ["mcp"] } } }
 ```
 
-It has two tools. `request_access` asks you the question above and waits for your answer, and
-`list_tabs` then lists what you allowed. The grant ends when the client ends the server. A client
-that gives up on a slow answer takes the question away again. If the client passes its servers only
-some environment variables, pass on `XDG_RUNTIME_DIR`, without which Foxcult is not found. The
-question shows the name that the client gives itself, or the one in `foxcultctl --name NAME mcp`.
+`request_access` asks you the question above and waits for your answer. `list_tabs`, `open_tab`,
+`go_tab`, `back_tab`, `forward_tab`, `reload_tab`, `focus_tab` and `close_tab` are the commands, with
+the same answers and codes. The grant ends when the client ends the server. A client that gives up on
+a slow answer takes the question away again. If the client passes its servers only some environment
+variables, pass on `XDG_RUNTIME_DIR`, without which Foxcult is not found. The question shows the name
+that the client gives itself, or the one in `foxcultctl --name NAME mcp`.
 
 Programs talk to Foxcult through the socket `$XDG_RUNTIME_DIR/foxcult/agents`, which only your user
 can open, and [agents.h](src/agents.h) describes what they say. This keeps apart programs that go
@@ -432,16 +463,16 @@ tests/app.py build [SCREENSHOT_DIRECTORY [PART]]
 ```
 
 CTest checks the launcher, the profile rules, the handover to a running Foxcult and which program sees
-which tabs, all without an engine. It needs Python 3. `tests/app.py` runs the real browser in a
-private headless Sway with its own home, and tests sound with a private PipeWire that has no real
-sound card. It needs Sway, wtype, grim, wl-clipboard, PipeWire, WirePlumber, pipewire-pulse, libpulse,
+which tabs and may do what with them, all without an engine. It needs Python 3. `tests/app.py` runs
+the real browser in a private headless Sway with its own home, and tests sound with a private PipeWire
+that has no real sound card. It needs Sway, wtype, grim, wl-clipboard, PipeWire, WirePlumber, pipewire-pulse, libpulse,
 qtengine, dbus, xdg-utils, openssl and nss. It takes about two minutes, because Gecko checks for
-add-on updates at most twice a minute. Its thirty-eight parts run at the same time: `sessions`,
+add-on updates at most twice a minute. Its thirty-nine parts run at the same time: `sessions`,
 `arranging`, `closing`, `ordering`, `grouping`, `splitting`, `halves`, `filling`, `linking`,
 `sending`, `interrupting`, `showing`, `essentials`, `assigning`, `pages`, `suggesting`, `finding`,
 `addons`, `updates`, `saving`, `starting`, `menus`, `clicking`, `installing`, `theming`, `signing`,
 `warning`, `choosing`, `rebinding`, `explaining`, `layouts`, `hovering`, `ruling`, `granting`,
-`commanding`, `seeking`, `accounts` and `identities`. Name one to run only that part, as in
+`commanding`, `seeking`, `accounts`, `identities` and `steering`. Name one to run only that part, as in
 `tests/app.py build "" pages`. `accounts` and `identities` follow the logins of two Spaces through
 Essentials, tab search, a layout, restarts, links at launch and a lost container. After each step they
 check that the server saw exactly the expected requests, each with the right login.

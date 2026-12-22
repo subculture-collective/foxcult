@@ -1,5 +1,7 @@
 #include "geckoview.h"
 
+#include "address.h"
+
 #include <cstring>
 
 #include <vector>
@@ -681,20 +683,12 @@ qsizetype GeckoView::tabAt(quint64 id) const
 
 QByteArray GeckoView::webAddress(const QString &address)
 {
-    // Gecko leaves characters such as | and { unescaped, which QUrl's strict mode refuses.
-    const QUrl url(address, QUrl::TolerantMode);
-    if (!url.isValid() || url.host().isEmpty()
-        || (url.scheme() != "http" && url.scheme() != "https"))
-        return {};
-    return url.toEncoded();
+    return loadable(address);
 }
 
-// Read back from what Gecko gets, so that a host name in another script is in its xn-- form, and a
-// name in front of an @ is not taken for the host.
 QString GeckoView::linkHost(const QString &address)
 {
-    const QString host = QUrl(QString::fromUtf8(webAddress(address))).host(QUrl::FullyEncoded);
-    return host.contains(u':') ? u'[' + host + u']' : host;
+    return hostOf(address);
 }
 
 QString GeckoView::shortcutName(int key, int modifiers)
@@ -1067,6 +1061,8 @@ void GeckoView::addOnEvent(const QVariantMap &event)
         markTab(event["tab"].toULongLong(), {{"muted", event["muted"]}});
     } else if (type == "unsafe") {
         markTab(event["tab"].toULongLong(), {{"unsafe", event["failure"]}});
+    } else if (type == "agent") {
+        Q_EMIT agentDone(event);
     } else if (type == "address") {
         Q_EMIT addressResolved(event);
     } else if (type == "historyFound") {
@@ -1580,6 +1576,11 @@ static int geckoModifiers(Qt::KeyboardModifiers modifiers)
         | (modifiers & Qt::MetaModifier ? 0x40 : 0) | (modifiers & Qt::ShiftModifier ? 0x200 : 0);
 }
 
+bool GeckoView::typing() const
+{
+    return m_typed.isValid() && m_typed.elapsed() < 2000;
+}
+
 void GeckoView::key(QKeyEvent *event, bool press)
 {
     if (!m_selected)
@@ -1593,6 +1594,8 @@ void GeckoView::key(QKeyEvent *event, bool press)
         const QChar letter(event->key());
         character = (event->modifiers() & Qt::ShiftModifier ? letter : letter.toLower()).unicode();
     }
+    if (press)
+        m_typed.start();
     auto *input = m_window->GetChromeInputSession();
     if (press)
         input->SendKeyPress(code, modifiers, character);

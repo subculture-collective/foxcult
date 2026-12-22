@@ -1,4 +1,4 @@
-// Asks a running Foxcult for the tabs that the user grants, see agents.h.
+// Asks a running Foxcult for the tabs that the user grants, and controls them, see agents.h.
 #include "agents.h"
 #include "mcp.h"
 
@@ -23,10 +23,17 @@ constexpr int ABSENT = 4;
 static int usage()
 {
     std::fputs("Usage: foxcultctl [--name NAME] tabs\n"
+               "       foxcultctl [--name NAME] open URL\n"
+               "       foxcultctl [--name NAME] go TAB URL [DOCUMENT]\n"
+               "       foxcultctl [--name NAME] back|forward|reload TAB [DOCUMENT]\n"
+               "       foxcultctl [--name NAME] focus|close TAB\n"
                "       foxcultctl [--name NAME] run COMMAND [ARGUMENT…]\n"
                "       foxcultctl [--name NAME] mcp\n\n"
-               "Foxcult asks you which tab or Space the program may see.\n\n"
+               "Foxcult asks you which tab or Space the program may use. TAB is a number from\n"
+               "tabs. With DOCUMENT, nothing happens if the tab shows another one by now.\n\n"
                "  tabs  prints the granted tabs as JSON.\n"
+               "  open  opens a tab behind the current one.\n"
+               "  focus brings a tab to the front, without raising Foxcult's window.\n"
                "  run   runs a command, whose own calls of foxcultctl share one grant until it ends.\n"
                "  mcp   serves the same as MCP tools on standard input and output.\n",
                stderr);
@@ -48,6 +55,40 @@ static QJsonObject ask(QLocalSocket &foxcult, const QJsonObject &question)
             return {{"message", CLOSED_TEXT}};
     }
     return QJsonDocument::fromJson(foxcult.readLine()).object();
+}
+
+// What the arguments ask for, or nothing if they are wrong.
+static QJsonObject question(const QStringList &arguments)
+{
+    const QString what = arguments.value(0);
+    const qsizetype count = arguments.size() - 1;
+    QJsonObject question{{"do", what}};
+    if (what == "tabs")
+        return count == 0 ? question : QJsonObject();
+    if (what == "open") {
+        question["url"] = arguments.value(1);
+        return count == 1 ? question : QJsonObject();
+    }
+    const bool goes = what == "go";
+    const bool documented = goes || what == "back" || what == "forward" || what == "reload";
+    const qsizetype least = goes ? 2 : 1;
+    if ((!documented && what != "focus" && what != "close") || count < least
+        || count > least + documented)
+        return {};
+    bool number = false;
+    question["tab"] = arguments[1].toInt(&number);
+    if (goes)
+        question["url"] = arguments[2];
+    if (number && count > least)
+        question["document"] = arguments[least + 1].toInt(&number);
+    return number ? question : QJsonObject();
+}
+
+// Why Foxcult said no, with its code if it gave one.
+static QString refusal(const QJsonObject &reply)
+{
+    const QString code = reply["error"].toString();
+    return (code.isEmpty() ? code : code + ": ") + reply["message"].toString();
 }
 
 // Runs the command while this process holds the grant, and returns its exit code.
@@ -87,7 +128,8 @@ int main(int argc, char **argv)
     if (what == "mcp" && arguments.size() == 1)
         return serveMcp(name);
     const bool runs = what == "run" && arguments.size() > 1;
-    if (!runs && (what != "tabs" || arguments.size() > 1))
+    const QJsonObject asked = question(arguments);
+    if (!runs && asked.isEmpty())
         return usage();
     if (name.isEmpty())
         name = runs ? QFileInfo(arguments[1]).fileName() : QStringLiteral("foxcultctl");
@@ -105,14 +147,14 @@ int main(int argc, char **argv)
         ? QJsonObject{{"do", "join"}, {"token", QString::fromLatin1(token)}}
         : QJsonObject{{"do", "ask"}, {"name", name}});
     if (!grant["ok"].toBool())
-        return fail(REFUSED, grant["message"].toString());
+        return fail(REFUSED, refusal(grant));
     if (runs) {
         qputenv("FOXCULT_GRANT", grant["token"].toString().toLatin1());
         return run(QByteArrayList(argv + argc - (arguments.size() - 1), argv + argc));
     }
-    const QJsonObject reply = ask(foxcult, {{"do", "tabs"}});
+    const QJsonObject reply = ask(foxcult, asked);
     if (!reply["ok"].toBool())
-        return fail(REFUSED, reply["message"].toString());
-    std::fputs(QJsonDocument(reply["tabs"].toArray()).toJson().constData(), stdout);
+        return fail(REFUSED, refusal(reply));
+    std::fputs(printed(reply).constData(), stdout);
     return 0;
 }
