@@ -27,7 +27,7 @@ function close(dismiss = true) {
 }
 
 // The field's place in the chrome window, which the host's page area shows.
-function place(actor, rect) {
+export function place(actor, rect) {
   const window = actor.browsingContext.topChromeWindow;
   return {
     x: rect.left - window.mozInnerScreenX, y: rect.top - window.mozInnerScreenY,

@@ -168,6 +168,7 @@ Q_SIGNALS:
     // A right click in a page: what was clicked and the entries of add-ons, from
     // extensions/Menu.sys.mjs.
     void pageMenu(const QVariantMap &clicked);
+    void pageNote(const QVariantMap &note);
     void reopenChanged();
     void startPageChanged();
     void suggestHistoryChanged();

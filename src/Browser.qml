@@ -162,9 +162,13 @@ Window {
     }
     // The page's menu goes when its tab moves on.
     readonly property bool loading: selected?.loading ?? false
-    onLoadingChanged: if (loading) menu.close()
+    onLoadingChanged: if (loading) {
+        menu.close()
+        notes.clear()
+    }
     onLoadedChanged: {
         menu.close()
+        notes.clear()
         if (!address.editing) address.reset()
         Qt.callLater(focusNewTab)
     }
@@ -1015,7 +1019,10 @@ Window {
         onPageMenu: clicked => menu.show(clicked)
         // While a page's list or picker is open, it may take keys before the page does.
         Keys.priority: Keys.BeforeItem
-        Keys.onPressed: event => event.accepted = picking.key(event)
+        Keys.onPressed: event => {
+            notes.title = null
+            event.accepted = picking.key(event)
+        }
         Keys.onReleased: event => event.accepted = picking.release(event)
         PointHandler {
             acceptedButtons: Qt.AllButtons
@@ -1610,6 +1617,22 @@ Window {
                 }
             }
         }
+    }
+
+    // A page's form message and title text, inside its own page.
+    Half { id: leftHalf }
+    Half { id: rightHalf; second: true }
+    Notes {
+        id: notes
+        anchors.fill: parent
+        page: page
+        first: leftHalf
+        second: rightHalf
+        tab: host.tabId
+        split: host.split
+        // Menus, dialogs and the address field take the keyboard from the page.
+        quiet: !(page.activeFocus || findText.activeFocus) || picking.open || host.asking
+               || host.warned || chooser.visible || blankPage.visible
     }
 
     // A page's drop-down list or picker, inside its own page.
