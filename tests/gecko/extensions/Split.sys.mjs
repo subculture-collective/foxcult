@@ -6,6 +6,8 @@ import { eachBrowser } from "chrome://foxcult/content/Session.sys.mjs";
 const SPLIT = "embedlite-split";
 const tabOf = browser => Number(browser.getAttribute("embedlite-tab"));
 let splits = []; // Each { left, right, ratio, gap } with tab IDs.
+// The browser in the other half that the user has just clicked, until the host selects its tab.
+export let chosen = null;
 
 function arrange() {
   const window = Services.wm.getMostRecentWindow("embedlite:browser");
@@ -46,11 +48,14 @@ eachBrowser(browser => {
   const stack = browser.parentNode;
   if (stack && !watching.has(stack)) {
     watching.add(stack);
-    new stack.documentGlobal.MutationObserver(arrange)
-      .observe(stack, { attributes: true, attributeFilter: ["primary"], subtree: true });
+    new stack.documentGlobal.MutationObserver(() => {
+      chosen = null;
+      arrange();
+    }).observe(stack, { attributes: true, attributeFilter: ["primary"], subtree: true });
     // A click in the other half goes to that tab.
     stack.addEventListener("mousedown", ({ target }) => {
       if (target.hasAttribute(SPLIT) && !target.hasAttribute("primary")) {
+        chosen = target;
         tell("select", { tab: tabOf(target) });
       }
     }, { capture: true });

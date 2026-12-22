@@ -144,6 +144,10 @@ The address field opens what you type as an address when it looks like one, such
 language and region, which is Google for US English. The field opens only `http` and `https`
 addresses: `javascript:`, `data:`, `file:` and other schemes show **Not a web address**.
 
+A page can fill the whole screen after you click or press a key in it, for example with a video's
+own button. A notice names the site. Escape always leaves, and the page does not see that key.
+Another tab, a question from Foxcult and moving on to another page end it too.
+
 The **☰** button opens a menu with Foxcult's tools and settings.
 
 - **Find in page** opens a bar below the page. It selects the first match as you type and says how
@@ -199,7 +203,7 @@ the profile is in use. Your Spaces, Essentials and the tabs to reopen are saved 
 
 ## Missing
 
-Certificate warnings, menus and page fullscreen are not built or not tested yet. The roadmap has an issue for most of these.
+Certificate warnings and menus for links and images are not built yet. The roadmap has issues for them.
 
 ## Test
 
@@ -212,8 +216,8 @@ CTest checks the launcher and the profile rules without an engine. `tests/app.py
 real browser in a private headless Sway with its own home, and tests sound with a private PipeWire
 that has no real sound card. It needs Sway, wtype, grim, wl-clipboard, PipeWire, WirePlumber,
 pipewire-pulse and libpulse. It takes about two minutes, because Gecko checks for add-on updates at
-most twice a minute. Its sixteen parts run at the same time: `sessions`, `arranging`, `closing`,
-`ordering`, `grouping`, `splitting`, `linking`, `showing`, `essentials`, `assigning`, `pages`,
+most twice a minute. Its seventeen parts run at the same time: `sessions`, `arranging`, `closing`,
+`ordering`, `grouping`, `splitting`, `filling`, `linking`, `showing`, `essentials`, `assigning`, `pages`,
 `finding`, `addons`, `updates`, `saving` and `starting`. Name one to run only that part, as in
 `tests/app.py build "" pages`.
 
