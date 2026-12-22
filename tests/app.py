@@ -35,6 +35,23 @@ PAGES = {
     "/size": "<script>document.title = `${innerWidth}x${innerHeight} at ${devicePixelRatio}x`</script>"
              "<body style='margin:0;background:#574177'><div onclick=\"document.title='hit'\" "
              "style='width:200px;height:200px;background:#21564c'></div>",
+    # A shop whose sign-in is another site's window: after a click, 1.5 s after one, or on its own.
+    "/shop": "<title>shop</title><body style='margin:0;background:#574177'>"
+             "<div id=now style='width:200px;height:200px;background:#21564c'></div>"
+             "<div id=later style='width:200px;height:200px;background:#805010'></div><script>"
+             "let login; function signIn() { "
+             "login = open(`http://localhost:${location.port}/sign-in`, 'login', 'width=400,height=300');"
+             "login ? login.focus() : document.title = 'blocked' }"
+             "now.onclick = signIn; later.onclick = () => setTimeout(signIn, 1500);"
+             "if (location.search) setTimeout(signIn, 500);"
+             "onmessage = ({ data, origin }) => { login = null; document.title = `${data} ${origin}` };"
+             "onkeydown = event => document.title = `shop key ${event.key}`;"
+             "setInterval(() => { if (login?.closed) { login = null; document.title = 'canceled' } }, 50)"
+             "</script>",
+    "/sign-in": "<title>sign in</title><body style='margin:0;background:#204a87'><script>"
+                "resizeTo(300, 200); moveTo(0, 0);"
+                "onkeydown = event => document.title = `sign-in key ${event.key} ${innerWidth}`;"
+                "onclick = () => { opener.postMessage('signed in', '*'); close() }</script>",
     "/link": "<title>link</title><a href=/who target=_blank rel=noopener "
              "style='position:fixed;inset:0;background:#21564c'>open</a>",
     "/leave": "<title>leave</title><body style='background:#574177'>"
@@ -3813,6 +3830,135 @@ def installing():
                 os.kill(left, signal.SIGKILL)
 
 
+def signing():
+    other = site.replace("127.0.0.1", "localhost")
+    signed_in = f"signed in {other}"
+    SIGN_IN, SHOP = (0x20, 0x4A, 0x87), (0x57, 0x41, 0x77)
+
+    def sign_in():
+        click(100, 100)
+        title("sign in")
+        wait("sign-in page", lambda: near(pixels("sign-in")(300, 300), SIGN_IN), 10)
+
+    def finish():
+        click(300, 300)
+        title(signed_in)
+
+    def typed(text):
+        """The page that the user sees gets the keys."""
+        keys("k")
+        title(text)
+
+    with foxcult() as browser:
+        first_tab()
+        space("Work")
+        title("")
+        go(f"{other}/login?user=Work")
+        title("login user=Work")
+        visit("/shop")
+        title("shop")
+        sign_in()
+        assert ("/sign-in", "user=Work") in REQUESTS, "the sign-in is in another Space"
+        typed("sign-in key k 600")
+        rect = windows()[0]["rect"]
+        assert (rect["width"], rect["height"]) == (800, 520), f"a page resized Foxcult: {rect}"
+        finish()
+        typed("shop key k")
+        sign_in()
+        shortcut("w")
+        title("canceled")
+        typed("shop key k")
+        print("PASS a sign-in window has its own address, Space and keys, and closing it goes back")
+
+        sign_in()
+        shortcut("t")
+        title("")
+        visit("/size")
+        title("600x480 at 1x")
+        click(*tab(1))
+        title("sign in")
+        finish()
+        print("PASS a sign-in goes back to its page after a visit to another tab")
+
+        sign_in()
+        click(*tab(0))
+        title(signed_in)
+        click(100, 100)
+        title("sign in")
+        typed("sign-in key k 600")
+        finish()
+        print("PASS a second click on Sign in shows the window that is already open")
+
+        click(*tab(1))
+        title("600x480 at 1x")
+        tab_menu(0, 4)  # Show beside current tab
+        wait("split view", lambda: near(pixels("split")(500, 100), (0x21, 0x56, 0x4C)), 10)
+        click(100, 450)
+        title("600x480 at 1x")
+        click(400, 100)
+        title("sign in")
+        finish()
+        wait("split view", lambda: near(pixels("split")(100, 450), SHOP), 10)
+        tab_menu(0, 4)  # End split view
+        print("PASS a sign-in from the other half of a split view shows, and gives both halves back")
+
+        def behind():
+            """A tab that the user went to stays in front, and gets the keys."""
+            wait("sign-in behind", lambda: "/sign-in" in [path for path, _ in REQUESTS], 10)
+            time.sleep(1)
+
+        REQUESTS.clear()
+        click(100, 300)
+        click(*tab(1))
+        behind()
+        title("600x480 at 1x")
+        click(*tab(0))
+        title(signed_in)
+        click(100, 100)
+        title("sign in")
+        shortcut("w")
+        title("canceled")
+        REQUESTS.clear()
+        click(100, 300)
+        space("Personal")
+        behind()
+        title("")
+        space("Work")
+        title("canceled")
+        click(*tab(1))
+        title("sign in")
+        shortcut("w")
+        title("canceled")
+        print("PASS a page behind another tab or Space opens its window behind too")
+
+        def asked(shown=True):
+            name = "asked" if shown else "not-asked"
+            wait(name, lambda: near(pixels(name)(300, 90), QUESTION) == shown, 10)
+
+        visit("/shop?own")
+        title("blocked")
+        asked()
+        answer(YES)
+        title("sign in")
+        finish()
+        visit("/shop?own")
+        title("blocked")
+        asked()
+        answer(REMEMBER, NO)
+        asked(False)
+        visit("/shop?own")
+        title("blocked")
+        time.sleep(1)
+        asked(False)
+        sign_in()  # A click still opens it.
+        finish()
+        tool(4)
+        dialog()
+        pixels("permissions")
+        print("PASS a window that a page opens on its own waits for the user's answer")
+        close_window(browser)
+
+
 def theming():
     # Qt gives a new palette only to the dialogs and menus that are open.
     for file in ("Browser.qml", "Chooser.qml"):
@@ -3938,7 +4084,8 @@ def theming():
 # Each part has its own home, server and compositor, so they run at the same time.
 PARTS = [sessions, arranging, closing, ordering, grouping, linking, sending, interrupting, showing,
          essentials, assigning, pages, finding, addons, updates, saving, starting, splitting, filling,
-         menus, clicking, installing, theming]
+         menus, clicking, installing, theming,
+         signing]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

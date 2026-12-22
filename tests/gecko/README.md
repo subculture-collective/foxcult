@@ -192,6 +192,8 @@ Ctrl+Shift+L and its menu entry each filled the login.
   one opens. EmbedLite's own choice can be in another container.
 - A module can open a tab through `browserDOMWindow` with a page's principal. The tab gets that
   principal's container, and the page's tab as its opener.
+- A window that a page opens becomes a tab, as before, but in the background if the page's own tab is
+  not the selected one.
 - A browser with the attribute `embedlite-split` stays drawn and takes clicks and the wheel while
   another tab is selected.
 - Tabs join the `browsers` message group. Without it Gecko skips content scripts.
@@ -254,6 +256,13 @@ Shift, which Gecko leaves to the browser. Firefox's `ClickHandlerChild` reports 
 page handled it. It lets a script open one link for each real click. The tab opens through the chrome
 window's `browserDOMWindow`, as for a link that opens one itself, so that a site sees which site the
 request came from. A link opened in another Space has no referrer.
+
+`Windows.sys.mjs` looks after windows that pages open, such as a sign-in. It tells the host which tab
+opened which, so that closing one goes back to its page. When a page focuses a window that it opened
+earlier, Gecko would move only the keyboard there, below the page that the user sees. The module stops
+that, and the host selects the tab if its page is in front. Gecko blocks a window that a page opens
+without a click or a key. The module then asks through `Questions.sys.mjs`, about one window of a page
+at a time, and keeps the answer as Gecko's `popup` permission.
 
 `Address.sys.mjs` resolves what the user types in the address field with Gecko's address fixup
 and default search engine, as Firefox's address bar does. EmbedLite leaves the search service

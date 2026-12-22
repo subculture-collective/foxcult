@@ -21,8 +21,8 @@ const refused = new WeakMap();
 
 function publish() {
   tell("questions", {
-    questions: Array.from(questions, ([number, { tab, kind, site, url, multiple }]) =>
-      ({ number, tab, kind, site, url, multiple })),
+    questions: Array.from(questions, ([number, { tab, kind, site, url, host, multiple }]) =>
+      ({ number, tab, kind, site, url, host, multiple })),
   });
 }
 
@@ -87,7 +87,7 @@ function watch(browser) {
 
 // reply({ yes, remember, files }) gets the answer. A page that asks the same again waits for the same
 // answer. Returns the question's number, or 0 if the answer was no straight away.
-function ask(browser, { kind, site, url = "", multiple }, reply) {
+export function ask(browser, { kind, site, url = "", host, multiple }, reply) {
   const tab = Number(browser?.getAttribute("embedlite-tab"));
   // Closed tabs and pages that are not tabs, such as an add-on's own, cannot be asked.
   if (!tab || !browser.isConnected) {
@@ -107,7 +107,7 @@ function ask(browser, { kind, site, url = "", multiple }, reply) {
     reply({});
     return 0;
   }
-  questions.set(++last, { kind, site, url, multiple, key, tab, browser, replies: [reply] });
+  questions.set(++last, { kind, site, url, host, multiple, key, tab, browser, replies: [reply] });
   publish();
   return last;
 }
@@ -118,7 +118,7 @@ commands.answerQuestion = async ({ number, yes, remember, files }) => {
   }
 };
 
-function siteOf(principal) {
+export function siteOf(principal) {
   try {
     return principal?.isContentPrincipal ? principal.URI.displayHostPort : "";
   } catch {
@@ -126,7 +126,8 @@ function siteOf(principal) {
   }
 }
 
-const PERMISSIONS = { geolocation: "location", "desktop-notification": "notifications" };
+const PERMISSIONS = { geolocation: "location", "desktop-notification": "notifications",
+                      popup: "window" };
 
 class PermissionPrompt {
   QueryInterface = ChromeUtils.generateQI(["nsIContentPermissionPrompt"]);

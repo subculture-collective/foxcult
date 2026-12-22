@@ -87,9 +87,9 @@ Window {
     // Not from under a dialog, which Qt gives the focus back when one above it closes.
     function focusPage() { if (!covered()) (chooser.visible ? chooser : page).forceActiveFocus() }
     function bytes(count) { return Qt.locale().formattedDataSize(count) }
-    // A new tab has no address at first. A tab opened by a page may stay that way for a while,
-    // so only one the user asked for takes the focus straight away. The first one at launch and
-    // the one after the only tab closed count as asked for.
+    // A new tab has no address at first. The address field takes the focus straight away only in
+    // one that the user asked for. The first one at launch and the one after the only tab closed
+    // count as asked for. In a tab that a page opened, such as a sign-in, the page gets the keys.
     property bool opening: true
     function openSpace(container) {
         const tab = page.lastUsed(container)
@@ -122,7 +122,8 @@ Window {
     }
     function focusNewTab() {
         if (!tabId) return
-        if (!linkPicker.visible && (opening && loaded === "" || loaded === "about:blank"))
+        if (!linkPicker.visible && (opening && loaded === ""
+                                    || loaded === "about:blank" && !selected.opened))
             address.forceActiveFocus()
         opening = false
     }
@@ -1283,6 +1284,7 @@ Window {
         readonly property var words: ({
             location: ["wants to know your location.", "Allow", "Block"],
             notifications: ["wants to show notifications.", "Allow", "Block"],
+            window: [`wants to open ${asked?.host || "a window"}.`, "Open", "Block"],
             program: [`wants to open a ${(asked?.url ?? "").split(":")[0]}: link with `
                       + `${asked?.program}.`, "Open", "Cancel"],
             stuck: ["is not responding.", "Stop page", "Wait"],
@@ -1324,7 +1326,8 @@ Window {
                 width: parent.width
                 text: ask.words[0]
                 textFormat: Text.PlainText
-                elide: Text.ElideRight
+                // It ends with the name of the site that the window is from.
+                elide: ask.asked?.kind === "window" ? Text.ElideMiddle : Text.ElideRight
             }
         }
         Row {
@@ -2150,8 +2153,8 @@ Window {
                     Label {
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - forget.width - 8
-                        text: ({ location: "Know your location", notifications: "Show notifications" }
-                               [answer.modelData.kind]
+                        text: ({ location: "Know your location", notifications: "Show notifications",
+                                 window: "Open windows without a click" }[answer.modelData.kind]
                                ?? `Open ${answer.modelData.scheme}: links with another program`)
                               + (answer.modelData.yes ? ": allowed" : ": blocked")
                         textFormat: Text.PlainText
