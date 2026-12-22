@@ -53,7 +53,7 @@ Window {
     readonly property bool interrupted: address.activeFocus
         || asking || warned || (selected?.crashed ?? false)
         || [chooser, findBar, leave, question, download, downloads, addOns, answers, linkPicker,
-            offer, removal, spaceEditor, essentialEditor, groupEditor]
+            shortcuts, offer, removal, spaceEditor, essentialEditor, groupEditor]
             .some(item => item.visible)
     // The question bar is for any question but the one for files, which the chooser asks.
     readonly property bool asking: page.questions.some(
@@ -169,48 +169,51 @@ Window {
         Qt.callLater(focusNewTab)
     }
 
-    Shortcut {
-        sequence: "Ctrl+T"
-        autoRepeat: false
-        onActivated: host.openTab(host.space.container)
-    }
-    Shortcut {
-        sequence: "Ctrl+W"
-        autoRepeat: false
-        onActivated: page.closeTab(host.tabId)
-    }
-    Shortcut {
-        sequence: "Ctrl+Shift+T"
-        autoRepeat: false
-        onActivated: page.reopenTab(host.space.container)
-    }
-    Shortcut {
-        sequence: "Ctrl+L"
-        onActivated: {
-            address.forceActiveFocus()
-            address.selectAll()
+    // What the keyboard can do. The user can change the keys, see Shortcuts.qml. Holding a key down
+    // repeats the action, unless it must happen only once.
+    readonly property var actions: [
+        { id: "newTab", name: "New tab", keys: ["Ctrl+T"], once: true,
+          run: () => openTab(space.container) },
+        { id: "closeTab", name: "Close tab", keys: ["Ctrl+W"], once: true,
+          run: () => page.closeTab(tabId) },
+        { id: "reopenTab", name: "Reopen closed tab", keys: ["Ctrl+Shift+T"], once: true,
+          run: () => page.reopenTab(space.container) },
+        { id: "nextTab", name: "Next tab", keys: ["Ctrl+Tab"], run: () => list.step(1) },
+        { id: "previousTab", name: "Previous tab", keys: ["Ctrl+Shift+Tab"], run: () => list.step(-1) },
+        { id: "moveUp", name: "Move tab up", keys: ["Ctrl+Shift+PgUp"],
+          run: () => list.moveSelected(-1) },
+        { id: "moveDown", name: "Move tab down", keys: ["Ctrl+Shift+PgDown"],
+          run: () => list.moveSelected(1) },
+        { id: "otherHalf", name: "Other half of a split view", keys: ["F6"], once: true,
+          possible: () => split !== undefined, // Pages get the key without one.
+          run: () => page.selectTab(split.left === tabId ? split.right : split.left) },
+        { id: "sidebar", name: "Hide or show the tabs", keys: ["F9"], once: true,
+          run: () => page.sidebar = !page.sidebar },
+        { id: "address", name: "Enter an address", keys: ["Ctrl+L"],
+          run: () => { address.forceActiveFocus(); address.selectAll() } },
+        { id: "back", name: "Back", keys: ["Alt+Left"], run: () => page.back(tabId) },
+        { id: "forward", name: "Forward", keys: ["Alt+Right"], run: () => page.forward(tabId) },
+        { id: "reload", name: "Reload", keys: ["Ctrl+R", "F5"], run: () => page.reload(tabId) },
+        { id: "find", name: "Find in page", keys: ["Ctrl+F"], run: () => findBar.open() },
+        { id: "findNext", name: "Next match", keys: ["F3", "Ctrl+G"], run: () => findBar.next(false) },
+        { id: "findPrevious", name: "Previous match", keys: ["Shift+F3", "Ctrl+Shift+G"],
+          run: () => findBar.next(true) },
+        { id: "zoomIn", name: "Zoom in", keys: ["Ctrl++", "Ctrl+="], run: () => zoom(1) },
+        { id: "zoomOut", name: "Zoom out", keys: ["Ctrl+-"], run: () => zoom(-1) },
+        { id: "zoomReset", name: "Reset zoom", keys: ["Ctrl+0"], run: () => zoom(0) },
+        { id: "downloads", name: "Downloads", keys: ["Ctrl+Shift+Y"], run: () => downloads.open() },
+        { id: "addOns", name: "Add-ons", keys: ["Ctrl+Shift+A"], run: () => addOns.open() },
+    ]
+    Instantiator {
+        model: host.actions
+        Shortcut {
+            required property var modelData
+            sequences: shortcuts.keysOf(modelData)
+            enabled: modelData.possible?.() ?? true
+            autoRepeat: !modelData.once
+            // Not behind a dialog or menu.
+            onActivated: if (!host.covered()) modelData.run()
         }
-    }
-    Shortcut { sequence: "Ctrl+Shift+PgUp"; onActivated: list.moveSelected(-1) }
-    Shortcut { sequence: "Ctrl+Shift+PgDown"; onActivated: list.moveSelected(1) }
-    Shortcut { sequence: "Ctrl+Shift+A"; onActivated: addOns.open() }
-    Shortcut { sequence: "Ctrl+Shift+Y"; onActivated: downloads.open() }
-    Shortcut { sequence: "Ctrl+F"; onActivated: findBar.open() }
-    Shortcut { sequences: ["F3", "Ctrl+G"]; onActivated: findBar.next(false) }
-    Shortcut { sequences: ["Shift+F3", "Ctrl+Shift+G"]; onActivated: findBar.next(true) }
-    Shortcut { sequences: ["Ctrl++", "Ctrl+="]; onActivated: host.zoom(1) }
-    Shortcut { sequence: "Ctrl+-"; onActivated: host.zoom(-1) }
-    Shortcut { sequence: "Ctrl+0"; onActivated: host.zoom(0) }
-    Shortcut { sequence: "Alt+Left"; onActivated: page.back(host.tabId) }
-    Shortcut { sequence: "Alt+Right"; onActivated: page.forward(host.tabId) }
-    Shortcut { sequences: ["Ctrl+R", "F5"]; onActivated: page.reload(host.tabId) }
-    // The other half of a split. Pages get F6 without one.
-    Shortcut {
-        sequence: "F6"
-        enabled: host.split !== undefined
-        autoRepeat: false
-        onActivated: page.selectTab(host.split.left === host.tabId ? host.split.right
-                                                                  : host.split.left)
     }
 
     Row {
@@ -653,6 +656,12 @@ Window {
                 move(model[from], model[to], to > from)
                 from = -1 // Only now, because the rows change with it.
             }
+            // Goes round through the tabs that show, all of this Space.
+            function step(by) {
+                const tabs = rows.filter(row => row.id)
+                const at = tabs.findIndex(tab => tab.active)
+                if (at >= 0) page.selectTab(tabs[(at + by + tabs.length) % tabs.length].id)
+            }
             function moveSelected(step) {
                 const at = rows.findIndex(tab => tab.active)
                 if (at < 0 || at + step < 0 || !canMove(rows[at], rows[at + step])) return
@@ -928,7 +937,8 @@ Window {
         palette: host.palette
         readonly property real zoom: host.selected?.zoom ?? 1
         onClosed: {
-            if (findBar.visible || addOns.visible || answers.visible || downloads.visible) return
+            if (findBar.visible || addOns.visible || answers.visible || downloads.visible
+                || shortcuts.visible) return
             if (blankPage.visible) address.forceActiveFocus()
             else host.focusPage()
         }
@@ -978,6 +988,10 @@ Window {
             checkable: true
             checked: page.suggestHistory
             onTriggered: page.suggestHistory = checked
+        }
+        MenuItem {
+            text: "Keyboard shortcuts"
+            onTriggered: shortcuts.open()
         }
     }
 
@@ -1854,6 +1868,14 @@ Window {
                 onClicked: page.commandAddOns({ command: "saveDownload", id: download.shown.id })
             }
         }
+    }
+
+    Shortcuts {
+        id: shortcuts
+        palette: host.palette
+        actions: host.actions
+        page: page
+        onClosed: host.focusPage()
     }
 
     Dialog {

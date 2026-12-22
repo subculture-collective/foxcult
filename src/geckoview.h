@@ -50,6 +50,8 @@ class GeckoView : public QQuickItem,
                    suggestHistoryChanged)
     // Whether the sidebar shows. Saved in the same place.
     Q_PROPERTY(bool sidebar READ sidebar WRITE setSidebar NOTIFY sidebarChanged)
+    // The keys that the user gave to actions of the host, by action. See Shortcuts.qml.
+    Q_PROPERTY(QVariantMap shortcuts READ shortcuts WRITE setShortcuts NOTIFY shortcutsChanged)
     // The Spaces in order, each a container with its name and colour. A Space whose container
     // disappeared stays missing until it is repaired, and gets no new tabs. An archived one is hidden.
     Q_PROPERTY(QVariantList spaces MEMBER m_spaces NOTIFY spacesChanged)
@@ -71,6 +73,8 @@ public:
 
     // An http or https address in the form that Gecko loads, or nothing if it is not one.
     Q_INVOKABLE static QByteArray webAddress(const QString &address);
+    // A pressed key as a shortcut's name, such as Ctrl+Shift+T, or nothing for a modifier alone.
+    Q_INVOKABLE static QString shortcutName(int key, int modifiers);
     // For the file chooser.
     Q_INVOKABLE static bool isFile(const QString &path);
     Q_INVOKABLE static bool isFolder(const QString &path);
@@ -149,6 +153,8 @@ public:
     void setSuggestHistory(bool suggestHistory);
     bool sidebar() const { return m_sidebar; }
     void setSidebar(bool sidebar);
+    QVariantMap shortcuts() const { return m_shortcuts; }
+    void setShortcuts(const QVariantMap &shortcuts);
 
 Q_SIGNALS:
     void tabsChanged();
@@ -166,6 +172,7 @@ Q_SIGNALS:
     void startPageChanged();
     void suggestHistoryChanged();
     void sidebarChanged();
+    void shortcutsChanged();
     void linkChanged();
     void spacesChanged();
     void essentialsChanged();
@@ -268,6 +275,7 @@ private:
     bool m_startPage = true;
     bool m_suggestHistory = true;
     bool m_sidebar = true;
+    QVariantMap m_shortcuts;
     bool m_listed = false; // Gecko has listed its tabs.
     bool m_removingDownloads = false; // Unfinished ones, before Gecko stops.
     // Each tab's history by tab ID, from extensions/Session.sys.mjs, and the history of each tab

@@ -12,6 +12,7 @@
 #include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QKeySequence>
 #include <QLoggingCategory>
 #include <QMimeData>
 #include <QSaveFile>
@@ -68,6 +69,21 @@ void GeckoView::start(const QByteArray &engine, const QByteArray &profile)
     Q_EMIT suggestHistoryChanged();
     m_sidebar = m_launched.value("sidebar").toBool(true);
     Q_EMIT sidebarChanged();
+    // One key does one thing, whatever the file says.
+    QSet<QString> used;
+    const QJsonObject shortcuts = m_launched.value("shortcuts").toObject();
+    for (auto action = shortcuts.begin(); action != shortcuts.end(); ++action) {
+        QStringList keys;
+        for (const QJsonValue key : action.value().toArray()) {
+            const QString name = QKeySequence(key.toString()).toString();
+            if (!name.isEmpty() && !used.contains(name)) {
+                keys.append(name);
+                used.insert(name);
+            }
+        }
+        m_shortcuts.insert(action.key(), keys);
+    }
+    Q_EMIT shortcutsChanged();
     const QJsonValue spaces = m_launched.value("spaces");
     if (spaces.isArray()) {
         for (const QJsonValue item : spaces.toArray()) {
@@ -601,6 +617,22 @@ QByteArray GeckoView::webAddress(const QString &address)
         || (url.scheme() != "http" && url.scheme() != "https"))
         return {};
     return url.toEncoded();
+}
+
+QString GeckoView::shortcutName(int key, int modifiers)
+{
+    if ((key >= Qt::Key_Shift && key <= Qt::Key_ScrollLock)
+        || (key >= Qt::Key_Super_L && key <= Qt::Key_Hyper_R) || key == Qt::Key_AltGr
+        || (key >= Qt::Key_Dead_Grave && key <= Qt::Key_Dead_Longsolidusoverlay))
+        return {};
+    auto held = Qt::KeyboardModifiers(modifiers)
+        & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+    if (key == Qt::Key_Backtab)
+        key = Qt::Key_Tab; // With Shift.
+    // Shift already made the character, such as + from =.
+    if (key > Qt::Key_Space && key < Qt::Key_Escape && !QChar::isLetter(char32_t(key)))
+        held.setFlag(Qt::ShiftModifier, false);
+    return QKeySequence(QKeyCombination(held, Qt::Key(key))).toString();
 }
 
 bool GeckoView::isFile(const QString &path)
@@ -1139,6 +1171,7 @@ void GeckoView::saveSession()
     session["startPage"] = m_startPage;
     session["suggestHistory"] = m_suggestHistory;
     session["sidebar"] = m_sidebar;
+    session["shortcuts"] = QJsonObject::fromVariantMap(m_shortcuts);
     session["spaces"] = QJsonArray::fromVariantList(m_spaces);
     session["groups"] = QJsonArray::fromVariantList(m_groups);
     session["essentials"] = QJsonArray::fromVariantList(m_essentials);
@@ -1185,6 +1218,15 @@ void GeckoView::setSidebar(bool sidebar)
         return;
     m_sidebar = sidebar;
     Q_EMIT sidebarChanged();
+    saveSession();
+}
+
+void GeckoView::setShortcuts(const QVariantMap &shortcuts)
+{
+    if (shortcuts == m_shortcuts)
+        return;
+    m_shortcuts = shortcuts;
+    Q_EMIT shortcutsChanged();
     saveSession();
 }
 
