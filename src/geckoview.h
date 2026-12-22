@@ -42,6 +42,9 @@ class GeckoView : public QQuickItem,
     Q_PROPERTY(bool reopen READ reopen WRITE setReopen NOTIFY reopenChanged)
     // Whether a blank tab shows the start page. Saved in the same place.
     Q_PROPERTY(bool startPage READ startPage WRITE setStartPage NOTIFY startPageChanged)
+    // Whether the address field offers pages from the history. Saved in the same place.
+    Q_PROPERTY(bool suggestHistory READ suggestHistory WRITE setSuggestHistory NOTIFY
+                   suggestHistoryChanged)
     // Whether the sidebar shows. Saved in the same place.
     Q_PROPERTY(bool sidebar READ sidebar WRITE setSidebar NOTIFY sidebarChanged)
     // The Spaces in order, each a container with its name and colour. A Space whose container
@@ -139,6 +142,8 @@ public:
     void setReopen(bool reopen);
     bool startPage() const { return m_startPage; }
     void setStartPage(bool startPage);
+    bool suggestHistory() const { return m_suggestHistory; }
+    void setSuggestHistory(bool suggestHistory);
     bool sidebar() const { return m_sidebar; }
     void setSidebar(bool sidebar);
 
@@ -155,6 +160,7 @@ Q_SIGNALS:
     void pageMenu(const QVariantMap &clicked);
     void reopenChanged();
     void startPageChanged();
+    void suggestHistoryChanged();
     void sidebarChanged();
     void linkChanged();
     void spacesChanged();
@@ -166,6 +172,8 @@ Q_SIGNALS:
     void spaceCreated(int container);
     // What a resolveAddress command found: the tab, the text and its web address, if any.
     void addressResolved(const QVariantMap &address);
+    // What a searchHistory command found: the text and its pages.
+    void historyFound(const QVariantMap &result);
     // What a find command found: the tab, the text, and which of how many matches is selected.
     void found(const QVariantMap &result);
     // The answers that a site keeps, for a listAnswers command.
@@ -252,6 +260,7 @@ private:
     QStringList m_links; // Addresses that wait for a Space, first come first.
     bool m_reopen = true;
     bool m_startPage = true;
+    bool m_suggestHistory = true;
     bool m_sidebar = true;
     bool m_listed = false; // Gecko has listed its tabs.
     bool m_removingDownloads = false; // Unfinished ones, before Gecko stops.

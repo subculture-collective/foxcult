@@ -119,11 +119,13 @@ Window {
         else offer.show(site.id, own ?? space)
         return false
     }
-    // Goes to a site from the start page, whose tab makes way if it is new. Not in the tile that
-    // was clicked, because it can be gone by then.
+    // Goes to another tab. A new blank one makes way. Not in the tile that was clicked, because it
+    // can be gone by then.
     function leaveBlank(open) {
-        const { id, pinned, essential, canGoBack, canGoForward } = selected
-        if (open() && !pinned && !essential && !canGoBack && !canGoForward) page.closeTab(id)
+        const { id, url, opened, pinned, essential, canGoBack, canGoForward } = selected
+        if (open() && url === "about:blank" && !opened && !pinned && !essential
+                && !canGoBack && !canGoForward)
+            page.closeTab(id)
     }
     function openTab(container) {
         // A Space whose container disappeared gets no new tabs.
@@ -259,7 +261,11 @@ Window {
                 else if (!linkPicker.visible) reset()
             }
             Keys.onEscapePressed: host.focusPage()
+            Keys.onUpPressed: suggestions.step(-1)
+            Keys.onDownPressed: suggestions.step(1)
             onAccepted: {
+                const chosen = suggestions.rows[suggestions.at]
+                if (chosen) return suggestions.open(chosen)
                 // Also for an unchanged address, so a change of page does not drop it.
                 editing = true
                 pending = text.trim()
@@ -960,6 +966,12 @@ Window {
             checked: page.startPage
             onTriggered: page.startPage = checked
         }
+        MenuItem {
+            text: "Suggest from history"
+            checkable: true
+            checked: page.suggestHistory
+            onTriggered: page.suggestHistory = checked
+        }
     }
 
     // While an add-on's popup is open, a click outside the page only closes it.
@@ -1435,6 +1447,132 @@ Window {
 
     // Files to upload, or the place to save a download in. It covers only the page, so another
     // tab can be chosen meanwhile.
+    // What the text in the address field may mean: open tabs, Essentials and pages from the
+    // history. None is chosen at first, so Enter goes to what the user typed.
+    Rectangle {
+        id: suggestions
+        readonly property string wanted: address.activeFocus && address.editing && !address.pending
+            ? bare(address.text.trim()) : ""
+        property var found: ({}) // What the history has, and the text it was for.
+        property string chosen: "" // By name, because the rows can move.
+        readonly property int at: rows.findIndex(row => row.key === chosen)
+        readonly property var rows: {
+            if (!wanted) return []
+            const here = host.space.container
+            const open = page.tabs.filter(tab => tab.id !== host.tabId && /^https?:/.test(tab.url)
+                && !host.spaceOf(tab).archived && fits(tab.title, tab.url))
+            const tabs = [...open.filter(tab => tab.container === here),
+                          ...open.filter(tab => tab.container !== here)].slice(0, 4)
+            const near = [host.selected, ...tabs]
+            // Not one whose tab is in the list already, or is this one.
+            const sites = page.essentials.filter(site => fits(site.name, site.url)
+                && !near.some(tab => tab.essential === site.id
+                                     && (site.container >= 0 || tab.container === here))).slice(0, 2)
+            // The answer for the text before does until the next one comes, as far as it fits.
+            const pages = (page.suggestHistory && found.pages || []).filter(
+                ({ title, url }) => (found.text === wanted || fits(title, url))
+                    && !near.some(tab => tab.url === url && tab.container === here)
+                    && !sites.some(site => site.url === url))
+            return [
+                ...tabs.map(tab => ({ key: `tab ${tab.id}`, tab: tab.id, title: tab.title, url: tab.url,
+                                      icon: tab.icon,
+                                      note: "Switch to tab · " + host.spaceOf(tab).name })),
+                ...sites.map(site => ({ key: `site ${site.id}`, site, title: site.name, url: site.url,
+                                        icon: site.icon, note: "Essential" })),
+                ...pages.map(({ title, url }) => ({ key: `page ${url}`, title, url })),
+            ].slice(0, 8)
+        }
+        onWantedChanged: {
+            chosen = ""
+            if (wanted && page.suggestHistory)
+                page.commandAddOns({ command: "searchHistory", text: wanted })
+        }
+        // Gecko looks for the words in an address without these, too.
+        function bare(address) { return address.replace(/^https?:\/\/(www\.)?/i, "").toLowerCase() }
+        function fits(title, url) {
+            const text = `${title} ${bare(url)}`.toLowerCase()
+            return wanted.split(/\s+/).every(word => text.includes(word))
+        }
+        // Past the last row nothing is chosen again.
+        function step(by) {
+            const count = rows.length + 1
+            chosen = rows[(at + 1 + by + count) % count - 1]?.key ?? ""
+        }
+        function open(row) {
+            if (row.site) return host.leaveBlank(() => host.openEssential(row.site))
+            host.focusPage()
+            if (row.tab) host.leaveBlank(() => { page.selectTab(row.tab); return true })
+            else page.load(host.tabId, row.url)
+        }
+        Connections {
+            target: page
+            function onHistoryFound(result) { suggestions.found = result }
+        }
+        visible: rows.length > 0
+        width: Math.min(page.width, Math.max(address.width, 480))
+        x: Math.min(address.x, page.width - width)
+        y: page.y
+        height: Math.min(rowList.contentHeight + 2, page.height)
+        color: theme.window
+        border.color: theme.line
+        ListView {
+            id: rowList
+            anchors { fill: parent; margins: 1 }
+            clip: true
+            model: suggestions.rows
+            currentIndex: suggestions.at
+            delegate: Rectangle {
+                id: suggestion
+                required property var modelData
+                required property int index
+                width: ListView.view.width
+                height: 44
+                color: index === suggestions.at ? theme.selected
+                    : pointer.containsMouse ? theme.bar : theme.window
+                SiteIcon {
+                    id: suggestedIcon
+                    anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
+                    source: suggestion.modelData.icon ?? ""
+                    url: suggestion.modelData.url
+                }
+                Column {
+                    anchors { left: suggestedIcon.right; right: note.left; margins: 8
+                              verticalCenter: parent.verticalCenter }
+                    Text {
+                        width: parent.width
+                        text: suggestion.modelData.title || suggestion.modelData.url
+                        textFormat: Text.PlainText
+                        color: theme.text
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        width: parent.width
+                        text: suggestion.modelData.url
+                        textFormat: Text.PlainText
+                        color: theme.faint
+                        font.pixelSize: 11
+                        elide: Text.ElideRight
+                    }
+                }
+                Text {
+                    id: note
+                    anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                    width: Math.min(implicitWidth, parent.width * 0.4)
+                    text: suggestion.modelData.note ?? ""
+                    textFormat: Text.PlainText
+                    color: theme.faint
+                    elide: Text.ElideRight
+                }
+                MouseArea {
+                    id: pointer
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: suggestions.open(suggestion.modelData)
+                }
+            }
+        }
+    }
+
     Chooser {
         id: chooser
         readonly property var upload: page.questions.find(

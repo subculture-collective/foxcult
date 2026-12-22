@@ -136,6 +136,11 @@ PAGES = {
               "setInterval(() => document.title = `load ${load} tick ${++ticks}`, 300);"
               "onclick = () => { while (true); }</script>",
 }
+# Its title is its address's query. A key adds itself and the login that the page sees.
+PAGES["/note"] = ("<body style='background:#574177'><script>"
+                  "const name = document.title = location.search.slice(1);"
+                  "onkeydown = event => document.title = `${name} ${event.key} ${document.cookie}`"
+                  "</script>")
 # A half of a split view. Its title says what was typed in it, and whether it fills the screen. It
 # asks for the location once the test says so.
 PAGES["/half"] = (
@@ -593,6 +598,15 @@ def tab(number):
     return 700, below(118 + 36 * len(SPACES) + 56 * number + 32 * groups)
 
 
+def rows(count):
+    """Wait until the current Space has this many tabs, by their titles."""
+    def shown():
+        at = pixels("rows")
+        return [any(min(at(x, tab(i)[1] + y)) > 150 for x in range(632, 660) for y in range(-12, 0))
+                for i in range(count + 1)] == [True] * count + [False]
+    wait(f"{count} tabs", shown, 10)
+
+
 def group(number):
     """The middle of the row that names a tab group."""
     return 700, below(106 + 36 * len(SPACES) + 56 * GROUPS[number] + 32 * number)
@@ -673,8 +687,8 @@ def open_popup():
 
 def tool(item):
     """Open the menu and choose Find in page (0), Zoom in (1), Zoom out (2), Reset zoom (3),
-    Site permissions (4), Downloads (5), Add-ons (6), Reopen tabs at launch (7) or Start page in new
-    tabs (8)."""
+    Site permissions (4), Downloads (5), Add-ons (6), Reopen tabs at launch (7), Start page in new
+    tabs (8) or Suggest from history (9)."""
     click(780, 20)
     time.sleep(0.5)
     pixels("tools")
@@ -2439,6 +2453,155 @@ def pages():
     print("PASS a disposable run at 2x scale leaves nothing behind")
 
 
+def suggesting():
+    CHOSEN = mix(START, DARK[3], 0.2)
+
+    def write(text):
+        keys("-M", "ctrl", "l", "-m", "ctrl")
+        keys(text)
+    def offered(count, chosen=None, name="suggestions"):
+        """Wait until the list has this many rows, and this one is chosen."""
+        def shown():
+            at = pixels(name)
+            return [next((kind for kind, color in dict(row=START, chosen=CHOSEN).items()
+                          if near(at(595, 50 + 44 * i), color)), None) for i in range(count + 1)
+                    ] == ["chosen" if i == chosen else "row" for i in range(count)] + [None]
+        wait(f"{count} suggestions, {chosen} chosen", shown, 10)
+    def typed(text):
+        keys("k")
+        title(text)
+    def loaded():
+        return [path for path, _ in REQUESTS if path.startswith("/note")]
+
+    with foxcult() as browser:
+        first_tab()
+        for name in "Personal", "Work":
+            space(name)
+            title("")
+            visit(f"/login?user={name}")
+            title(f"login user={name}")
+            visit("/note?quokka")
+            title("quokka")
+        new_tab()
+        visit("/note?quokka-photos")
+        title("quokka-photos")
+        tab_menu(1, 5)  # Add to Essentials
+        dialog()
+        keys("Quokka album", "-k", "Return")
+        ESSENTIALS.append("Quokka album")
+        wait("Essential", lambda: near(pixels("essential")(612, 53), LETTER), 10)
+        close_tab()
+        title("quokka")
+        new_tab()
+        visit("/note?quokka-facts")
+        title("quokka-facts")
+        visit("/note?start")
+        title("start")
+
+        REQUESTS.clear()
+        write("QUOK")
+        offered(4)
+        keys("-k", "Down")
+        offered(4, 0)
+        keys("-k", "Return")
+        title("quokka")
+        offered(0)
+        typed("quokka k user=Work")
+        click(*tab(1))
+        title("start")
+        write("quokka note")
+        offered(4)
+        keys("-k", "Down", "-k", "Down", "-k", "Down", "-k", "Up")
+        offered(4, 1)
+        keys("-k", "Return")
+        title("quokka")
+        typed("quokka k user=Personal")
+        assert not loaded(), f"a tab loaded again: {REQUESTS}"
+        print("PASS the keyboard picks one of two tabs with one title, and goes to its Space")
+
+        space("Work")
+        title("start")
+        write("quok")
+        offered(4)
+        keys("-k", "Up")
+        offered(4, 3)
+        keys("-k", "Return")
+        title("quokka-facts")
+        typed("quokka-facts k user=Work")
+        assert loaded() == ["/note?quokka-facts"], REQUESTS
+        write("quok")
+        offered(3)
+        click(300, 40 + 44 * 2 + 22)
+        title("quokka-photos")
+        typed("quokka-photos k user=Work")
+        print("PASS a page from the history opens in this tab, and an Essential in its own")
+
+        click(*tab(1))
+        title("quokka-facts k user=Work")
+        REQUESTS.clear()
+        write("quok")
+        keys("-k", "Down")
+        offered(3, 0)
+        keys("-k", "Escape")
+        offered(0)
+        typed("quokka-facts k user=Work")
+        write("quok")
+        keys("-k", "Down")
+        offered(3, 0)
+        keys("a")
+        offered(0)
+        keys("-k", "BackSpace")
+        offered(3)
+        keys("-k", "Down")
+        offered(3, 0)
+        keys("-k", "Up")
+        offered(3)
+        assert not loaded(), REQUESTS
+        write(f"{site}/note?quokka")
+        offered(3)
+        keys("-k", "Down")
+        offered(3, 0)
+        click(784, tab(0)[1])  # Close the chosen tab.
+        offered(3)
+        keys("-k", "Return")
+        title("quokka")
+        assert loaded() == ["/note?quokka"], REQUESTS
+        print("PASS nothing opens after Escape, more typing or the end of the chosen tab")
+
+        new_tab()
+        write("quok")
+        # The start page looks like a row, so find the letter of the first one.
+        wait("suggestions", lambda: near(pixels("suggestions")(131, 57), LETTER), 10)
+        click(300, 62)
+        title("quokka")
+        rows(2)  # The blank tab made way.
+        tool(9)
+        pixels("tools")
+        write("facts")
+        time.sleep(1)
+        offered(0)
+        keys("-k", "Escape")
+        write("quok")
+        offered(2)
+        keys("-k", "Down")
+        offered(2, 0)
+        keys("-k", "Escape")
+        visit("/note?plain")
+        title("plain")
+        close_window(browser)
+    with foxcult() as browser:
+        title("plain")
+        write("facts")
+        time.sleep(1)
+        offered(0)
+        keys("-k", "Escape")
+        tool(9)
+        write("facts")
+        offered(1)
+        print("PASS the history can be left out, and the choice is kept")
+        close_window(browser)
+
+
 def finding():
     def bar(shown=True):
         wait(f"find bar {'shown' if shown else 'gone'}",
@@ -3167,13 +3330,6 @@ def starting():
                 tile(*choice(i, row)) == (i < count)
                 for row, count in enumerate((essentials, pinned)) for i in range(count + 1))
         wait(f"start page with {essentials} Essentials and {pinned} pinned tabs", shown, 10)
-    def rows(count):
-        """Wait until the current Space has this many tabs, by their titles."""
-        def shown():
-            at = pixels("rows")
-            return [any(min(at(x, tab(i)[1] + y)) > 150 for x in range(632, 660) for y in range(-12, 0))
-                    for i in range(count + 1)] == [True] * count + [False]
-        wait(f"{count} tabs", shown, 10)
 
     with foxcult() as browser:
         first_tab()
@@ -4259,8 +4415,8 @@ def theming():
 
 # Each part has its own home, server and compositor, so they run at the same time.
 PARTS = [sessions, arranging, closing, ordering, grouping, linking, sending, interrupting, showing,
-         essentials, assigning, pages, finding, addons, updates, saving, starting, splitting, halves,
-         filling, menus, clicking, installing, theming, signing]
+         essentials, assigning, pages, suggesting, finding, addons, updates, saving, starting,
+         splitting, halves, filling, menus, clicking, installing, theming, signing]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

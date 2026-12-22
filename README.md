@@ -197,6 +197,7 @@ If a page's process stops, the page says so. **Reload** starts it again, without
 | Reopen the tab last closed in the current Space | Ctrl+Shift+T |
 | Move the tab up or down | Ctrl+Shift+PageUp, Ctrl+Shift+PageDown |
 | Enter an address or a search | Ctrl+L |
+| Choose a suggestion below the address field | Down, Up, Enter |
 | Return to the page | Escape |
 | Use the other half of a split view | F6 |
 | Back, Forward | Alt+Left, Alt+Right |
@@ -219,6 +220,15 @@ The address field opens what you type as an address when it looks like one, such
 `example.com` or `localhost:8000`. Anything else is a search with Gecko's default engine for your
 language and region, which is Google for US English. The field opens only `http` and `https`
 addresses: `javascript:`, `data:`, `file:` and other schemes show **Not a web address**.
+
+While you type, a list below the field shows open tabs, Essentials and pages from the history whose
+name or address has every word you typed. Press Down and Up to choose one and Enter to open it, or
+click it. A tab says **Switch to tab** and its Space, and choosing it goes to that tab. An Essential
+opens as it does in the sidebar, and a page from the history opens in the tab you are in. Tabs in
+archived Spaces are left out. If you choose nothing, Enter opens what you typed, and Escape closes the
+list. The list comes from this computer only: Foxcult sends what you type nowhere before you press
+Enter. The history has pages from every Space. Clear **Suggest from history** in the **☰**
+menu to leave it out.
 
 A page can fill the whole screen after you click or press a key in it, for example with a video's
 own button. A notice names the site. Escape always leaves, and the page does not see that key.
@@ -312,11 +322,12 @@ CTest checks the launcher, the profile rules and the handover to a running Foxcu
 engine. `tests/app.py` runs the real browser in a private headless Sway with its own home, and tests
 sound with a private PipeWire that has no real sound card. It needs Sway, wtype, grim, wl-clipboard,
 PipeWire, WirePlumber, pipewire-pulse, libpulse, qtengine, dbus and xdg-utils. It takes about two
-minutes, because Gecko checks for add-on updates at most twice a minute. Its twenty-five parts run
+minutes, because Gecko checks for add-on updates at most twice a minute. Its twenty-six parts run
 at the same time: `sessions`, `arranging`, `closing`, `ordering`, `grouping`, `splitting`,
 `halves`, `filling`, `linking`, `sending`, `interrupting`, `showing`, `essentials`, `assigning`,
-`pages`, `finding`, `addons`, `updates`, `saving`, `starting`, `menus`, `clicking`, `installing`,
-`theming` and `signing`. Name one to run only that part, as in `tests/app.py build "" pages`.
+`pages`, `suggesting`, `finding`, `addons`, `updates`, `saving`, `starting`, `menus`, `clicking`,
+`installing`, `theming` and `signing`. Name one to run only that part, as in
+`tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.
