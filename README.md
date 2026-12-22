@@ -23,8 +23,8 @@ cmake --build build --parallel
 ```
 
 `foxcult` checks the engine and then starts `foxcult-browser`, so keep both programs
-together. If the engine is missing, incomplete or newer than the Foxcult build, a window
-says what is wrong and which commands repair it.
+together. If the engine is missing or incomplete, or is not the one that Foxcult was built for, a
+window says what is wrong and which commands repair it.
 
 ## Install
 
@@ -476,6 +476,9 @@ add-on updates at most twice a minute. Its thirty-nine parts run at the same tim
 `tests/app.py build "" pages`. `accounts` and `identities` follow the logins of two Spaces through
 Essentials, tab search, a layout, restarts, links at launch and a lost container. After each step they
 check that the server saw exactly the expected requests, each with the right login.
+
+[Qualification](tests/QUALIFICATION.md) has the checks of installing, upgrading, real add-ons and
+daily use, their last results and what still needs a person at the laptop.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.
