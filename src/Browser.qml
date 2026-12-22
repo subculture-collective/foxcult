@@ -332,6 +332,36 @@ Window {
         }
     }
 
+    // The selected tab's page process stopped. Gecko starts a new one when the page reloads.
+    Rectangle {
+        id: crashed
+        anchors.fill: page
+        visible: host.selected?.crashed ?? false
+        color: "#1a1b26"
+        // Keep the pointer off the stopped page.
+        MouseArea {
+            anchors.fill: parent
+            hoverEnabled: true
+            onWheel: wheel => wheel.accepted = true
+        }
+        Column {
+            anchors.centerIn: parent
+            spacing: 12
+            Label {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "This page stopped working."
+                color: "#f1f5fa"
+                font.pixelSize: 18
+            }
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "Reload"
+                focusPolicy: Qt.NoFocus
+                onClicked: { host.focusPage(); page.reload(host.tabId) }
+            }
+        }
+    }
+
     // The selected tab's first question. Others wait with their tabs.
     Rectangle {
         id: ask

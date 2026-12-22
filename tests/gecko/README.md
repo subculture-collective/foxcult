@@ -219,6 +219,9 @@ its title changes. EmbedLite keeps that history only for a restored tab that has
 The host saves the tabs in `session.json` in the profile and passes them to `RestoreTabs` at the
 next launch.
 
+When a tab's page process stops, EmbedLite marks the tab, and the patch passes that mark on in the
+tab list. EmbedLite starts a new process when that tab loads again, but with a new history.
+
 - Gecko grants an add-on's later requests for permissions silently unless
   `extensions.webextOptionalPermissionPrompts` is set. `prepare.sh` sets it.
 - Mozilla's update server offers nothing to EmbedLite's application ID, so the update addresses
