@@ -843,7 +843,7 @@ def open_popup():
 def tool(item):
     """Open the menu and choose Find in page (0), Zoom in (1), Zoom out (2), Reset zoom (3),
     Site permissions (4), Downloads (5), Add-ons (6), Reopen tabs at launch (7), Start page in new
-    tabs (8) or Suggest from history (9)."""
+    tabs (8), Suggest from history (9) or Keyboard shortcuts (10)."""
     click(780, 20)
     time.sleep(0.5)
     pixels("tools")
@@ -4449,7 +4449,7 @@ def signing():
 def theming():
     # Qt gives a new palette only to the dialogs and menus that are open.
     for file in ("Browser.qml", "Chooser.qml", "Choices.qml"):
-        for popup in re.findall(r"^ *(?:Dialog|\w*Menu) \{\n.*\n.*\n",
+        for popup in re.findall(r"^ *(?:Dialog|Shortcuts|\w*Menu) \{\n.*\n.*\n",
                                 (Path(__file__).parents[1] / "src" / file).read_text(), re.M):
             assert " palette: " in popup, f"does not follow the theme:\n{popup}"
 
@@ -5122,9 +5122,142 @@ def choosing():
     print("PASS lists show at their fields at 2x scale")
 
 
+def rebinding():
+    def ctrl(key, *more):
+        """Press a key with Ctrl and more modifiers."""
+        held = ("ctrl", *more)
+        keys(*(word for name in held for word in ("-M", name)), "-k", key,
+             *(word for name in held for word in ("-m", name)))
+    def shortcuts():
+        tool(10)
+        wait("shortcuts", lambda: near(pixels("shortcuts")(395, 77), BUTTON), 10)
+    def row(number):
+        return 395, 77 + 29 * number
+    def saved():
+        path = profile / "session.json"
+        return json.loads(path.read_text()).get("shortcuts") if path.exists() else None
+    def kept(expected):
+        wait(f"saved shortcuts {expected}", lambda: saved() == expected, 10)
+    NEW, CLOSE, SIDEBAR = 0, 1, 8
+
+    with foxcult() as browser:
+        first_tab()
+        space("Personal")
+        title("")
+        visit("/note?other")
+        title("other")
+        space("Work")
+        title("")
+        for name in "one", "two", "three":
+            if name != "one":
+                new_tab()
+            visit(f"/note?{name}")
+            title(name)
+        for name in "one", "two", "three", "one":
+            ctrl("Tab")
+            title(name)
+        for name in "three", "two":
+            ctrl("Tab", "shift")
+            title(name)
+        write = ("-M", "ctrl", "l", "-m", "ctrl", "half")
+        keys(*write)
+        ctrl("Tab")  # The page has the keys afterwards.
+        title("three")
+        keys("k")
+        title("three k")
+        print("PASS Ctrl+Tab goes round the tabs of this Space, in both directions")
+
+        rows(3)
+        keys("-k", "F9")
+        wait("no sidebar", lambda: near(pixels("no-sidebar")(700, 300), (0x57, 0x41, 0x77)), 10)
+        keys("-k", "F9")
+        rows(3)
+        # Holding a key down for longer than the desktop waits before it repeats it.
+        keys("-M", "ctrl", "-P", "t", "-s", "1500", "-p", "t", "-m", "ctrl")
+        title("")
+        rows(4)
+        keys("-M", "ctrl", "-P", "w", "-s", "1500", "-p", "w", "-m", "ctrl")
+        rows(3)
+        title("three k")
+        print("PASS a key hides and shows the tabs, and one that is held down acts once")
+
+        shortcuts()
+        ctrl("t")  # Not behind the window.
+        click(*row(NEW))
+        ctrl("w")  # In use, so it is not taken, and nothing closes.
+        pixels("in-use")
+        keys("k")  # Pages need the letters.
+        pixels("refused")
+        ctrl("c")
+        kept({})
+        ctrl("k", "shift")
+        kept({"newTab": ["Ctrl+Shift+K"]})
+        pixels("changed")
+        # The row above got a second line, with the key that it had at first.
+        click(395, row(SIDEBAR)[1] + 15)
+        keys("-k", "BackSpace")
+        kept({"newTab": ["Ctrl+Shift+K"], "sidebar": []})
+        click(395, row(CLOSE)[1] + 15)
+        keys("-k", "Escape")  # Keeps the old key, and the window stays.
+        time.sleep(0.5)
+        click(395, row(CLOSE)[1] + 15)
+        ctrl("t")  # Free by now.
+        kept({"newTab": ["Ctrl+Shift+K"], "sidebar": [], "closeTab": ["Ctrl+T"]})
+        keys("-k", "Escape")
+        title("three k")
+        rows(3)
+        ctrl("k", "shift")
+        title("")
+        rows(4)
+        ctrl("t")
+        rows(3)
+        ctrl("w")
+        keys("-k", "F9")
+        title("three F9")  # The page has the key now.
+        rows(3)
+        print("PASS an action gets another key or none, but not one that is in use or that pages need")
+        close_window(browser)
+
+    with foxcult() as browser:
+        title("three")
+        ctrl("k", "shift")
+        title("")
+        rows(4)
+        ctrl("t")
+        rows(3)
+        title("three")
+        shortcuts()
+        click(585, row(NEW)[1] + 8)  # Reset. Its first key belongs to Close tab now.
+        kept({"sidebar": [], "closeTab": ["Ctrl+T"]})
+        pixels("taken")
+        click(530, 471)  # Reset all
+        kept({})
+        keys("-k", "Escape")
+        ctrl("t")
+        title("")
+        rows(4)
+        ctrl("w")
+        rows(3)
+        print("PASS the keys are kept after a restart, and can be reset")
+        close_window(browser)
+
+    session_file = profile / "session.json"
+    changed = json.loads(session_file.read_text())
+    changed["shortcuts"] = {"newTab": ["Ctrl+K", 7, "nonsense key"], "closeTab": ["Ctrl+K"],
+                            "reopenTab": "Ctrl+J", "gone": {}}
+    session_file.write_text(json.dumps(changed))
+    with foxcult() as browser:
+        title("three")
+        ctrl("k")  # Closes it. One key has one use.
+        rows(2)
+        close_window(browser)
+    print("PASS a damaged list of keys does no harm")
+
+
 PARTS = [sessions, arranging, closing, ordering, grouping, linking, sending, interrupting, showing,
          essentials, assigning, pages, suggesting, finding, addons, updates, saving, starting,
-         splitting, halves, filling, menus, clicking, installing, theming, signing, warning, choosing]
+         splitting, halves, filling, menus, clicking, installing, theming, signing, warning, choosing,
+         rebinding]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

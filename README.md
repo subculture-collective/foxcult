@@ -195,11 +195,13 @@ If a page's process stops, the page says so. **Reload** starts it again, without
 | New tab in the current Space | Ctrl+T |
 | Close the tab | Ctrl+W |
 | Reopen the tab last closed in the current Space | Ctrl+Shift+T |
+| Next tab, previous tab in the current Space | Ctrl+Tab, Ctrl+Shift+Tab |
 | Move the tab up or down | Ctrl+Shift+PageUp, Ctrl+Shift+PageDown |
 | Enter an address or a search | Ctrl+L |
 | Choose a suggestion below the address field | Down, Up, Enter |
 | Return to the page | Escape |
 | Use the other half of a split view | F6 |
+| Hide or show the tabs | F9 |
 | Back, Forward | Alt+Left, Alt+Right |
 | Reload | Ctrl+R or F5 |
 | Find in page | Ctrl+F |
@@ -207,6 +209,12 @@ If a page's process stops, the page says so. **Reload** starts it again, without
 | Zoom in, zoom out, 100 % | Ctrl++, Ctrl+-, Ctrl+0 |
 | Add-ons | Ctrl+Shift+A |
 | Downloads | Ctrl+Shift+Y |
+
+To change a shortcut, choose **Keyboard shortcuts** in the menu, click the action's key and press the
+new one. Backspace leaves the action without a key, so pages get that key again. Foxcult refuses a key
+that another action has, a letter alone, and the keys that text fields need, such as Ctrl+C. **Reset**
+gives one action its first key back, and **Reset all** does so for every action. Hyprland takes its own
+shortcuts before Foxcult sees them. The keys for suggestions and for returning to the page are fixed.
 
 **Hide tabs** gives the page the full width, also after you start Foxcult again. The button still
 names the current Space, and the sidebar shows that Space's name in bold.
@@ -314,17 +322,17 @@ add-on's popup. Escape, a click outside and a change of tab close the popup. An 
 for a new window gets a tab.
 
 An add-on's shortcuts work while the page has the focus, such as Bitwarden's Ctrl+Shift+L to fill a
-login. Foxcult's own shortcuts win: Ctrl+Shift+A always opens the add-on window. A right click in a
-page also shows what add-ons offer for that spot. An add-on with several entries has them in a
-submenu under its name.
+login. Foxcult's own shortcuts win: Ctrl+Shift+A opens the add-on window unless you change that key.
+A right click in a page also shows what add-ons offer for that spot. An add-on with several entries
+has them in a submenu under its name.
 
 ## Profile
 
 Foxcult keeps logins, history and settings in `$XDG_DATA_HOME/foxcult/profile`, normally
 `~/.local/share/foxcult/profile`. The directory must be private to your user. Foxcult
 refuses linked paths and a directory with another program’s files. While the profile is in use, a
-second launch hands its address to the first. Your Spaces, Essentials and the tabs to reopen are
-saved there in `session.json`.
+second launch hands its address to the first. Your Spaces, Essentials, shortcuts and the tabs to
+reopen are saved there in `session.json`.
 
 `./build/foxcult --disposable` uses a temporary profile and deletes it on exit.
 
@@ -339,11 +347,11 @@ CTest checks the launcher, the profile rules and the handover to a running Foxcu
 engine. `tests/app.py` runs the real browser in a private headless Sway with its own home, and tests
 sound with a private PipeWire that has no real sound card. It needs Sway, wtype, grim, wl-clipboard,
 PipeWire, WirePlumber, pipewire-pulse, libpulse, qtengine, dbus, xdg-utils, openssl and nss. It takes
-about two minutes, because Gecko checks for add-on updates at most twice a minute. Its twenty-eight parts run
+about two minutes, because Gecko checks for add-on updates at most twice a minute. Its twenty-nine parts run
 at the same time: `sessions`, `arranging`, `closing`, `ordering`, `grouping`, `splitting`,
 `halves`, `filling`, `linking`, `sending`, `interrupting`, `showing`, `essentials`, `assigning`,
 `pages`, `suggesting`, `finding`, `addons`, `updates`, `saving`, `starting`, `menus`, `clicking`,
-`installing`, `theming`, `signing`, `warning` and `choosing`. Name one to run only that part, as in
+`installing`, `theming`, `signing`, `warning`, `choosing` and `rebinding`. Name one to run only that part, as in
 `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
