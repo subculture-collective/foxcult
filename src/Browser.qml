@@ -999,6 +999,14 @@ Window {
         onSpaceCreated: container => host.openTab(container)
         onLeavePromptChanged: "request" in leavePrompt ? leave.open() : leave.close()
         onPageMenu: clicked => menu.show(clicked)
+        // While a page's list or picker is open, it may take keys before the page does.
+        Keys.priority: Keys.BeforeItem
+        Keys.onPressed: event => event.accepted = picking.key(event)
+        Keys.onReleased: event => event.accepted = picking.release(event)
+        PointHandler {
+            acceptedButtons: Qt.AllButtons
+            onActiveChanged: if (active) picking.keyed = false
+        }
     }
 
     // The part of the page area that one half has, or all of it without a split.
@@ -1588,6 +1596,21 @@ Window {
                 }
             }
         }
+    }
+
+    // A page's drop-down list or picker, inside its own page.
+    Choices {
+        id: picking
+        anchors.fill: parent
+        choice: page.choice
+        page: page
+        area: pane
+        tab: host.tabId
+        // Not under a question or a warning, whose buttons the list must not hide.
+        readonly property bool hidden: host.asking || host.warned
+        onHiddenChanged: if (hidden) close()
+        onOpenChanged: if (open && hidden) close()
+        onCommand: command => page.commandAddOns(command)
     }
 
     // Files to upload, or the place to save a download in. It covers only the page, so another

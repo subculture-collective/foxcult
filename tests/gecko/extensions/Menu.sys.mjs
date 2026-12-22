@@ -32,7 +32,7 @@ const entriesIn = popup => Array.from(popup.children, element => ({
 }));
 
 // A right click in the other half of a split selects its tab, which can take until after this.
-function selected(browser) {
+export function selected(browser) {
   if (!browser?.hasAttribute("embedlite-split") || browser.hasAttribute("primary")) {
     return null;
   }
