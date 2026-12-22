@@ -9,7 +9,6 @@ ChromeUtils.defineESModuleGetters(lazy, {
   Blocklist: "resource://gre/modules/Blocklist.sys.mjs",
   ExtensionData: "resource://gre/modules/Extension.sys.mjs",
   ExtensionParent: "resource://gre/modules/ExtensionParent.sys.mjs",
-  WebNavigationFrames: "resource://gre/modules/WebNavigationFrames.sys.mjs",
 });
 
 export const actions = new Map();
@@ -53,13 +52,6 @@ export const commands = {
   async closePopup() {
     closePopup();
   },
-  async chooseMenu({ entry }) {
-    const element = menu.elements[entry];
-    element.dispatchEvent(new element.documentGlobal.MouseEvent("command"));
-  },
-  async closeMenu() {
-    closeMenu();
-  },
 };
 
 // Questions that wait for the host's answer, by number. A notice only needs to be read.
@@ -90,7 +82,7 @@ function publish() {
   }).catch(console.error);
 }
 
-function notify(text) {
+export function notify(text) {
   prompts.set(++lastPrompt, { kind: "notice", text, accept: "OK" });
   publish();
 }
@@ -193,72 +185,6 @@ const observers = {
 for (const [topic, observe] of Object.entries(observers)) {
   Services.obs.addObserver(subject => observe(subject.wrappedJSObject), topic);
 }
-
-// The add-on entries for the last right click. Firefox's code builds XUL elements, and the host
-// draws them and answers with an element's number.
-let menu = null;
-
-function closeMenu() {
-  menu?.popup.dispatchEvent(new menu.popup.documentGlobal.Event("popuphidden"));
-}
-
-const entriesIn = popup => Array.from(popup.children, element => ({
-  entry: menu.elements.push(element) - 1,
-  kind: element.localName, // menuitem, menu or menuseparator
-  text: element.getAttribute("label"),
-  enabled: !element.hasAttribute("disabled"),
-  checkable: element.hasAttribute("type"),
-  checked: element.hasAttribute("checked"),
-  entries: element.localName === "menu" ? entriesIn(element.firstElementChild) : [],
-}));
-
-// Does what nsContextMenu.sys.mjs does in Firefox, for add-on entries only.
-export class ContextMenuParent extends JSWindowActorParent {
-  receiveMessage({ data: { context, selectionInfo, webExtContextData } }) {
-    const browser = this.manager.rootFrameLoader?.ownerElement;
-    const tab = browser?.documentGlobal.gBrowser?.getTabForBrowser(browser);
-    if (!tab?.selected || !this.manager.isCurrentGlobal || !context.shouldDisplay) {
-      return;
-    }
-    closeMenu();
-    const popup = browser.ownerDocument.createXULElement("menupopup");
-    popup.id = "contentAreaContextMenu";
-    menu = { popup, elements: [] };
-    const subject = {
-      ...context,
-      menu: popup, tab, webExtContextData,
-      isTextSelected: !!selectionInfo.text,
-      selectionText: selectionInfo.fullText,
-      srcUrl: context.originalMediaURL || context.mediaURL,
-      frameId: lazy.WebNavigationFrames.getFrameId(this.browsingContext),
-      frameUrl: this.browsingContext.currentURI.spec,
-      pageUrl: browser.currentURI.spec,
-      linkText: context.linkTextStr,
-      linkUrl: context.linkURL,
-      linkURI: URL.canParse(context.linkURL) ? Services.io.newURI(context.linkURL) : null,
-    };
-    subject.wrappedJSObject = subject;
-    Services.obs.notifyObservers(subject, "on-build-contextmenu");
-    if (popup.firstElementChild?.localName === "menuseparator") {
-      popup.firstElementChild.remove(); // It would divide them from the browser's own entries.
-    }
-    if (popup.childElementCount) {
-      tell("menu", { entries: entriesIn(popup) });
-    } else {
-      closeMenu();
-    }
-  }
-}
-
-ChromeUtils.registerWindowActor("ContextMenu", {
-  parent: { esModuleURI: "chrome://foxcult/content/Extensions.sys.mjs" },
-  child: {
-    esModuleURI: "resource:///actors/ContextMenuChild.sys.mjs",
-    events: { contextmenu: { mozSystemGroup: true } },
-  },
-  messageManagerGroups: ["browsers"],
-  allFrames: true,
-});
 
 // Gecko's other ports send this event for a right click themselves.
 function sendContextMenu(event) {

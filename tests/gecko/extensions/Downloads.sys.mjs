@@ -1,12 +1,13 @@
 // Asks the host where to save each download, and tells it how the downloads are going.
 // EmbedLite's own dialog sends a phone-browser message that Foxcult's window does not receive.
-import { commands, tell } from "chrome://foxcult/content/Extensions.sys.mjs";
+import { commands, notify, tell } from "chrome://foxcult/content/Extensions.sys.mjs";
 import { setTimeout } from "resource://gre/modules/Timer.sys.mjs";
 
 const { DownloadPaths } =
   ChromeUtils.importESModule("resource://gre/modules/DownloadPaths.sys.mjs");
 const { Downloads } = ChromeUtils.importESModule("resource://gre/modules/Downloads.sys.mjs");
 const { FileUtils } = ChromeUtils.importESModule("resource://gre/modules/FileUtils.sys.mjs");
+const { NetUtil } = ChromeUtils.importESModule("resource://gre/modules/NetUtil.sys.mjs");
 
 const defaults = Services.prefs.getDefaultBranch("browser.download.");
 // Ask about every file. Otherwise Gecko saves or opens some kinds without a question.
@@ -94,6 +95,58 @@ async function ask(launcher) {
   entry.folder = await Downloads.getPreferredDownloadsDirectory();
   entries.set(id, entry);
   publish();
+}
+
+// Save from the page's menu, as Firefox does: load the address as the page would, with its
+// container's cookies and referrer, and ask where to save it like any other download. A page that is
+// showing comes from the cache, because its address need not return the same again.
+export function save(uri, { principal, cookieJarSettings, referrerInfo, name, document }) {
+  Services.scriptSecurityManager.checkLoadURIWithPrincipal(
+    principal, uri, Ci.nsIScriptSecurityManager.DISALLOW_SCRIPT);
+  const channel = NetUtil.newChannel({
+    uri,
+    loadingPrincipal: principal,
+    contentPolicyType: Ci.nsIContentPolicy.TYPE_SAVEAS_DOWNLOAD,
+    securityFlags: Ci.nsILoadInfo.SEC_ALLOW_CROSS_ORIGIN_INHERITS_SEC_CONTEXT,
+  });
+  channel.loadFlags |= Ci.nsIChannel.LOAD_CALL_CONTENT_SNIFFERS;
+  if (name) {
+    channel.contentDispositionFilename = name;
+  }
+  if (channel instanceof Ci.nsIHttpChannel) {
+    channel.referrerInfo = referrerInfo;
+    channel.QueryInterface(Ci.nsIHttpChannelInternal).forceAllowThirdPartyCookie = true;
+    channel.loadInfo.cookieJarSettings = cookieJarSettings;
+  }
+  if (document) {
+    channel.loadFlags |= Ci.nsIRequest.LOAD_FROM_CACHE;
+    channel.QueryInterface(Ci.nsICacheInfoChannel).cacheKey = document.cacheKey;
+    if (document.postData) {
+      channel.QueryInterface(Ci.nsIUploadChannel).setUploadStream(document.postData, "", -1);
+      // Never send a form a second time.
+      channel.loadFlags |= Ci.nsICachingChannel.LOAD_ONLY_FROM_CACHE;
+    }
+  }
+  let listener;
+  channel.asyncOpen({
+    onStartRequest(request) {
+      if (!Components.isSuccessCode(request.status)) {
+        notify("The file could not be saved. The download failed.");
+        return;
+      }
+      // Without a page: the user asked for this one, so an earlier Cancel does not count.
+      listener = Cc["@mozilla.org/uriloader/external-helper-app-service;1"]
+        .getService(Ci.nsIExternalHelperAppService)
+        .createListener(channel.contentType, channel, null, true);
+      listener.onStartRequest(request);
+    },
+    onDataAvailable(...data) {
+      listener.onDataAvailable(...data);
+    },
+    onStopRequest(request, status) {
+      listener?.onStopRequest(request, status);
+    },
+  });
 }
 
 // Gecko makes one of these for each download it cannot show in the page.

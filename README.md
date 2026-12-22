@@ -162,8 +162,23 @@ The **☰** button opens a menu with Foxcult's tools and settings.
 - **Add-ons** opens the [add-on window](#add-ons). An orange dot on the button means that an add-on's
   update waits for you.
 
-Ctrl+C and Ctrl+V copy and paste text with other programs, such as a terminal. Images and
-files are not shared yet.
+A right click in a page opens a menu for what you clicked.
+
+- On a link: **Open link in new tab** opens it behind the current tab, in the same Space and group.
+  **Open link in** opens it in another Space, with that Space's logins. **Copy link** and
+  **Save link…** copy its address or save what it points to. Links other than `http` and `https`,
+  such as `mailto:`, can only be copied.
+- On a picture: open it in a new tab, copy the picture itself to paste in another program, or save it.
+- On selected text: copy it, or search for it in a new tab.
+- In a text field: undo, cut, copy, paste and select all. A password is never cut or copied.
+- Elsewhere: back, forward, reload and **Save page…**. It saves a PDF as it is, and any other page
+  as its HTML only, without its pictures and styles.
+
+Saving asks the same question as any other download, and uses the Space's logins. What add-ons offer
+for the spot comes below these entries. A page that has its own right-click menu shows that instead.
+
+Ctrl+C and Ctrl+V copy and paste text with other programs, such as a terminal. Pasting pictures or
+files into a page does not work yet.
 
 A page that wants your location, wants to show notifications or wants to open a link in another
 program asks above the page. The question names the site, and for a link the program. It waits with
@@ -189,9 +204,9 @@ add-on's popup. Escape, a click outside and a change of tab close the popup. An 
 for a new window gets a tab.
 
 An add-on's shortcuts work while the page has the focus, such as Bitwarden's Ctrl+Shift+L to fill a
-login. Foxcult's own shortcuts win: Ctrl+Shift+A always opens the add-on window. A right click shows
-what add-ons offer for that spot, and nothing if they offer nothing. An add-on with several entries
-has them in a submenu under its name.
+login. Foxcult's own shortcuts win: Ctrl+Shift+A always opens the add-on window. A right click in a
+page also shows what add-ons offer for that spot. An add-on with several entries has them in a
+submenu under its name.
 
 ## Profile
 
@@ -204,7 +219,7 @@ the profile is in use. Your Spaces, Essentials and the tabs to reopen are saved 
 
 ## Missing
 
-Certificate warnings and menus for links and images are not built yet. The roadmap has issues for them.
+Certificate warnings are not built yet. The roadmap has an issue for them.
 
 ## Test
 
@@ -217,9 +232,9 @@ CTest checks the launcher and the profile rules without an engine. `tests/app.py
 real browser in a private headless Sway with its own home, and tests sound with a private PipeWire
 that has no real sound card. It needs Sway, wtype, grim, wl-clipboard, PipeWire, WirePlumber,
 pipewire-pulse and libpulse. It takes about two minutes, because Gecko checks for add-on updates at
-most twice a minute. Its seventeen parts run at the same time: `sessions`, `arranging`, `closing`,
+most twice a minute. Its eighteen parts run at the same time: `sessions`, `arranging`, `closing`,
 `ordering`, `grouping`, `splitting`, `filling`, `linking`, `showing`, `essentials`, `assigning`, `pages`,
-`finding`, `addons`, `updates`, `saving` and `starting`. Name one to run only that part, as in
+`finding`, `addons`, `updates`, `saving`, `starting` and `menus`. Name one to run only that part, as in
 `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to

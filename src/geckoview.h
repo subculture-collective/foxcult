@@ -141,8 +141,9 @@ Q_SIGNALS:
     void popupChanged();
     void questionsChanged();
     void downloadsChanged();
-    // A right click for which add-ons have menu entries.
-    void addOnMenu(const QVariantList &entries);
+    // A right click in a page: what was clicked and the entries of add-ons, from
+    // extensions/Menu.sys.mjs.
+    void pageMenu(const QVariantMap &clicked);
     void reopenChanged();
     void startPageChanged();
     void linkChanged();

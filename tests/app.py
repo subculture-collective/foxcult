@@ -114,6 +114,47 @@ PAGES = {
               "setInterval(() => document.title = `load ${load} tick ${++ticks}`, 300);"
               "onclick = () => { while (true); }</script>",
 }
+# What the page's menu is used on, at these places in the window, which has the page from y = 40.
+# The page changes its first link and its picture just after a right click.
+PAGES["/menu"] = (
+    "<title>menu</title><style>body { margin: 0; background: #574177 } body > * { position: fixed; "
+    "left: 0; width: 150px; height: 30px; margin: 0; padding: 0; border: 0; background: #21564c }"
+    "</style><a id=link href=/who?link style='top:0'>a link</a>"
+    "<a href='/private?name=secret.bin' style='top:40px'>private file</a>"
+    "<a href='javascript:document.title=\"ran\"' style='top:80px'>script</a>"
+    "<a href=mailto:fox@example.com style='top:120px'>mail</a>"
+    "<a href='data:text/html,<script>document.title=1</script>' style='top:160px'>data</a>"
+    "<input id=field value='old words' style='top:200px' oninput=\"document.title = "
+    "'field ' + value\"><input type=password value=hunter2 style='top:240px' "
+    "oninput=\"document.title = 'password ' + value.length\">"
+    "<input id=empty readonly style='top:280px'>"
+    "<div contenteditable style='top:400px'><li style='list-style:none'>plain box</li></div>"
+    "<img id=picture style='left:200px;top:0;width:60px;height:60px'>"
+    # From another site, whose pixels the page itself may not read.
+    "<script>picture.src = `http://localhost:${location.port}/picture.png`;"
+    "document.write(`<iframe style='top:320px;height:60px' "
+    "src='http://localhost:${location.port}/inner'></iframe>`);"
+    "oncontextmenu = () => setTimeout(() => { link.href = '/who?swapped'; "
+    "picture.src = '/icon.png' }, 100)</script>")
+PAGES["/inner"] = ("<a id=link style='position:fixed;inset:0;background:#7a4b21'>inner</a>"
+                   "<script>link.href = `http://127.0.0.1:${location.port}/who?inner`</script>")
+# A selection whose text looks like markup.
+PAGES["/selected"] = (
+    "<title>selected</title><body style='margin:0;background:#574177;font-size:20px'>"
+    "<p id=words style='margin:0'>&lt;img src=/pwned&gt; quick brown fox jumps</p>"
+    "<script>getSelection().selectAllChildren(words)</script>")
+# More text than comes with a right click.
+PAGES["/long"] = ("<title>long</title><body style='font-size:20px'><p id=words>" + "fox " * 6000 + "end</p>"
+                  "<script>getSelection().selectAllChildren(words)</script>")
+# The clicked field goes away while the menu is open, and another one has the focus.
+PAGES["/steals"] = (
+    "<title>steals</title><body style='background:#574177'><input id=first style='position:fixed;"
+    "left:0;top:200px;width:150px;height:30px'><input id=second oninput=\"document.title = 'stolen'\">"
+    "<script>oncontextmenu = () => setTimeout(() => { first.remove(); second.focus() }, 500)</script>")
+PAGES["/form"] = ("<title>form</title><form method=post action=/result><input name=q value=words></form>"
+                  "<script>onclick = () => document.forms[0].submit()</script>")
+PAGES["/moves"] = ("<title>moves</title><body style='background:#574177'><script>"
+                   "oncontextmenu = () => setTimeout(() => location = '/plain', 1500)</script>")
 for name, icon in (("icon", "icon.png"), ("vector", "icon.svg"), ("huge", "huge.png")):
     PAGES[f"/{name}"] = f"<title>{name}</title><link rel=icon href=/{icon}>"
 PAGES["/icon"] += ("<script>onpageshow = event => { if (event.persisted) document.title += ' kept' }"
@@ -145,6 +186,7 @@ FILES = {
                  b"endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\n"
                  b"trailer<</Root 1 0 R>>\n%%EOF"),
     "/icon.png": ("image/png", png(32, ICON)),
+    "/picture.png": ("image/png", png(48, (0x12, 0x9A, 0xE0))),
     "/huge.png": ("image/png", png(2100, ICON)),  # Gecko refuses icons above 2048 pixels.
     "/slow.png": ("image/png", png(32, ICON)),
     "/icon.svg": ("image/svg+xml", b"<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32'>"
@@ -173,6 +215,8 @@ ABORTED = threading.Event()  # The browser gave up on the endless file.
 FETCHED = []  # Each file that a page needed, with the cookies of its request.
 AGENTS = set()
 LOGINS = []  # The cookies of each page request.
+ASKED = []  # The address, cookies, referrer and Sec-Fetch-Site of each request for /who.
+FORMS = []  # What each form sent.
 DOWNLOADS = []
 TUNNELS = []  # Hosts that Foxcult asked this server, as its proxy, to connect it to.
 offered = 1  # The newest version of the test add-on that the update server has.
@@ -278,6 +322,9 @@ class Server(BaseHTTPRequestHandler):
             else:
                 self.send_error(404)
             return
+        if url.path == "/who":
+            ASKED.append((self.path, self.headers["Cookie"], self.headers["Referer"],
+                          self.headers["Sec-Fetch-Site"]))
         AGENTS.add(self.headers["User-Agent"])
         LOGINS.append(self.headers["Cookie"])
         self.send_response(200 if url.path in PAGES else 404)
@@ -292,6 +339,10 @@ class Server(BaseHTTPRequestHandler):
         self.wfile.write(f"<!doctype html>{PAGES.get(url.path, '')}".encode())
 
     def do_POST(self):
+        if self.path == "/result":
+            FORMS.append(self.rfile.read(int(self.headers["Content-Length"])))
+            self.send("text/html", b"<title>result</title>" + FORMS[-1])
+            return
         name = parse_qs(urlparse(self.path).query)["name"][0]
         UPLOADS.append((name, self.rfile.read(int(self.headers["Content-Length"]))))
         self.send_response(204)
@@ -2182,12 +2233,13 @@ def addons():
         def shows_page(x, y):
             return near(pixels("menu")(x, y), (0x57, 0x41, 0x77))
         click(300, 400, right=True)
-        wait("add-on menu", lambda: not shows_page(310, 410), 5)
+        wait("add-on menu", lambda: not shows_page(340, 388), 5)
         keys("-k", "Escape")
-        wait("closed menu", lambda: shows_page(310, 410), 5)
+        wait("closed menu", lambda: shows_page(340, 388), 5)
         title("add-on 1")
         click(300, 400, right=True)
-        click(320, 412)
+        time.sleep(0.5)
+        click(320, 504)  # The add-on's entry, below the browser's own.
         title("typed entry")
         print("PASS a right click offers the add-on's menu entry, which works")
 
@@ -2906,9 +2958,348 @@ def saving():
         close_window(browser)
 
 
+MENU_PAGE = (0x57, 0x41, 0x77)
+
+
+def context(x, y):
+    """Right-click in the page, and wait for the menu to cover what is below or above the pointer."""
+    points = [(x + dx, y + dy) for dx in (40, 100) for dy in (12, -12)]
+    at = pixels("menu")
+    before = [at(*point) for point in points]
+    click(x, y, right=True)
+
+    def shown():
+        at = pixels("menu")
+        return any(not near(at(*point), color) for point, color in zip(points, before))
+    wait("page menu", shown, 5)
+
+
+def pick(number):
+    """Choose the menu's entry of this number, counting only those that can be chosen."""
+    keys(*["-k", "Down"] * number, "-k", "Return")
+
+
+NO_SIZE = ANSWER - 13  # The buttons of a question about a file of unknown size.
+
+
+def menus():
+    home = data / "home"
+    folder = home / "Downloads"
+
+    def clipboard(*command):
+        return subprocess.run(command, env=session.env, timeout=10, capture_output=True).stdout
+
+    def copied(text):
+        wait(f"clipboard {text!r}", lambda: clipboard("wl-paste", "-n") == text.encode(), 5)
+
+    def terminal_copies(text):
+        subprocess.run(["wl-copy", text], env=session.env, check=True, timeout=10,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def fresh():
+        """The menu page as it is before any right click."""
+        visit("/menu")
+        title("menu")
+        wait("drawn page", lambda: near(pixels("menu")(500, 500), MENU_PAGE), 10)
+        time.sleep(0.3)
+
+    # The search must not leave this computer.
+    for own in (profile.parent, profile, profile / ".mozilla"):
+        own.mkdir(mode=0o700, parents=True, exist_ok=True)
+    (profile / ".mozilla/user.js").write_text('user_pref("network.proxy.type", 1);\n'
+                        + "".join(f'user_pref("network.proxy.{kind}", "127.0.0.1");\n'
+                                  f'user_pref("network.proxy.{kind}_port", {server.server_port});\n'
+                                  for kind in ("http", "ssl")))
+    with foxcult() as browser:
+        first_tab()
+        for name in ("Personal", "Work"):
+            space(name)
+            title("")
+            visit(f"/login?user={name}")
+            title(f"login user={name}")
+        fresh()
+        tab_menu(0, 3)
+        time.sleep(0.5)
+        click(500, menu_item(0, 3))  # New group
+        time.sleep(0.5)
+        keys("Reading", "-k", "Return")
+        time.sleep(0.5)
+        GROUPS.append(0)
+        context(20, 50)
+        pixels("link-menu")
+        ASKED.clear()
+        pick(1)  # Open link in new tab
+        wait("new tab", lambda: ASKED, 10)
+        time.sleep(0.5)
+        title("menu")  # The selection stays.
+        assert ASKED == [("/who?link", "user=Work", f"{site}/menu", "same-origin")], ASKED
+        print("PASS a link opens in a new tab behind, with the Space's login, and the page cannot "
+              "swap it once the menu is open")
+
+        fresh()
+        context(20, 50)
+        ASKED.clear()
+        keys("-k", "Down", "-k", "Down", "-k", "Right")  # Open link in
+        time.sleep(0.5)
+        pixels("spaces-menu")
+        keys("-k", "Return")  # Personal, the first of the other Spaces.
+        title("who user=Personal")
+        assert ASKED == [("/who?link", "user=Personal", None, "same-origin")], ASKED
+        print("PASS a link opens in another Space with that Space's login and no referrer")
+        space("Work")
+        title("menu")
+
+        fresh()
+        context(20, 50)
+        pick(3)  # Copy link
+        copied(f"{site}/who?link")
+        context(20, 370)
+        pick(3)
+        copied(f"{site}/who?inner")
+        context(20, 370)
+        ASKED.clear()
+        pick(1)
+        wait("new tab", lambda: ASKED, 10)
+        assert ASKED[0][3] == "cross-site", ASKED  # So its site can tell that another one sent it.
+        time.sleep(0.5)
+        tab_menu(1, 6)  # Close tab
+        print("PASS a link's address is copied, also in a frame, and its site learns where it was")
+
+        context(20, 90)
+        pick(4)  # Save link…
+        asks_to_save()
+        pixels("save-link")
+        time.sleep(1.2)
+        click(SAVE, ANSWER)
+        saved(folder / "secret.bin", REPORT)
+        print("PASS a link is saved with the Space's login, after the usual question")
+
+        for y, address in ((130, 'javascript:document.title="ran"'), (170, "mailto:fox@example.com")):
+            context(20, y)
+            pick(1)  # Copy link is the only entry.
+            copied(address)
+            title("menu")
+        context(20, 210)
+        pick(1)
+        wait("data address", lambda: clipboard("wl-paste", "-n").startswith(b"data:text/html,"), 5)
+        title("menu")
+        print("PASS javascript:, mailto: and data: links only offer to copy their address")
+
+        fresh()
+        context(220, 70)
+        pixels("image-menu")
+        pick(2)  # Copy image
+        wait("copied image", lambda: b"image/png" in clipboard("wl-paste", "-l"), 5)
+        image = clipboard("wl-paste", "-t", "image/png")
+        assert image[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", image[16:24]) == (48, 48), image[:30]
+        print("PASS a picture is copied as an image, as it was at the click")
+
+        fresh()
+        context(220, 70)
+        pick(3)  # Save image…
+        asks_to_save()
+        time.sleep(1.2)
+        click(SAVE, NO_SIZE)
+        saved(folder / "picture.png", FILES["/picture.png"][1])
+        fresh()
+        context(220, 70)
+        FETCHED.clear()
+        pick(1)  # Open image in new tab
+        click(*tab(1))
+        titled(r"picture\.png.*")
+        click(*tab(0))
+        title("menu")
+        print("PASS a picture can be saved and opened in a new tab")
+
+        terminal_copies("pasted")
+        field = (60, 250)
+        click(*field)
+        shortcut("a")
+        context(*field)
+        pixels("field-menu")
+        pick(2)  # Copy, after Cut, since there is nothing to undo.
+        copied("old words")
+        title("menu")
+        context(*field)
+        pick(1)  # Cut
+        title("field")
+        context(*field)
+        pixels("field-empty")
+        pick(2)  # Paste, after Undo.
+        title("field old words")
+        context(*field)
+        pick(1)  # Undo
+        title("field")
+        keys("typed")
+        title("field typed")
+        context(*field)
+        pick(5)  # Select all, after Undo, Cut, Copy and Paste.
+        keys("x")
+        title("field x")
+        print("PASS a text field's menu undoes, cuts, copies, pastes and selects all")
+
+        terminal_copies("secret words")
+        click(60, 290)
+        shortcut("a")
+        context(60, 290)
+        pixels("password-menu")
+        pick(1)  # Paste, as there is no Cut or Copy to choose.
+        title("password 12")
+        assert clipboard("wl-paste", "-n") == b"secret words"
+        click(60, 330)
+        context(60, 330)
+        pixels("readonly-menu")  # Nothing in it can be chosen.
+        keys("-k", "Down", "-k", "Return", "-k", "Escape")
+        assert clipboard("wl-paste", "-n") == b"secret words"
+        click(100, 455)
+        context(100, 455)
+        pick(2)  # Select all, after Paste.
+        context(100, 455)
+        pick(2)  # Copy, after Cut.
+        copied("plain box")
+        print("PASS a password is never copied, and entries that can do nothing are disabled")
+
+        visit("/steals")
+        title("steals")
+        time.sleep(0.5)
+        click(*field)
+        context(*field)
+        time.sleep(1)
+        pick(1)  # Paste
+        time.sleep(1)
+        title("steals")
+        print("PASS an edit never lands in another field than the clicked one")
+
+        visit("/selected")
+        title("selected")
+        time.sleep(1)
+        context(40, 52)
+        pixels("selection-menu")
+        pick(1)  # Copy
+        copied("<img src=/pwned> quick brown fox jumps")
+        assert not any(path == "/pwned" for path, _ in FETCHED), "markup in the menu was loaded"
+        visit("/long")
+        title("long")
+        time.sleep(1)
+        context(40, 90)
+        pick(1)
+        copied("fox " * 6000 + "end")
+        visit("/selected")
+        title("selected")
+        time.sleep(1)
+        context(40, 52)
+        TUNNELS.clear()
+        pick(2)  # Search for
+        wait("search", lambda: TUNNELS, 10)
+        time.sleep(1)
+        pixels("search")
+        click(*tab(0))
+        title("selected")
+        print("PASS a selection of any length is copied, or searched for in a new tab, and markup in "
+              "it stays text")
+
+        visit("/moves")
+        title("moves")
+        time.sleep(0.5)
+        context(300, 200)
+        title("plain")
+        wait("closed menu", lambda: near(pixels("menu")(340, 212), MENU_PAGE), 5)
+        print("PASS the menu goes when its page moves on")
+
+        visit("/keys")
+        title("")
+        time.sleep(1)
+        click(300, 400, right=True)
+        title("own menu")
+        time.sleep(0.5)
+        assert near(pixels("menu")(340, 388), MENU_PAGE), "menu over the page's own"
+        print("PASS a page that handles the right click keeps its own menu")
+
+        visit("/away")
+        title("away")
+        visit("/plain")
+        title("plain")
+        context(300, 200)
+        pixels("page-menu")
+        pick(1)  # Back
+        title("away")
+        context(300, 200)
+        pick(2)  # Forward, after Back.
+        title("plain")
+        context(300, 200)
+        LOGINS.clear()
+        pick(2)  # Reload, after Back.
+        wait("reload", lambda: LOGINS, 5)
+        LOGINS.clear()
+        context(300, 200)
+        pick(3)  # Save page
+        asks_to_save()
+        time.sleep(1.2)
+        click(SAVE, NO_SIZE)
+        saved(folder / "plain.html", f"<!doctype html>{PAGES['/plain']}".encode())
+        assert not LOGINS, "the page was requested again"
+        visit("/form")
+        title("form")
+        click(300, 400)
+        title("result")
+        time.sleep(1)
+        context(300, 400)
+        pick(3)
+        asks_to_save()
+        time.sleep(1.2)
+        click(SAVE, NO_SIZE)
+        saved(folder / "result.html", b"<title>result</title>q=words")
+        assert FORMS == [b"q=words"], FORMS
+        visit("/fox.pdf")
+        titled(r".*fox\.pdf.*")
+        time.sleep(2)
+        click(40, 400, right=True)
+        time.sleep(1)
+        pixels("pdf-menu")
+        pick(3)
+        asks_to_save()
+        time.sleep(1.2)
+        click(SAVE, NO_SIZE)
+        saved(folder / "fox.pdf", FILES["/fox.pdf"][1])
+        print("PASS the menu goes back, forward and reloads, and saves a page, the answer to a form or a "
+              "PDF as it shows")
+
+        # Side by side with a second tab.
+        visit("/menu")
+        title("menu")
+        new_tab()
+        visit("/menu")
+        title("menu")
+        tab_menu(0, 4)  # Show beside current tab
+        time.sleep(1.5)
+        pixels("split")
+        for half, left in (("left", 0), ("right", 300)):  # Each time, the other half is selected.
+            ASKED.clear()
+            context(left + 20, 55)
+            pixels(f"split-{half}")
+            pick(3)  # Copy link
+            copied(f"{site}/who?link")
+            terminal_copies("nothing")
+        print("PASS the menu works in both halves of a split view")
+        close_window(browser)
+    saved_tabs = json.loads((profile / "session.json").read_text())
+    reading = next(group["id"] for group in saved_tabs["groups"] if group["name"] == "Reading")
+    opened = [tab for tab in saved_tabs["tabs"] if tab["history"][tab["index"]]["url"] == f"{site}/who?link"]
+    assert sorted((tab["container"] == 2, tab["group"] == reading) for tab in opened) == [
+        (False, False), (True, True)], opened
+    print("PASS a link's new tab joins the group of the tab it came from")
+    # What the search asked for is in its tab's saved address.
+    asked_for = [parse_qs(urlparse(tab["history"][tab["index"]]["url"]).query).get("q")
+                 for tab in saved_tabs["tabs"]]
+    assert ["<img src=/pwned> quick brown fox jumps"] in asked_for, asked_for
+    print("PASS the search was for the selected text")
+    assert sorted(path.name for path in folder.iterdir()) == ["fox.pdf", "picture.png", "plain.html",
+                                                              "result.html", "secret.bin"]
+
+
 # Each part has its own home, server and compositor, so they run at the same time.
 PARTS = [sessions, arranging, closing, ordering, grouping, linking, showing, essentials, assigning,
-         pages, finding, addons, updates, saving, starting, splitting, filling]
+         pages, finding, addons, updates, saving, starting, splitting, filling, menus]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
