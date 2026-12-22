@@ -53,7 +53,8 @@ Window {
     readonly property bool interrupted: address.activeFocus
         || asking || warned || (selected?.crashed ?? false)
         || [chooser, findBar, leave, question, download, downloads, addOns, answers, linkPicker,
-            shortcuts, offer, removal, spaceEditor, essentialEditor, groupEditor]
+            shortcuts, offer, removal, spaceEditor, essentialEditor, groupEditor, layoutEditor,
+            layoutReport]
             .some(item => item.visible)
     // The question bar is for any question but the one for files, which the chooser asks.
     readonly property bool asking: page.questions.some(
@@ -97,6 +98,8 @@ Window {
     function focusPage() {
         if (!covered()) (chooser.visible ? chooser : warning ?? page).forceActiveFocus()
     }
+    // A name for a menu or button, where Qt takes & for a key's mark and <b> for bold text.
+    function plain(name) { return name.replace(/&/g, "&&").replace(/</g, "<\u2060") }
     function bytes(count) { return Qt.locale().formattedDataSize(count) }
     // A new tab has no address at first. The address field takes the focus straight away only in
     // one that the user asked for. The first one at launch and the one after the only tab closed
@@ -538,6 +541,12 @@ Window {
                         verticalAlignment: Text.AlignVCenter
                     }
                     onClicked: if (!current) host.openSpace(modelData.container)
+                    // Unassigned is no Space, so it has no layouts.
+                    TapHandler {
+                        acceptedButtons: Qt.RightButton
+                        enabled: spaceButton.modelData.container > 0
+                        onTapped: spaceMenu.show(spaceButton.modelData.container)
+                    }
                     Rectangle {
                         anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
                         width: 5
@@ -822,6 +831,49 @@ Window {
             }
         }
         // Not in the rows, which are made again whenever a tab changes.
+        Menu {
+            id: spaceMenu
+            palette: host.palette
+            property int container: 0
+            readonly property var space: page.spaces.find(space => space.container === container)
+            readonly property var layouts: space?.layouts ?? []
+            function show(of) {
+                container = of
+                popup()
+            }
+            onClosed: if (!layoutEditor.visible) host.focusPage()
+            MenuItem {
+                text: "Save layout…"
+                enabled: page.tabs.some(tab => tab.container === spaceMenu.container
+                                               && tab.url !== "about:blank")
+                onTriggered: layoutEditor.edit(spaceMenu.container)
+            }
+            // A Repeater would put these after Delete layout.
+            Instantiator {
+                model: spaceMenu.layouts
+                onObjectAdded: (index, item) => spaceMenu.insertItem(1 + index, item)
+                onObjectRemoved: (index, item) => spaceMenu.removeItem(item)
+                delegate: MenuItem {
+                    required property var modelData
+                    text: "Restore " + host.plain(modelData.name)
+                    enabled: !spaceMenu.space?.missing
+                    onTriggered: page.restoreLayout(spaceMenu.container, modelData.name)
+                }
+            }
+            Menu {
+                title: "Delete layout"
+                palette: host.palette
+                enabled: spaceMenu.layouts.length > 0
+                Repeater {
+                    model: spaceMenu.layouts
+                    MenuItem {
+                        required property var modelData
+                        text: host.plain(modelData.name)
+                        onTriggered: page.deleteLayout(spaceMenu.container, modelData.name)
+                    }
+                }
+            }
+        }
         Menu {
             id: groupMenu
             palette: host.palette
@@ -2514,6 +2566,86 @@ Window {
                 enabled: siteName.text.trim() !== ""
                          && page.webAddress(siteAddress.text.trim()).byteLength > 0
                 DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+    }
+
+    Dialog {
+        id: layoutEditor
+        palette: host.palette
+        property int container: 0
+        readonly property var layouts: page.spaces.find(
+            space => space.container === container)?.layouts ?? []
+        readonly property bool replaces: layouts.some(
+            layout => layout.name === layoutName.text.trim())
+        function edit(of) {
+            container = of
+            layoutName.text = ""
+            open()
+        }
+        anchors.centerIn: parent
+        width: Math.min(360, parent.width - 40)
+        modal: true
+        focus: true
+        title: "Save layout"
+        onOpened: layoutName.forceActiveFocus()
+        onClosed: host.focusPage()
+        onAccepted: page.saveLayout(container, layoutName.text)
+        TextField {
+            id: layoutName
+            width: parent.width
+            placeholderText: "Name"
+            maximumLength: 64
+            onAccepted: if (stored.enabled) layoutEditor.accept()
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: "Cancel"
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                id: stored
+                text: layoutEditor.replaces ? "Replace" : "Save"
+                enabled: layoutName.text.trim() !== ""
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+    }
+
+    // What a restored layout could not bring back.
+    Dialog {
+        id: layoutReport
+        palette: host.palette
+        property var titles: []
+        Connections {
+            target: page
+            function onPagesNotRestored(titles) {
+                layoutReport.titles = titles
+                layoutReport.open()
+            }
+        }
+        anchors.centerIn: parent
+        width: Math.min(420, parent.width - 40)
+        height: Math.min(implicitHeight, parent.height - 40)
+        modal: true
+        focus: true
+        title: "Some pages could not be opened"
+        onClosed: host.focusPage()
+        ScrollView {
+            anchors.fill: parent
+            contentWidth: availableWidth
+            Label {
+                width: parent.width
+                // Titles come from sites.
+                text: layoutReport.titles.map(title => "• " + title).join("\n")
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: "Close"
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
             }
         }
     }

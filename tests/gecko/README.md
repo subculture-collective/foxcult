@@ -322,6 +322,15 @@ its title changes. EmbedLite keeps that history only for a restored tab that has
 The host saves the tabs in `session.json` in the profile and passes them to `RestoreTabs` at the
 next launch. `used` orders the tabs by when each was last selected.
 
+Each saved tab has a `key` that stays its own across launches, as Gecko's tab IDs do not. `splits`
+names the pairs that show side by side by those keys, with the left half's part of the width. Gecko
+loads a restored tab only when it is selected, not when it shows beside the selected one, so the host
+selects the other half for a moment first. Each Space in `spaces` has its `layouts`: their tabs with
+`key`, address, title, pin and group, then the groups, the splits by the tabs' places in the layout
+and the active tab's place. A layout finds its open tabs by key and address, and then by address
+alone. `RestoreTabs` selects one of the tabs that it adds to a running window, so restoring a layout
+adds a blank one for that and closes it again.
+
 The host keeps the order of the tabs and which are pinned. Gecko cannot move a tab's browser without
 loading its page again. Add-ons therefore see the tabs in Gecko's order until the next launch, and
 none of them as pinned.
