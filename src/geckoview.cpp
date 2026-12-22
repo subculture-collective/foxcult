@@ -46,6 +46,23 @@ void GeckoView::start(const QByteArray &engine, const QByteArray &profile)
     if (session.open(QIODevice::ReadOnly))
         m_launched = QJsonDocument::fromJson(session.readAll()).object();
     m_reopen = m_launched.value("reopen").toBool(true);
+    const QJsonValue spaces = m_launched.value("spaces");
+    if (spaces.isArray()) {
+        for (const QJsonValue item : spaces.toArray()) {
+            const int container = item["container"].toInt();
+            if (container > 0 && spaceAt(container) < 0)
+                m_spaces.append(QVariantMap{{"container", container},
+                                            {"name", item["name"].toString()},
+                                            {"color", item["color"].toString()},
+                                            {"missing", item["missing"].toBool()}});
+        }
+    } else {
+        // Gecko's own Work and Personal containers, which Foxcult used before Spaces had names.
+        m_spaces = {QVariantMap{{"container", 2}, {"name", "Work"}, {"color", "orange"},
+                                {"missing", false}},
+                    QVariantMap{{"container", 1}, {"name", "Personal"}, {"color", "blue"},
+                                {"missing", false}}};
+    }
     m_runtime = new QMozRuntime(this, qApp);
     auto *app = m_runtime->embedLiteApp();
     app->SetProfilePath(profile.constData());
@@ -88,7 +105,7 @@ void GeckoView::stopDelivery()
 
 void GeckoView::newTab(int container, const QString &address)
 {
-    if (m_ready && m_window)
+    if (m_ready && m_window && opens(container))
         m_window->GetChromeTabSession()->NewTab(address.toUtf8().constData(), ++m_persistent,
                                                 false, false, container);
 }
@@ -150,6 +167,39 @@ void GeckoView::commandAddOns(const QVariantMap &command)
         m_runtime->embedLiteApp()->SendObserve("foxcult:extensions-command",
             QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(command))
                                   .toJson(QJsonDocument::Compact)).toStdU16String().c_str());
+}
+
+void GeckoView::createSpace(const QString &name, const QString &color)
+{
+    int after = 0;
+    for (const QVariant &space : std::as_const(m_spaces))
+        after = qMax(after, space.toMap()["container"].toInt());
+    if (!name.trimmed().isEmpty())
+        commandAddOns({{"command", "createSpace"}, {"name", name.trimmed()}, {"color", color},
+                       {"after", after}});
+}
+
+void GeckoView::editSpace(int container, const QString &name, const QString &color)
+{
+    if (container && opens(container) && !name.trimmed().isEmpty())
+        commandAddOns({{"command", "editSpace"}, {"container", container},
+                       {"name", name.trimmed()}, {"color", color}});
+}
+
+qsizetype GeckoView::spaceAt(int container) const
+{
+    for (qsizetype i = 0; i < m_spaces.size(); ++i) {
+        if (m_spaces[i].toMap()["container"].toInt() == container)
+            return i;
+    }
+    return -1;
+}
+
+// Whether new tabs can open in this container: no container, or a Space's that still exists.
+bool GeckoView::opens(int container) const
+{
+    const qsizetype at = spaceAt(container);
+    return !container || (at >= 0 && !m_spaces[at].toMap()["missing"].toBool());
 }
 
 // Gecko's clipboard sends text here to copy, and asks here for text to paste.
@@ -240,6 +290,35 @@ void GeckoView::addOnEvent(const QVariantMap &event)
         m_history[event["tab"].toULongLong()] = QJsonObject::fromVariantMap(event);
         if (!m_saving.isActive())
             m_saving.start();
+    } else if (type == "containers") {
+        QHash<int, QVariantMap> containers;
+        for (const QVariant &item : event["containers"].toList())
+            containers[item.toMap()["container"].toInt()] = item.toMap();
+        for (QVariant &item : m_spaces) {
+            QVariantMap space = item.toMap();
+            // Once missing, always missing: a container with the same number later is another one.
+            if (space["missing"].toBool())
+                continue;
+            const QVariantMap container = containers.value(space["container"].toInt());
+            if (container.isEmpty()) {
+                space["missing"] = true;
+            } else {
+                space["name"] = container["name"];
+                space["color"] = container["color"];
+            }
+            item = space;
+        }
+        Q_EMIT spacesChanged();
+        saveSession();
+    } else if (type == "spaceCreated") {
+        const int container = event["container"].toInt();
+        if (container <= 0 || spaceAt(container) >= 0)
+            return;
+        m_spaces.append(QVariantMap{{"container", container}, {"name", event["name"]},
+                                    {"color", event["color"]}, {"missing", false}});
+        Q_EMIT spacesChanged();
+        saveSession();
+        Q_EMIT spaceCreated(container);
     } else if (type == "address") {
         Q_EMIT addressResolved(event);
     } else if (type == "launch") {
@@ -269,12 +348,12 @@ void GeckoView::Initialized()
 constexpr qsizetype MOST_TABS = 256;
 constexpr qsizetype LONGEST_ADDRESS = 1024 * 1024;
 
-// The part of a tab's history that can be reopened: http and https pages, in one of the three
-// Spaces. Empty if the tab's current page cannot be reopened.
-static QJsonObject reopenable(const QJsonObject &tab)
+// The part of a tab's history that can be reopened: http and https pages, in a Space or in no
+// container. Empty if the tab's current page cannot be reopened.
+QJsonObject GeckoView::reopenable(const QJsonObject &tab) const
 {
     const int container = tab["container"].toInt(-1);
-    if (container < 0 || container > 2)
+    if (container && spaceAt(container) < 0)
         return {};
     const QJsonArray entries = tab["history"].toArray();
     QJsonArray kept;
@@ -380,6 +459,7 @@ void GeckoView::saveSession()
         session = {{"selected", selected}, {"tabs", tabs}};
     }
     session["reopen"] = m_reopen;
+    session["spaces"] = QJsonArray::fromVariantList(m_spaces);
     const QByteArray json = QJsonDocument(session).toJson();
     if (json == m_saved)
         return;
@@ -459,11 +539,11 @@ void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChrome
         m_leavePrompt.clear();
         Q_EMIT leavePromptChanged();
     }
-    // Closing the last tab leaves a blank one in the same container.
+    // Closing the last tab leaves a blank one in the same container, if it can have new tabs.
     if (!count && !m_stopping)
         QMetaObject::invokeMethod(this, [this] {
             if (m_tabs.isEmpty() && !m_stopping)
-                newTab(m_container);
+                newTab(opens(m_container) ? m_container : 0);
         }, Qt::QueuedConnection);
 }
 

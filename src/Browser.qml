@@ -7,11 +7,14 @@ Window {
     readonly property var selected: page.tabs.find(tab => tab.active)
     readonly property real tabId: selected?.id ?? 0
     readonly property string loaded: selected?.url ?? ""
-    // Gecko's built-in container IDs for these two names.
-    readonly property var spaces: [{ name: "Work", container: 2 },
-                                   { name: "Personal", container: 1 },
-                                   { name: "Unassigned", container: 0 }]
+    // Tabs outside every Space's container are Unassigned.
+    readonly property var spaces: [...page.spaces, { name: "Unassigned", container: 0 }]
     readonly property var space: spaceOf(selected)
+    // Gecko's container colours, from ContextualIdentityService.sys.mjs.
+    readonly property var colors: ({ blue: "#37adff", cyan: "#00c79a", green: "#51cd00",
+                                     yellow: "#ffcb00", orange: "#ff9f00", red: "#ff613d",
+                                     pink: "#ff4bda", purple: "#af51f5", violet: "#764edd",
+                                     gray: "#7c7c7d" })
 
     title: selected?.title ? selected.title + " — Foxcult" : "Foxcult"
     width: 1100
@@ -20,13 +23,15 @@ Window {
     color: "#1a1b26"
 
     function spaceOf(tab) {
-        return spaces.find(space => space.container === tab?.container) ?? spaces[2]
+        return spaces.find(space => space.container === tab?.container) ?? spaces[spaces.length - 1]
     }
     function focusPage() { page.forceActiveFocus() }
     // A new tab has no address at first. A tab opened by a page may stay that way for a while,
     // so only one the user asked for takes the focus straight away.
     property bool opening: false
     function openTab(container) {
+        // A Space whose container disappeared gets no new tabs.
+        if (spaces.find(space => space.container === container)?.missing) return
         opening = true
         page.newTab(container)
     }
@@ -220,33 +225,68 @@ Window {
             Repeater {
                 model: host.spaces
                 Button {
+                    id: spaceButton
                     required property var modelData
+                    readonly property bool current: host.space.container === modelData.container
                     width: spaceList.width
                     height: 36
-                    text: modelData.name
-                    highlighted: host.space.name === modelData.name
+                    // First, so a long name cannot hide it.
+                    text: (modelData.missing ? "Missing: " : "") + modelData.name
+                    highlighted: current
                     focusPolicy: Qt.NoFocus
+                    contentItem: Label {
+                        leftPadding: 6
+                        rightPadding: edit.visible ? edit.width : 0
+                        text: spaceButton.text
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        verticalAlignment: Text.AlignVCenter
+                    }
                     onClicked: {
-                        if (host.space.name === modelData.name) return
-                        const tab = page.tabs.find(tab => host.spaceOf(tab).name === modelData.name)
+                        if (current) return
+                        const tab = page.tabs.find(tab => host.spaceOf(tab).container === modelData.container)
                         if (tab) page.selectTab(tab.id)
                         else host.openTab(modelData.container)
+                    }
+                    Rectangle {
+                        anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+                        width: 5
+                        color: host.colors[spaceButton.modelData.color] ?? "transparent"
+                    }
+                    ToolButton {
+                        id: edit
+                        visible: spaceButton.current && spaceButton.modelData.container > 0
+                                 && !spaceButton.modelData.missing
+                        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                        text: "Edit"
+                        Accessible.name: "Edit Space"
+                        focusPolicy: Qt.NoFocus
+                        onClicked: spaceEditor.edit(spaceButton.modelData)
                     }
                 }
             }
         }
         Button {
-            id: create
+            id: addSpace
             anchors.top: spaceList.bottom
             width: parent.width
-            text: "+ New tab"
+            text: "+ New Space"
+            focusPolicy: Qt.NoFocus
+            onClicked: spaceEditor.edit({ container: 0, name: "", color: "blue" })
+        }
+        Button {
+            id: create
+            anchors.top: addSpace.bottom
+            width: parent.width
+            enabled: !host.space.missing
+            text: enabled ? "+ New tab" : "Container missing"
             focusPolicy: Qt.NoFocus
             onClicked: host.openTab(host.space.container)
         }
         ListView {
             anchors { top: create.bottom; bottom: reopen.top; left: parent.left; right: parent.right }
             clip: true
-            model: page.tabs.filter(tab => host.spaceOf(tab).name === host.space.name)
+            model: page.tabs.filter(tab => host.spaceOf(tab).container === host.space.container)
             delegate: Rectangle {
                 id: row
                 required property var modelData
@@ -320,6 +360,7 @@ Window {
         onPopupLeftChanged: if (popupLeft) commandAddOns({ command: "closePopup" })
         anchors { left: parent.left; right: sidebar.left; top: navigation.bottom; bottom: parent.bottom }
         focus: true
+        onSpaceCreated: container => host.openTab(container)
         onLeavePromptChanged: "request" in leavePrompt ? leave.open() : leave.close()
         onAddOnMenu: entries => {
             while (menu.count) {
@@ -595,12 +636,87 @@ Window {
                 DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
                 onClicked: {
                     addOns.close()
-                    page.newTab(host.space.container, "https://addons.mozilla.org/firefox/extensions/")
+                    page.newTab(host.space.missing ? 0 : host.space.container,
+                                "https://addons.mozilla.org/firefox/extensions/")
                 }
             }
             Button {
                 text: "Close"
                 DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+        }
+    }
+
+    // Names a new Space, or renames and recolours one. Its container, and so its logins, stay.
+    Dialog {
+        id: spaceEditor
+        property int container: 0
+        property string color: ""
+        function edit(space) {
+            container = space.container
+            color = space.color
+            spaceName.text = space.name
+            open()
+        }
+        anchors.centerIn: parent
+        width: Math.min(360, parent.width - 40)
+        modal: true
+        focus: true
+        title: container ? "Edit Space" : "New Space"
+        onOpened: {
+            spaceName.forceActiveFocus()
+            spaceName.selectAll()
+        }
+        onClosed: host.focusPage()
+        onAccepted: {
+            if (container) page.editSpace(container, spaceName.text, color)
+            else page.createSpace(spaceName.text, color)
+        }
+        Column {
+            width: parent.width
+            spacing: 12
+            TextField {
+                id: spaceName
+                width: parent.width
+                placeholderText: "Name"
+                maximumLength: 64
+                onAccepted: if (save.enabled) spaceEditor.accept()
+            }
+            Row {
+                spacing: 6
+                Repeater {
+                    model: Object.keys(host.colors)
+                    Button {
+                        id: swatch
+                        required property string modelData
+                        width: 28
+                        height: 28
+                        checkable: true
+                        checked: spaceEditor.color === modelData
+                        // Tab reaches the colours, and a click leaves the name field focused.
+                        focusPolicy: Qt.TabFocus
+                        Accessible.name: modelData
+                        onClicked: spaceEditor.color = modelData
+                        background: Rectangle {
+                            radius: 14
+                            color: host.colors[swatch.modelData]
+                            border.width: swatch.checked || swatch.visualFocus ? 3 : 0
+                            border.color: "#1a1b26"
+                        }
+                    }
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: "Cancel"
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                id: save
+                text: spaceEditor.container ? "Save" : "Create"
+                enabled: spaceName.text.trim() !== ""
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
             }
         }
     }

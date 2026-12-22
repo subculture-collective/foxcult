@@ -28,10 +28,19 @@ says what is wrong and which commands repair it.
 
 ## Use
 
-The sidebar on the right has three Spaces. **Work** and **Personal** each use their own
-Gecko container, so you can be signed in to one site with two accounts. **Unassigned**
-has neither. Click a Space to show its tabs. If it has none, Foxcult opens one there. A link that
-opens a new tab stays in its Space. History is shared.
+The sidebar on the right lists your Spaces. Each Space has its own Gecko container, so you can be
+signed in to one site with a different account in each. Foxcult starts with **Work** and
+**Personal**. **Unassigned** holds the tabs that are in no Space's container. Click a Space to show
+its tabs. If it has none, Foxcult opens one there. A link that opens a new tab stays in its Space.
+History is shared.
+
+**+ New Space** asks for a name and a colour, makes a container for the Space and opens its first
+tab there. **Edit**, beside the current Space, renames or recolours it. The container stays, and so
+do the logins.
+
+If a Space's container disappears, for example because Gecko's `containers.json` in the profile
+was lost, the Space shows **Missing:** before its name. Its tabs stay, but Foxcult opens no new
+tabs in it. A Space created later with the same name gets a new container, without the old logins.
 
 Foxcult reopens your tabs at launch, in order and each in its Space, with the selected tab
 selected. Each tab keeps its Back and Forward history and loads when you first select it. Clear
@@ -94,7 +103,7 @@ has them in a submenu under its name.
 Foxcult keeps logins, history and settings in `$XDG_DATA_HOME/foxcult/profile`, normally
 `~/.local/share/foxcult/profile`. The directory must be private to your user. Foxcult
 refuses linked paths, a directory with another program’s files, and a second launch while
-the profile is in use. The tabs to reopen are saved there in `session.json`.
+the profile is in use. Your Spaces and the tabs to reopen are saved there in `session.json`.
 
 `./build/foxcult --disposable` uses a temporary profile and deletes it on exit.
 
