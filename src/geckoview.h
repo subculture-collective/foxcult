@@ -60,6 +60,8 @@ Q_SIGNALS:
     void questionsChanged();
     // A right click for which add-ons have menu entries.
     void addOnMenu(const QVariantList &entries);
+    // What a resolveAddress command found: the tab, the text and its web address, if any.
+    void addressResolved(const QVariantMap &address);
 
 protected:
     QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override;
