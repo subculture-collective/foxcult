@@ -38,12 +38,19 @@ When you close a tab, Foxcult goes to the tab you used before it in the same Spa
 Space's last tab leaves a blank one there.
 
 **+ New Space** asks for a name and a colour, makes a container for the Space and opens its first
-tab there. **Edit**, beside the current Space, renames or recolours it. The container stays, and so
-do the logins.
+tab there. **Edit**, beside the current Space, renames or recolours it, moves it up or down, or
+archives it. The container stays, and so do the logins.
+
+An archived Space leaves the sidebar, and Foxcult goes to the tab you last used in another one.
+Pages that are open in it keep running until you close Foxcult. After that they load only once you
+open the Space again: choose it under **Archived**, below **+ New Space**. It returns to its place
+in the list with its tabs and logins.
 
 If a Space's container disappears, for example because Gecko's `containers.json` in the profile
 was lost, the Space shows **Missing:** before its name. Its tabs stay, but Foxcult opens no new
-tabs in it. A Space created later with the same name gets a new container, without the old logins.
+tabs in it until you click **Repair**. That makes the container again with the same number, so
+logins still stored for it work again. If the whole file was lost, Gecko has already deleted them. A
+Space created later with the same name gets a new container, without the old logins.
 
 Foxcult reopens your tabs at launch, in order and each in its Space, with the selected tab
 selected. It also remembers which tab you last used in each Space. Each tab keeps its Back and Forward history and loads when you first select it. Clear
@@ -123,8 +130,8 @@ tests/app.py build [SCREENSHOT_DIRECTORY [PART]]
 
 CTest checks the launcher and the profile rules without an engine. `tests/app.py` runs the
 real browser in a private headless Sway with its own home. It needs Sway, wtype, grim and wl-clipboard, and
-takes about two minutes, because Gecko checks for add-on updates at most twice a minute. Its four
-parts run at the same time: `sessions`, `pages`, `addons` and `updates`. Name one to run only that
+takes about two minutes, because Gecko checks for add-on updates at most twice a minute. Its five
+parts run at the same time: `sessions`, `arranging`, `pages`, `addons` and `updates`. Name one to run only that
 part, as in `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to

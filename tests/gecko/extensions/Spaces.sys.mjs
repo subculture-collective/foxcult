@@ -33,6 +33,26 @@ commands.editSpace = async ({ container, name, color }) => {
   }
 };
 
+// Makes a missing Space's container again under its own number, unless it is back already, as when
+// containers.json was restored. createSpace never gives that number to another Space and add-ons
+// cannot make containers, so its tabs and any site data left under it are still this Space's.
+commands.repairSpace = async ({ container, name, color }) => {
+  const service = ContextualIdentityService;
+  service.ensureDataReady();
+  const known = service._identities.find(identity => identity.userContextId === container);
+  if (known && !known.public) {
+    throw new Error(`Gecko uses container ${container} itself`);
+  }
+  if (!known) {
+    const identity = { userContextId: container, public: true, icon: "circle", color, name };
+    service._identities.push(identity);
+    service._lastUserContextId = Math.max(service._lastUserContextId, container);
+    service.saveSoon();
+  }
+  tell("spaceRepaired", { container });
+  report();
+};
+
 for (const topic of ["contextual-identity-created", "contextual-identity-updated",
                      "contextual-identity-deleted"]) {
   Services.obs.addObserver(report, topic);

@@ -54,14 +54,15 @@ void GeckoView::start(const QByteArray &engine, const QByteArray &profile)
                 m_spaces.append(QVariantMap{{"container", container},
                                             {"name", item["name"].toString()},
                                             {"color", item["color"].toString()},
-                                            {"missing", item["missing"].toBool()}});
+                                            {"missing", item["missing"].toBool()},
+                                            {"archived", item["archived"].toBool()}});
         }
     } else {
         // Gecko's own Work and Personal containers, which Foxcult used before Spaces had names.
         m_spaces = {QVariantMap{{"container", 2}, {"name", "Work"}, {"color", "orange"},
-                                {"missing", false}},
+                                {"missing", false}, {"archived", false}},
                     QVariantMap{{"container", 1}, {"name", "Personal"}, {"color", "blue"},
-                                {"missing", false}}};
+                                {"missing", false}, {"archived", false}}};
     }
     m_runtime = new QMozRuntime(this, qApp);
     auto *app = m_runtime->embedLiteApp();
@@ -184,6 +185,67 @@ void GeckoView::editSpace(int container, const QString &name, const QString &col
     if (container && opens(container) && !name.trimmed().isEmpty())
         commandAddOns({{"command", "editSpace"}, {"container", container},
                        {"name", name.trimmed()}, {"color", color}});
+}
+
+void GeckoView::moveSpace(int container, int step)
+{
+    const qsizetype from = spaceAt(container);
+    qsizetype to = from + step;
+    while (to >= 0 && to < m_spaces.size() && m_spaces[to].toMap()["archived"].toBool())
+        to += step;
+    if (from < 0 || to < 0 || to >= m_spaces.size())
+        return;
+    m_spaces.move(from, to);
+    Q_EMIT spacesChanged();
+    saveSession();
+}
+
+void GeckoView::archiveSpace(int container, bool archived)
+{
+    const qsizetype at = spaceAt(container);
+    if (at < 0)
+        return;
+    changeSpace(at, "archived", archived);
+    if (!archived || m_container != container)
+        return;
+    // Leave the Space for the tab last used in one that still shows.
+    quint64 next = lastUsed(0);
+    for (const QVariant &item : std::as_const(m_spaces)) {
+        const QVariantMap space = item.toMap();
+        const quint64 last = lastUsed(space["container"].toInt());
+        if (last && !space["archived"].toBool() && (!next || m_used[last] > m_used[next]))
+            next = last;
+    }
+    if (next)
+        selectTab(next);
+    else
+        newTab(0);
+}
+
+void GeckoView::repairSpace(int container)
+{
+    const qsizetype at = spaceAt(container);
+    if (at >= 0 && m_spaces[at].toMap()["missing"].toBool()) {
+        QVariantMap command = m_spaces[at].toMap();
+        command["command"] = "repairSpace";
+        commandAddOns(command);
+    }
+}
+
+void GeckoView::changeSpace(qsizetype at, const QString &key, const QVariant &value)
+{
+    QVariantMap space = m_spaces[at].toMap();
+    space[key] = value;
+    m_spaces[at] = space;
+    Q_EMIT spacesChanged();
+    chooseNext();
+    saveSession();
+}
+
+bool GeckoView::archived(int container) const
+{
+    const qsizetype at = spaceAt(container);
+    return at >= 0 && m_spaces[at].toMap()["archived"].toBool();
 }
 
 qsizetype GeckoView::spaceAt(int container) const
@@ -321,7 +383,7 @@ void GeckoView::addOnEvent(const QVariantMap &event)
             containers[item.toMap()["container"].toInt()] = item.toMap();
         for (QVariant &item : m_spaces) {
             QVariantMap space = item.toMap();
-            // Once missing, always missing: a container with the same number later is another one.
+            // Missing until the user repairs it, even if a container with its number appears again.
             if (space["missing"].toBool())
                 continue;
             const QVariantMap container = containers.value(space["container"].toInt());
@@ -341,10 +403,14 @@ void GeckoView::addOnEvent(const QVariantMap &event)
         if (container <= 0 || spaceAt(container) >= 0)
             return;
         m_spaces.append(QVariantMap{{"container", container}, {"name", event["name"]},
-                                    {"color", event["color"]}, {"missing", false}});
+                                    {"color", event["color"]}, {"missing", false},
+                                    {"archived", false}});
         Q_EMIT spacesChanged();
         saveSession();
         Q_EMIT spaceCreated(container);
+    } else if (type == "spaceRepaired") {
+        if (const qsizetype at = spaceAt(event["container"].toInt()); at >= 0)
+            changeSpace(at, "missing", false);
     } else if (type == "address") {
         Q_EMIT addressResolved(event);
     } else if (type == "launch") {
@@ -370,8 +436,9 @@ void GeckoView::Initialized()
     m_window->GetChromeTabSession()->SetTabListener(this);
 }
 
-// EmbedLite refuses more tabs than this, and longer addresses.
-constexpr qsizetype MOST_TABS = 256;
+// EmbedLite refuses longer addresses, and more tabs than these and the blank one that
+// restoreSession() can add.
+constexpr qsizetype MOST_TABS = 255;
 constexpr qsizetype LONGEST_ADDRESS = 1024 * 1024;
 
 // The part of a tab's history that can be reopened: http and https pages, in a Space or in no
@@ -411,11 +478,20 @@ bool GeckoView::restoreSession()
         if (tab.isEmpty())
             continue;
         tabs.append(tab);
-        if (tab["used"].toDouble() > tabs[selected]["used"].toDouble())
+        const auto rank = [this](const QJsonObject &tab) {
+            return std::pair(!archived(tab["container"].toInt()), tab["used"].toDouble());
+        };
+        if (rank(tab) > rank(tabs[selected]))
             selected = tabs.size() - 1;
     }
     if (tabs.isEmpty())
         return false;
+    if (archived(tabs[selected]["container"].toInt())) {
+        // Every saved tab is in an archived Space. Selecting one would load it.
+        selected = tabs.size();
+        tabs.append(QJsonObject{{"container", 0}, {"index", 0},
+                                {"history", QJsonArray{QJsonObject{{"url", "about:blank"}}}}});
+    }
     // EmbedLite borrows these strings until RestoreTabs() returns.
     QList<QByteArray> urls;
     QList<QString> titles;

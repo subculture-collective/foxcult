@@ -29,6 +29,11 @@ Window {
     // A new tab has no address at first. A tab opened by a page may stay that way for a while,
     // so only one the user asked for takes the focus straight away.
     property bool opening: false
+    function openSpace(container) {
+        const tab = page.lastUsed(container)
+        if (tab) page.selectTab(tab)
+        else openTab(container)
+    }
     function openTab(container) {
         // A Space whose container disappeared gets no new tabs.
         if (spaces.find(space => space.container === container)?.missing) return
@@ -223,7 +228,9 @@ Window {
             id: spaceList
             width: parent.width
             Repeater {
-                model: host.spaces
+                // Something else, such as an add-on, can select a tab in an archived Space.
+                model: host.spaces.filter(space => !space.archived
+                                                   || space.container === host.space.container)
                 Button {
                     id: spaceButton
                     required property var modelData
@@ -242,12 +249,7 @@ Window {
                         elide: Text.ElideRight
                         verticalAlignment: Text.AlignVCenter
                     }
-                    onClicked: {
-                        if (current) return
-                        const tab = page.lastUsed(modelData.container)
-                        if (tab) page.selectTab(tab)
-                        else host.openTab(modelData.container)
-                    }
+                    onClicked: if (!current) host.openSpace(modelData.container)
                     Rectangle {
                         anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
                         width: 5
@@ -255,13 +257,16 @@ Window {
                     }
                     ToolButton {
                         id: edit
-                        visible: spaceButton.current && spaceButton.modelData.container > 0
-                                 && !spaceButton.modelData.missing
+                        readonly property bool repairs: spaceButton.modelData.missing ?? false
+                        visible: repairs || spaceButton.current && spaceButton.modelData.container > 0
                         anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                        text: "Edit"
-                        Accessible.name: "Edit Space"
+                        text: repairs ? "Repair" : "Edit"
+                        Accessible.name: text + " Space"
                         focusPolicy: Qt.NoFocus
-                        onClicked: spaceEditor.edit(spaceButton.modelData)
+                        onClicked: {
+                            if (repairs) page.repairSpace(spaceButton.modelData.container)
+                            else spaceEditor.edit(spaceButton.modelData)
+                        }
                     }
                 }
             }
@@ -275,8 +280,34 @@ Window {
             onClicked: spaceEditor.edit({ container: 0, name: "", color: "blue" })
         }
         Button {
-            id: create
+            id: archive
+            readonly property var hidden: page.spaces.filter(space => space.archived)
             anchors.top: addSpace.bottom
+            width: parent.width
+            height: visible ? implicitHeight : 0
+            visible: hidden.length > 0
+            text: `Archived · ${hidden.length}`
+            focusPolicy: Qt.NoFocus
+            onClicked: archivedSpaces.popup(archive, 0, archive.height)
+            Menu {
+                id: archivedSpaces
+                onClosed: host.focusPage()
+                Repeater {
+                    model: archive.hidden
+                    MenuItem {
+                        required property var modelData
+                        text: modelData.name
+                        onTriggered: {
+                            host.openSpace(modelData.container)
+                            page.archiveSpace(modelData.container, false) // This removes the item.
+                        }
+                    }
+                }
+            }
+        }
+        Button {
+            id: create
+            anchors.top: archive.bottom
             width: parent.width
             enabled: !host.space.missing
             text: enabled ? "+ New tab" : "Container missing"
@@ -647,7 +678,7 @@ Window {
         }
     }
 
-    // Names a new Space, or renames and recolours one. Its container, and so its logins, stay.
+    // Names a new Space, or changes one. Its container, and so its logins, stay.
     Dialog {
         id: spaceEditor
         property int container: 0
@@ -703,6 +734,26 @@ Window {
                             border.width: swatch.checked || swatch.visualFocus ? 3 : 0
                             border.color: "#1a1b26"
                         }
+                    }
+                }
+            }
+            // These act at once, also without Save.
+            Row {
+                visible: spaceEditor.container > 0
+                spacing: 6
+                Button {
+                    text: "Move up"
+                    onClicked: page.moveSpace(spaceEditor.container, -1)
+                }
+                Button {
+                    text: "Move down"
+                    onClicked: page.moveSpace(spaceEditor.container, 1)
+                }
+                Button {
+                    text: "Archive"
+                    onClicked: {
+                        spaceEditor.close()
+                        page.archiveSpace(spaceEditor.container, true)
                     }
                 }
             }
