@@ -42,8 +42,10 @@ export class LinkHandlerParent extends JSWindowActorParent {
     if (!tab || data.isRichIcon || (name !== "Link:SetIcon" && name !== "Link:SetFailedIcon")) {
       return;
     }
-    const icon = await draw(browser.documentGlobal, data).catch(() => "");
-    if (this.manager?.isCurrentGlobal) {
+    // Another icon can arrive while this one is drawn.
+    const drawing = this.drawing = draw(browser.documentGlobal, data).catch(() => "");
+    const icon = await drawing;
+    if (drawing === this.drawing && this.manager?.isCurrentGlobal) {
       tell("icon", { tab, icon, page: this.manager.documentURI.spec });
     }
   }

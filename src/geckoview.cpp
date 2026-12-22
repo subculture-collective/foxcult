@@ -212,10 +212,10 @@ void GeckoView::muteTab(quint64 tab, bool muted)
 
 void GeckoView::markTab(quint64 id, const QVariantMap &marks)
 {
+    m_marks[id].insert(marks); // Also for a tab that Gecko has not listed yet.
     const qsizetype at = tabAt(id);
     if (at < 0)
         return;
-    m_marks[id].insert(marks);
     QVariantMap tab = m_tabs[at].toMap();
     tab.insert(marks);
     m_tabs[at] = tab;

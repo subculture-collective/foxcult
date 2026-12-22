@@ -142,7 +142,7 @@ def session(*arguments, shots=None, preferences="", command=None, app_id=APP_ID,
             "move absolute position 0 0\n")
         env = {key: value for key, value in os.environ.items()
                if key not in ("DISPLAY", "WAYLAND_DISPLAY", "SWAYSOCK", "HYPRLAND_INSTANCE_SIGNATURE")
-               and not key.startswith("MOZ_")}
+               and not key.startswith(("MOZ_", "PULSE_", "PIPEWIRE_"))}
         env.update(HOME=str(home), XDG_RUNTIME_DIR=str(runtime), XDG_CONFIG_HOME=str(home / "config"),
                    XDG_CACHE_HOME=str(home / "cache"), SWAYSOCK=str(runtime / "sway.sock"),
                    WLR_BACKENDS="headless", WLR_LIBINPUT_NO_DEVICES="1",

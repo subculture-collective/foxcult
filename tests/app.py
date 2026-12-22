@@ -73,6 +73,8 @@ PAGES = {
 }
 for name, icon in (("icon", "icon.png"), ("vector", "icon.svg"), ("huge", "huge.png")):
     PAGES[f"/{name}"] = f"<title>{name}</title><link rel=icon href=/{icon}>"
+PAGES["/icon"] += ("<script>onpageshow = event => { if (event.persisted) document.title += ' kept' }"
+                   "</script>")
 PAGES["/slow"] = "<title>slow</title><img src=/slow.png>"
 PAGES["/sound"] = ("<title>sound</title><body style='background:#574177'><script>"
                    "const audio = new AudioContext(), tone = new OscillatorNode(audio); let on;"
@@ -90,6 +92,7 @@ def png(size, color):
 
 
 ICON = (0xC0, 0x30, 0x30)
+LETTER = (0x4A, 0x5B, 0x75)  # The square behind the letter of a site without an icon.
 FILES = {
     "/icon.png": ("image/png", png(32, ICON)),
     "/huge.png": ("image/png", png(2100, ICON)),  # Gecko refuses icons above 2048 pixels.
@@ -188,7 +191,8 @@ class Server(BaseHTTPRequestHandler):
         LOGINS.append(self.headers["Cookie"])
         self.send_response(200 if url.path in PAGES else 404)
         self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
+        if url.path not in ("/icon", "/who"):  # Gecko keeps these two as they are for Back.
+            self.send_header("Cache-Control", "no-store")
         if url.path == "/sound":  # Such a page never shares its tab's browsing context.
             self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         if user := parse_qs(url.query).get("user"):
@@ -441,7 +445,11 @@ def add_addon():
     visit("/addon")
     title("get")
     click(300, 300)
-    time.sleep(2)
+    def asked():
+        at = pixels("add-on")
+        return at(170, 260) != at(160, 260)  # The question's left edge.
+    wait("add-on question", asked)
+    time.sleep(1.2)  # The Add button ignores clicks at first.
     click(498, 328)
     time.sleep(2)
     plain("add-on 1")
@@ -1066,16 +1074,15 @@ def sound_card():
 
 def heard():
     """Whether the private sound card plays anything but silence for a quarter of a second."""
-    with subprocess.Popen(["parec", "--device=card.monitor", "--raw"], env=session.env,
+    with subprocess.Popen(["timeout", "10", "parec", "--device=card.monitor", "--raw"], env=session.env,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as recorder:
         sound = recorder.stdout.read(44100)
         recorder.terminate()
+    assert len(sound) == 44100, "the sound card records"
     return any(sound)
 
 
 def showing():
-    LETTER = (0x4A, 0x5B, 0x75)  # The square behind the letter of a site without an icon.
-
     def shows(number, color):
         """Wait for a tab's icon, or None while it loads."""
         x, y = 616, tab(number)[1]
@@ -1110,6 +1117,13 @@ def showing():
         visit("/icon")
         title("icon")
         shows(0, ICON)
+        visit("/who")
+        title("who user=Work")
+        shows(0, LETTER)
+        back()
+        title("icon kept")
+        time.sleep(1)
+        shows(0, ICON)
         new_tab()
         visit("/vector")
         title("vector")
@@ -1136,11 +1150,11 @@ def showing():
             sounds(2, False)
             wait("sound", heard)
             click(*tab(0))
-            title("icon")
+            title("icon kept")
             click(*sounds(2, False))
             sounds(2, True)
             wait("silence", lambda: not heard())
-            title("icon")
+            title("icon kept")
             click(*tab(2))
             title("playing")
             click(300, 300)
@@ -1150,6 +1164,11 @@ def showing():
             sounds(2, True)
             time.sleep(1)
             assert not heard(), "a muted tab stays silent"
+            click(*sounds(2, True))
+            sounds(2, False)
+            wait("sound", heard)
+            click(*sounds(2, False))
+            sounds(2, True)
             go(f"{site.replace('127.0.0.1', 'localhost')}/sound")
             title("sound")
             click(300, 300)
@@ -1158,7 +1177,7 @@ def showing():
             time.sleep(1)
             assert not heard(), "a muted tab stays silent on another site"
             click(*tab(0))
-            title("icon")
+            title("icon kept")
             click(*sounds(2, True))
             sounds(2, False)
             wait("sound", heard)
