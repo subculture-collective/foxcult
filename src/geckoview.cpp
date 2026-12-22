@@ -85,6 +85,14 @@ void GeckoView::start(const QByteArray &engine, const QByteArray &profile)
                 {"container", qMax(-1, item["container"].toInt(-1))}});
     }
     Q_EMIT essentialsChanged();
+    for (const QJsonValue item : m_launched.value("groups").toArray()) {
+        const QString id = item["id"].toString();
+        if (!id.isEmpty() && groupAt(id) < 0)
+            m_groups.append(QVariantMap{{"id", id}, {"name", item["name"].toString()},
+                                        {"container", item["container"].toInt()},
+                                        {"collapsed", item["collapsed"].toBool()}});
+    }
+    Q_EMIT groupsChanged();
     m_runtime = new QMozRuntime(this, qApp);
     auto *app = m_runtime->embedLiteApp();
     app->SetProfilePath(profile.constData());
@@ -214,14 +222,116 @@ static bool pinned(const QVariant &tab)
     return tab.toMap()["pinned"].toBool();
 }
 
-void GeckoView::moveTab(quint64 tab, quint64 target)
+void GeckoView::moveTab(quint64 tab, quint64 before, const QString &group)
 {
     const qsizetype from = tabAt(tab);
-    const qsizetype to = tabAt(target);
-    if (from < 0 || to < 0 || pinned(m_tabs[from]) != pinned(m_tabs[to])
-        || m_tabs[from].toMap()["container"] != m_tabs[to].toMap()["container"])
+    const qsizetype to = before ? tabAt(before) : m_tabs.size();
+    if (from < 0 || to < 0
+        || (before && m_tabs[from].toMap()["container"] != m_tabs[to].toMap()["container"]))
         return;
-    m_tabs.move(from, to);
+    m_tabs.move(from, to > from ? to - 1 : to);
+    groupTab(tab, groupAt(group) < 0 ? QString() : group);
+}
+
+// Pinned tabs come first, and the tabs of a group follow its first one.
+void GeckoView::arrange()
+{
+    std::stable_partition(m_tabs.begin(), m_tabs.end(), pinned);
+    QVariantList arranged;
+    QSet<QString> done;
+    for (const QVariant &tab : std::as_const(m_tabs)) {
+        const QString group = tab.toMap()["group"].toString();
+        if (group.isEmpty()) {
+            arranged.append(tab);
+        } else if (!done.contains(group)) {
+            done.insert(group);
+            std::copy_if(m_tabs.cbegin(), m_tabs.cend(), std::back_inserter(arranged),
+                         [&group](const QVariant &tab) { return tab.toMap()["group"] == group; });
+        }
+    }
+    m_tabs = arranged;
+    // A group goes away with its last tab.
+    const auto empty = [&done](const QVariant &group) {
+        return !done.contains(group.toMap()["id"].toString());
+    };
+    if (!m_tabs.isEmpty() && m_groups.removeIf(empty))
+        Q_EMIT groupsChanged();
+}
+
+qsizetype GeckoView::groupAt(const QString &id) const
+{
+    for (qsizetype i = 0; i < m_groups.size(); ++i) {
+        if (m_groups[i].toMap()["id"].toString() == id)
+            return i;
+    }
+    return -1;
+}
+
+void GeckoView::setGroup(quint64 id, const QString &group)
+{
+    QVariantMap tab = m_tabs[tabAt(id)].toMap();
+    tab["group"] = group;
+    m_tabs[tabAt(id)] = tab;
+    if (group.isEmpty())
+        m_grouped.remove(id);
+    else
+        m_grouped[id] = group;
+}
+
+void GeckoView::groupTab(quint64 tab, const QString &group)
+{
+    const qsizetype at = tabAt(tab);
+    const qsizetype to = groupAt(group);
+    if (at < 0 || (!group.isEmpty()
+                   && (to < 0 || pinned(m_tabs[at])
+                       || m_groups[to].toMap()["container"] != m_tabs[at].toMap()["container"])))
+        return;
+    setGroup(tab, group);
+    arrange();
+    Q_EMIT tabsChanged();
+    saveSession();
+}
+
+void GeckoView::createGroup(const QString &name, quint64 tab)
+{
+    const qsizetype at = tabAt(tab);
+    if (at < 0 || pinned(m_tabs[at]) || name.trimmed().isEmpty())
+        return;
+    const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    m_groups.append(QVariantMap{{"id", id}, {"name", name.trimmed()}, {"collapsed", false},
+                                {"container", m_tabs[at].toMap()["container"].toInt()}});
+    Q_EMIT groupsChanged();
+    groupTab(tab, id);
+}
+
+void GeckoView::changeGroup(const QString &id, const QString &key, const QVariant &value)
+{
+    const qsizetype at = groupAt(id);
+    if (at < 0)
+        return;
+    QVariantMap group = m_groups[at].toMap();
+    group[key] = value;
+    m_groups[at] = group;
+    Q_EMIT groupsChanged();
+    saveSession();
+}
+
+void GeckoView::renameGroup(const QString &id, const QString &name)
+{
+    if (!name.trimmed().isEmpty())
+        changeGroup(id, "name", name.trimmed());
+}
+
+void GeckoView::collapseGroup(const QString &id, bool collapsed)
+{
+    changeGroup(id, "collapsed", collapsed);
+}
+
+void GeckoView::dissolveGroup(const QString &id)
+{
+    for (const quint64 tab : m_grouped.keys(id))
+        setGroup(tab, {});
+    arrange();
     Q_EMIT tabsChanged();
     saveSession();
 }
@@ -238,7 +348,8 @@ void GeckoView::pinTab(quint64 id, bool pin)
         m_pinned.insert(id);
     else
         m_pinned.remove(id);
-    std::stable_partition(m_tabs.begin(), m_tabs.end(), pinned);
+    setGroup(id, {});
+    arrange();
     Q_EMIT tabsChanged();
     saveSession();
 }
@@ -749,7 +860,7 @@ QJsonObject GeckoView::reopenable(const QJsonObject &tab) const
         return {};
     return {{"container", container}, {"index", index}, {"history", kept},
             {"used", tab["used"].toDouble()}, {"pinned", tab["pinned"].toBool()},
-            {"essential", tab["essential"].toString()}};
+            {"essential", tab["essential"].toString()}, {"group", tab["group"].toString()}};
 }
 
 // What it takes to reopen a listed tab. Empty if its page cannot be reopened.
@@ -773,6 +884,7 @@ QJsonObject GeckoView::savedTab(const QVariantMap &tab) const
     history["used"] = m_used.value(tab["id"].toULongLong());
     history["pinned"] = tab["pinned"].toBool();
     history["essential"] = tab["essential"].toString();
+    history["group"] = tab["group"].toString();
     return reopenable(history);
 }
 
@@ -861,6 +973,7 @@ void GeckoView::saveSession()
     }
     session["reopen"] = m_reopen;
     session["spaces"] = QJsonArray::fromVariantList(m_spaces);
+    session["groups"] = QJsonArray::fromVariantList(m_groups);
     session["essentials"] = QJsonArray::fromVariantList(m_essentials);
     const QByteArray json = QJsonDocument(session).toJson();
     if (json == m_saved)
@@ -940,6 +1053,11 @@ void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChrome
                 m_essentialTabs[tabs[i].id] = id;
             // After the tab that opened it, or else last.
             const qsizetype opener = order.indexOf(tabs[i].openerId);
+            const QString group = restored.contains("group") ? restored["group"].toString()
+                                                             : m_grouped.value(tabs[i].openerId);
+            if (const qsizetype at = groupAt(group); at >= 0 && !m_pinned.contains(tabs[i].id)
+                && m_groups[at].toMap()["container"].toUInt() == tabs[i].userContextId)
+                m_grouped[tabs[i].id] = group;
             order.insert(opener < 0 ? order.size() : opener + 1, tabs[i].id);
         }
         open[tabs[i].id] = QVariantMap{
@@ -951,7 +1069,7 @@ void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChrome
             {"url", QString::fromUtf8(tabs[i].location)},
             {"container", tabs[i].userContextId}, {"active", active},
             {"pinned", m_pinned.contains(tabs[i].id)}, {"loading", tabs[i].loading},
-            {"essential", m_essentialTabs.value(tabs[i].id)},
+            {"essential", m_essentialTabs.value(tabs[i].id)}, {"group", m_grouped.value(tabs[i].id)},
             {"canGoBack", tabs[i].canGoBack}, {"canGoForward", tabs[i].canGoForward}};
         if (const auto marks = m_marks.find(tabs[i].id); marks != m_marks.end()) {
             // Keep the icon while the tab stays on the site. The next page may have none.
@@ -964,7 +1082,7 @@ void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChrome
         if (open.contains(id))
             m_tabs.append(open[id]);
     }
-    std::stable_partition(m_tabs.begin(), m_tabs.end(), pinned);
+    arrange();
     for (const QVariant &item : before) {
         const QVariantMap tab = item.toMap();
         // Gecko empties the tab list as it stops.
@@ -980,6 +1098,7 @@ void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChrome
     m_used.removeIf(closed);
     m_marks.removeIf(closed);
     m_essentialTabs.removeIf(closed);
+    m_grouped.removeIf(closed);
     m_pinned.removeIf([&open](quint64 id) { return !open.contains(id); });
     if (switched && selected)
         m_used[selected] = ++m_clock;

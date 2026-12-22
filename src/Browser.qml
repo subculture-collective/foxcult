@@ -429,9 +429,22 @@ Window {
         }
         ListView {
             id: list
-            readonly property int rowHeight: 56
-            readonly property var rows: page.tabs.filter(
+            readonly property var tabs: page.tabs.filter(
                 tab => host.spaceOf(tab).container === host.space.container)
+            // The tabs, with a row above each group. A collapsed group hides all but the selected tab.
+            readonly property var rows: {
+                const rows = []
+                let shown = ""
+                for (const tab of tabs) {
+                    const group = page.groups.find(group => group.id === tab.group)
+                    if (group && group.id !== shown)
+                        rows.push({ title: group.name, group: group.id, collapsed: group.collapsed,
+                                    count: tabs.filter(tab => tab.group === group.id).length })
+                    shown = group?.id ?? ""
+                    if (!group?.collapsed || tab.active) rows.push(tab)
+                }
+                return rows
+            }
             // The row being dragged, and the one under the pointer. The rows stay as they are until
             // the drop, so that a page loading elsewhere does not end the drag.
             property int from: -1
@@ -450,18 +463,32 @@ Window {
                 shown = rows[selected].id
                 positionViewAtIndex(selected, ListView.Contain)
             }
+            function heightOf(row) { return row.id ? 56 : 32 }
+            // The row after the last one is the end of the list, outside any group.
+            function canMove(tab, row = {}) {
+                return tab.id !== row.id && !tab.pinned === !row.pinned
+            }
+            // Puts a tab above a row, or below it if the tab comes from above.
+            function move(tab, row = {}, down) {
+                if (!canMove(tab, row)) return
+                if (!row.id && !row.group) return page.moveTab(tab.id, 0, "")
+                const isRow = other => row.id ? other.id === row.id : other.group === row.group
+                if (!tabs.some(isRow)) return // Closed meanwhile.
+                // Above a group's own row is outside the group, and so is below a collapsed one.
+                const inside = row.id || down && !row.collapsed
+                const before = !down || !row.id && inside ? tabs.findIndex(isRow)
+                    : tabs.length - [...tabs].reverse().findIndex(isRow)
+                page.moveTab(tab.id, tabs[before]?.id ?? 0, inside ? row.group : "")
+            }
             function drop() {
-                const tab = model[from].id
-                const target = model[to].id
-                from = -1
-                page.moveTab(tab, target)
+                move(model[from], model[to], to > from)
+                from = -1 // Only now, because the rows change with it.
             }
             function moveSelected(step) {
-                const at = rows.findIndex(tab => tab.id === host.tabId)
-                const target = rows[at + step]
-                if (!target || target.pinned !== rows[at].pinned) return
+                const at = rows.findIndex(tab => tab.active)
+                if (at < 0 || at + step < 0 || !canMove(rows[at], rows[at + step])) return
                 shown = undefined // Follow it.
-                page.moveTab(host.tabId, target.id)
+                move(rows[at], rows[at + step], step > 0)
             }
             anchors { top: create.bottom; bottom: reopen.top; left: parent.left; right: parent.right }
             clip: true
@@ -470,17 +497,37 @@ Window {
                 required property var modelData
                 required property int index
                 width: ListView.view.width
-                height: list.rowHeight
+                readonly property bool isGroup: !modelData.id
+                height: list.heightOf(modelData)
                 opacity: list.from === index ? 0.5 : 1
-                color: modelData.active ? "#31435a" : "#171c26"
+                color: modelData.active ? "#31435a" : isGroup ? "#222a38" : "#171c26"
+                Text {
+                    visible: row.isGroup
+                    anchors { left: parent.left; right: parent.right; margins: 8
+                              verticalCenter: parent.verticalCenter }
+                    text: (row.modelData.collapsed ? "▸ " : "▾ ")
+                          + `${row.modelData.title} · ${row.modelData.count}`
+                    textFormat: Text.PlainText
+                    color: "#f1f5fa"
+                    elide: Text.ElideRight
+                }
+                // The tabs of a group have a line along the side.
+                Rectangle {
+                    visible: !!row.modelData.group
+                    anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+                    width: 3
+                    color: "#7aa2f7"
+                }
                 SiteIcon {
                     id: icon
                     anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
+                    visible: !row.isGroup
                     source: row.modelData.icon ?? ""
-                    url: row.modelData.url
-                    loading: row.modelData.loading
+                    url: row.modelData.url ?? ""
+                    loading: row.modelData.loading ?? false
                 }
                 Column {
+                    visible: !row.isGroup
                     anchors { left: icon.right; leftMargin: 8; right: sound.left; verticalCenter: parent.verticalCenter }
                     Text {
                         width: parent.width
@@ -499,8 +546,8 @@ Window {
                     }
                 }
                 Rectangle {
-                    visible: list.from >= 0 && list.to === row.index && list.from !== list.to
-                             && list.model[list.from].pinned === row.modelData.pinned
+                    visible: list.from >= 0 && Math.min(list.to, list.count - 1) === row.index
+                             && list.canMove(list.model[list.from], list.model[list.to])
                     anchors { left: parent.left; right: parent.right }
                     y: list.to > list.from ? parent.height - height : 0
                     height: 3
@@ -522,7 +569,7 @@ Window {
                 }
                 ToolButton {
                     id: close
-                    visible: !row.modelData.pinned
+                    visible: !row.modelData.pinned && !row.isGroup
                     anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                     text: "×"
                     palette.buttonText: "#f1f5fa"
@@ -535,32 +582,49 @@ Window {
             // away when it scrolls out of view.
             MouseArea {
                 property var pressedTab
+                property string pressedGroup
+                property bool collapsed
                 property real start: 0
                 function rowAt(y) {
-                    return Math.max(0, Math.min(list.count - 1, Math.floor(y / list.rowHeight)))
+                    let at = 0
+                    for (; at < list.count; ++at) {
+                        y -= list.heightOf(list.model[at])
+                        if (y < 0) break
+                    }
+                    return at
                 }
                 parent: list.contentItem
                 z: -1
                 width: list.width
-                height: list.count * list.rowHeight
+                // The list only estimates its own height while it has not made every row.
+                height: (list.model ?? []).reduce((sum, row) => sum + list.heightOf(row), 0)
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 preventStealing: true // Dragging moves a tab. The wheel scrolls.
                 onPressed: mouse => {
+                    const row = list.model[rowAt(mouse.y)]
                     if (mouse.button === Qt.RightButton) {
-                        if (list.from < 0) tabMenu.show(list.model[rowAt(mouse.y)])
+                        if (list.from >= 0) return
+                        if (row.id) tabMenu.show(row)
+                        else groupMenu.show(row)
                         return
                     }
-                    pressedTab = list.model[rowAt(mouse.y)].id
+                    pressedTab = row.id
+                    pressedGroup = row.id ? "" : row.group
+                    collapsed = row.collapsed ?? false
                     start = mouse.y
                 }
                 onPositionChanged: mouse => {
-                    if (list.from < 0 && pressedButtons & Qt.LeftButton
+                    if (list.from < 0 && !pressedGroup && pressedButtons & Qt.LeftButton
                         && Math.abs(mouse.y - start) >= Qt.styleHints.startDragDistance)
                         list.from = list.rows.findIndex(tab => tab.id === pressedTab)
                     list.to = rowAt(mouse.y)
                 }
                 onReleased: mouse => {
                     if (mouse.button !== Qt.LeftButton) return
+                    if (pressedGroup) {
+                        page.collapseGroup(pressedGroup, !collapsed)
+                        return
+                    }
                     if (list.from < 0) {
                         page.selectTab(pressedTab)
                         return
@@ -573,14 +637,35 @@ Window {
         }
         // Not in the rows, which are made again whenever a tab changes.
         Menu {
+            id: groupMenu
+            property string group
+            property string name
+            function show(row) {
+                group = row.group
+                name = row.title
+                popup()
+            }
+            onClosed: if (!groupEditor.visible) host.focusPage()
+            MenuItem {
+                text: "Rename group"
+                onTriggered: groupEditor.edit(groupMenu.group, groupMenu.name, 0)
+            }
+            MenuItem {
+                text: "Ungroup tabs"
+                onTriggered: page.dissolveGroup(groupMenu.group)
+            }
+        }
+        Menu {
             id: tabMenu
             property var tab
             property string url
             property string name
             property bool pinned: false
             property bool essential: false
+            property string group
             property bool closed: false
             function show(row) {
+                group = row.group
                 tab = row.id
                 url = row.url
                 name = row.title
@@ -589,7 +674,7 @@ Window {
                 closed = page.hasClosed(host.space.container)
                 popup()
             }
-            onClosed: if (!essentialEditor.visible) host.focusPage()
+            onClosed: if (!essentialEditor.visible && !groupEditor.visible) host.focusPage()
             MenuItem {
                 text: "Duplicate tab"
                 enabled: !host.space.missing
@@ -613,6 +698,28 @@ Window {
             MenuItem {
                 text: tabMenu.pinned ? "Unpin tab" : "Pin tab"
                 onTriggered: page.pinTab(tabMenu.tab, !tabMenu.pinned)
+            }
+            Menu {
+                title: "Group"
+                enabled: !tabMenu.pinned
+                MenuItem {
+                    text: "New group"
+                    onTriggered: groupEditor.edit("", "", tabMenu.tab)
+                }
+                MenuItem {
+                    text: "No group"
+                    enabled: tabMenu.group !== ""
+                    onTriggered: page.groupTab(tabMenu.tab, "")
+                }
+                Repeater {
+                    model: page.groups.filter(group => group.container === host.space.container)
+                    MenuItem {
+                        required property var modelData
+                        text: modelData.name
+                        enabled: modelData.id !== tabMenu.group
+                        onTriggered: page.groupTab(tabMenu.tab, modelData.id)
+                    }
+                }
             }
             MenuItem {
                 text: "Add to Essentials"
@@ -1203,6 +1310,51 @@ Window {
                 text: essentialEditor.essential ? "Save" : "Add"
                 enabled: siteName.text.trim() !== ""
                          && page.webAddress(siteAddress.text.trim()).byteLength > 0
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+    }
+
+    Dialog {
+        id: groupEditor
+        property string group
+        property var tab // The first tab of a new group.
+        function edit(id, name, from) {
+            group = id
+            tab = from
+            groupName.text = name
+            open()
+        }
+        anchors.centerIn: parent
+        width: Math.min(360, parent.width - 40)
+        modal: true
+        focus: true
+        title: group ? "Rename group" : "New group"
+        onOpened: {
+            groupName.forceActiveFocus()
+            groupName.selectAll()
+        }
+        onClosed: host.focusPage()
+        onAccepted: {
+            if (group) page.renameGroup(group, groupName.text)
+            else page.createGroup(groupName.text, tab)
+        }
+        TextField {
+            id: groupName
+            width: parent.width
+            placeholderText: "Name"
+            maximumLength: 64
+            onAccepted: if (named.enabled) groupEditor.accept()
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: "Cancel"
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                id: named
+                text: groupEditor.group ? "Save" : "Create"
+                enabled: groupName.text.trim() !== ""
                 DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
             }
         }

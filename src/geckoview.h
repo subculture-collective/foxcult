@@ -43,6 +43,8 @@ class GeckoView : public QQuickItem,
     // The Essentials in order, each a site with an ID, a name, an address, maybe an icon, and the
     // container of the Space it always opens in, or -1 if it opens in the current one.
     Q_PROPERTY(QVariantList essentials MEMBER m_essentials NOTIFY essentialsChanged)
+    // Tab groups, each with an ID, a name, its Space's container and whether it is collapsed.
+    Q_PROPERTY(QVariantList groups MEMBER m_groups NOTIFY groupsChanged)
     // The address that Foxcult was started with, until the user picks a Space for it or cancels.
     Q_PROPERTY(QString link MEMBER m_link NOTIFY linkChanged)
 
@@ -80,8 +82,15 @@ public:
     Q_INVOKABLE void reopenTab(int container);
     Q_INVOKABLE bool hasClosed(int container) const;
     Q_INVOKABLE void duplicateTab(quint64 tab);
-    // Moves a tab to the place of another one in the same Space, if both are pinned or neither is.
-    Q_INVOKABLE void moveTab(quint64 tab, quint64 target);
+    // Puts a tab before another one in the same Space, or last if that is 0, and in this group.
+    Q_INVOKABLE void moveTab(quint64 tab, quint64 before, const QString &group);
+    // Puts a tab in a group of its Space, or in none.
+    Q_INVOKABLE void groupTab(quint64 tab, const QString &group);
+    Q_INVOKABLE void createGroup(const QString &name, quint64 tab);
+    Q_INVOKABLE void renameGroup(const QString &id, const QString &name);
+    Q_INVOKABLE void collapseGroup(const QString &id, bool collapsed);
+    // Its tabs stay open. A group also goes away with its last tab.
+    Q_INVOKABLE void dissolveGroup(const QString &id);
     Q_INVOKABLE void pinTab(quint64 tab, bool pinned);
     Q_INVOKABLE void muteTab(quint64 tab, bool muted);
     // Makes a site an Essential, and this tab the one that it opens in the tab's Space.
@@ -112,6 +121,7 @@ Q_SIGNALS:
     void linkChanged();
     void spacesChanged();
     void essentialsChanged();
+    void groupsChanged();
     // A Space the user asked for is ready for its first tab.
     void spaceCreated(int container);
     // What a resolveAddress command found: the tab, the text and its web address, if any.
@@ -149,6 +159,10 @@ private:
     qsizetype tabAt(quint64 tab) const;
     void markTab(quint64 tab, const QVariantMap &marks);
     qsizetype spaceAt(int container) const;
+    qsizetype groupAt(const QString &id) const;
+    void setGroup(quint64 tab, const QString &group);
+    void changeGroup(const QString &id, const QString &key, const QVariant &value);
+    void arrange();
     qsizetype essentialAt(const QString &id) const;
     quint64 essentialTab(const QString &id, int container) const;
     void setEssentialTab(quint64 tab, const QString &id);
@@ -173,7 +187,7 @@ private:
     QMozRuntime *m_runtime = nullptr;
     mozilla::embedlite::EmbedLiteWindow *m_window = nullptr;
     std::atomic<quint64> m_epoch = 0;
-    QVariantList m_tabs; // In the host's own order, pinned ones first.
+    QVariantList m_tabs; // In the host's own order, pinned ones first and each group together.
     QSet<quint64> m_pinned;
     // Each tab's icon and sound by tab ID, from extensions/Tabs.sys.mjs.
     QHash<quint64, QVariantMap> m_marks;
@@ -199,6 +213,8 @@ private:
     QHash<quint64, QJsonObject> m_restored;
     QList<QJsonObject> m_closed; // Tabs closed since the launch, the last one at the end.
     QVariantList m_spaces;
+    QVariantList m_groups;
+    QHash<quint64, QString> m_grouped; // Each grouped tab's group, by tab ID.
     QVariantList m_essentials;
     QHash<quint64, QString> m_essentialTabs; // The Essential that a tab belongs to, by tab ID.
     bool m_openingEssential = false; // Until Gecko lists the new tab.

@@ -55,6 +55,12 @@ Drag a tab in the sidebar to move it, or press Ctrl+Shift+PageUp or Ctrl+Shift+P
 selected one. **Pin tab** in the menu keeps a tab above the others in its Space and hides its close
 button. Pinned tabs move among themselves. The order and the pins are saved with the tabs.
 
+**Group**, in the same menu, puts a tab in a new group or in one that its Space already has. You can
+also drag tabs into a group and out of it. Click the group's name to collapse it: only its selected
+tab still shows. Right-click the name to rename the group or to ungroup its tabs, which stay open. A
+link's new tab joins the group of the tab it came from. Pinned tabs are never in a group, and a group
+goes away with its last tab. Groups are saved with the tabs.
+
 **Add to Essentials**, in the same menu, puts the site's icon in a row above the Spaces. Click the
 icon to go to its tab in the current Space, or to open one there with that Space's login. A tab
 stays the Essential's own when you browse on in it. Right-click the icon to change its name or
@@ -166,8 +172,8 @@ CTest checks the launcher and the profile rules without an engine. `tests/app.py
 real browser in a private headless Sway with its own home, and tests sound with a private PipeWire
 that has no real sound card. It needs Sway, wtype, grim, wl-clipboard, PipeWire, WirePlumber,
 pipewire-pulse and libpulse. It takes about two minutes, because Gecko checks for add-on updates at
-most twice a minute. Its eleven parts run at the same time: `sessions`, `arranging`, `closing`,
-`ordering`, `linking`, `showing`, `essentials`, `assigning`, `pages`, `addons` and
+most twice a minute. Its twelve parts run at the same time: `sessions`, `arranging`, `closing`,
+`ordering`, `grouping`, `linking`, `showing`, `essentials`, `assigning`, `pages`, `addons` and
 `updates`. Name one to run only that part, as in `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
