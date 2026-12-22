@@ -244,8 +244,8 @@ Window {
                     }
                     onClicked: {
                         if (current) return
-                        const tab = page.tabs.find(tab => host.spaceOf(tab).container === modelData.container)
-                        if (tab) page.selectTab(tab.id)
+                        const tab = page.lastUsed(modelData.container)
+                        if (tab) page.selectTab(tab)
                         else host.openTab(modelData.container)
                     }
                     Rectangle {

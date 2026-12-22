@@ -52,6 +52,8 @@ public:
     Q_INVOKABLE void newTab(int container, const QString &address = "about:blank");
     Q_INVOKABLE void selectTab(quint64 tab);
     Q_INVOKABLE void closeTab(quint64 tab);
+    // The tab last used in a Space, or 0. Container 0 is Unassigned.
+    Q_INVOKABLE quint64 lastUsed(int container, quint64 except = 0) const;
     // These refuse a tab that is no longer selected, so they never act on another one.
     Q_INVOKABLE bool load(quint64 tab, const QString &address);
     Q_INVOKABLE void back(quint64 tab);
@@ -111,6 +113,7 @@ private:
     void addOnEvent(const QVariantMap &event);
     qsizetype spaceAt(int container) const;
     bool opens(int container) const;
+    void chooseNext();
     QJsonObject reopenable(const QJsonObject &tab) const;
     bool restoreSession();
     void saveSession();
@@ -146,6 +149,9 @@ private:
     QHash<quint64, QJsonObject> m_history;
     QHash<quint64, QJsonObject> m_restored;
     QVariantList m_spaces;
+    // When each tab was last selected, by tab ID, on a clock that ticks once per selection.
+    QHash<quint64, double> m_used;
+    double m_clock = 0;
     int m_container = 0;
     bool m_ready = false;
     bool m_delivering = false;
