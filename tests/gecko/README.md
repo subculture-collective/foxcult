@@ -118,6 +118,11 @@ error. `retry-unclean-shutdown.patch` is Mozilla's unchanged fix,
 [bug 2065319](https://bugzilla.mozilla.org/show_bug.cgi?id=2065319). It also covers servers that
 silently drop a connection kept open for reuse.
 
+A new tab starts in one process, and its first page then moves to the process of its site. On a busy
+computer the first process can be ready after the page is. Gecko let its empty page replace the real
+one, which was lost. `late-process.patch` keeps a process that the tab has already left from doing
+that. The mistake is in Gecko itself, not in EmbedLite.
+
 `tests/app.py` checks the user agent, separate cookies for embedded sites, the questions
 about location, notifications, links to other programs and stuck pages, and what the address
 field opens. For a search it acts as the proxy and turns the request away, so nothing reaches the

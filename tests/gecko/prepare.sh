@@ -117,6 +117,10 @@ sed -i -e 's/u"a", *u"control", *u"cmd_beginLine"/u"a", u"accel", u"cmd_selectAl
 # addons.mozilla.org does that after TLS early data. Remove this once the ESR has the fix.
 git apply "$here/retry-unclean-shutdown.patch"
 
+# A page moves to its site's own process while the tab's first one may still be starting. When that
+# one is ready, it must not take the tab back.
+git apply "$here/late-process.patch"
+
 # Containers for tabs, and what WebExtensions need from the embedder.
 cd ..
 git apply "$here/containers-and-extensions.patch"
