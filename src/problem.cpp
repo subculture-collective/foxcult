@@ -6,7 +6,8 @@
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 
-int showProblem(int argc, char **argv, const QString &problem, const QString &recovery)
+int showProblem(int argc, char **argv, const QString &problem, const QString &recovery,
+                const QString &address)
 {
     // Print first. Without a display, Qt stops the process below.
     std::fprintf(stderr, "%s\n%s\n", qPrintable(problem), qPrintable(recovery));
@@ -16,7 +17,8 @@ int showProblem(int argc, char **argv, const QString &problem, const QString &re
         app->setDesktopFileName("foxcult");
     }
     QQmlApplicationEngine engine;
-    engine.setInitialProperties({{"problem", problem}, {"recovery", recovery}});
+    engine.setInitialProperties({{"problem", problem}, {"recovery", address.isEmpty() ? recovery
+        : recovery + "\n\nNot opened:\n" + address}});
     engine.load(QUrl("qrc:/src/Problem.qml"));
     if (!engine.rootObjects().isEmpty())
         QGuiApplication::exec();

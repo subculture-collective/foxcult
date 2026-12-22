@@ -111,6 +111,14 @@ void GeckoView::newTab(int container, const QString &address)
                                                 false, false, container);
 }
 
+void GeckoView::openLink(int container)
+{
+    const QByteArray address = webAddress(m_link);
+    if (m_ready && m_window && opens(container) && !address.isEmpty())
+        m_window->GetChromeTabSession()->NewTab(address.constData(), ++m_persistent, true, false,
+                                                container);
+}
+
 void GeckoView::selectTab(quint64 tab)
 {
     if (m_selected)
@@ -206,14 +214,22 @@ qsizetype GeckoView::tabAt(quint64 id) const
     return -1;
 }
 
-bool GeckoView::load(quint64 tab, const QString &address)
+QByteArray GeckoView::webAddress(const QString &address)
 {
     // Gecko leaves characters such as | and { unescaped, which QUrl's strict mode refuses.
     const QUrl url(address, QUrl::TolerantMode);
-    if (!tab || tab != m_selected || !url.isValid() || url.host().isEmpty()
+    if (!url.isValid() || url.host().isEmpty()
         || (url.scheme() != "http" && url.scheme() != "https"))
+        return {};
+    return url.toEncoded();
+}
+
+bool GeckoView::load(quint64 tab, const QString &address)
+{
+    const QByteArray url = webAddress(address);
+    if (!tab || tab != m_selected || url.isEmpty())
         return false;
-    return m_window->GetChromeSession()->LoadURL(url.toEncoded().constData(), false);
+    return m_window->GetChromeSession()->LoadURL(url.constData(), false);
 }
 
 void GeckoView::back(quint64 tab)

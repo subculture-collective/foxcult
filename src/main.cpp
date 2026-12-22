@@ -32,15 +32,23 @@ int main(int argc, char **argv)
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     QGuiApplication app(argc, argv);
     app.setDesktopFileName("foxcult");
-    const auto options = app.arguments().mid(1);
-    const bool disposable = options == QStringList{"--disposable"};
-    if (!options.isEmpty() && !disposable) {
-        std::fputs("Usage: foxcult [--disposable]\n", stderr);
+    auto options = app.arguments().mid(1);
+    const bool disposable = options.value(0) == "--disposable";
+    if (disposable)
+        options.removeFirst();
+    if (options.size() > 1 || options.value(0).startsWith('-')) {
+        std::fputs("Usage: foxcult [--disposable] [ADDRESS]\n", stderr);
         return 2;
     }
+    // As Gecko will load it, so that the user sees the real host name.
+    const auto link = QString::fromLatin1(GeckoView::webAddress(options.value(0)));
+    if (!options.isEmpty() && link.isEmpty())
+        return showProblem(argc, argv, "Foxcult cannot open this address.",
+                           "It opens only addresses that start with http:// or https://.",
+                           options.first());
     const Profile profile = openProfile(disposable);
     if (!profile.problem.isEmpty())
-        return showProblem(argc, argv, profile.problem, profile.recovery);
+        return showProblem(argc, argv, profile.problem, profile.recovery, link);
 
     app.setQuitOnLastWindowClosed(false);
     std::setlocale(LC_NUMERIC, "C"); // Gecko parses numbers with the C library.
@@ -52,6 +60,7 @@ int main(int argc, char **argv)
     auto *window = engine.rootObjects().first();
     auto *view = window->findChild<GeckoView *>();
     window->installEventFilter(new CloseFilter(view));
+    view->setProperty("link", link);
     QTimer::singleShot(0, view, [=, path = QFile::encodeName(profile.path)] {
         view->start(FOXCULT_ENGINE, path);
     });
