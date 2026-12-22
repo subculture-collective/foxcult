@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive Foxcult in a private headless Sway: app.py BUILD_DIRECTORY [SCREENSHOT_DIRECTORY]"""
+"""Drive Foxcult in a private headless Sway: app.py BUILD_DIRECTORY [SCREENSHOT_DIRECTORY [PART]]"""
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
@@ -23,7 +23,8 @@ import session  # noqa: E402
 from session import descendants, keys, near, pixels, status, wait, windows  # noqa: E402
 
 BUILD = Path(sys.argv[1]).resolve()
-SHOTS = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else None
+SHOTS = Path(sys.argv[2]).resolve() if sys.argv[2:] and sys.argv[2] else None
+PART = sys.argv[3] if sys.argv[3:] else None
 PAGES = {
     "/login": "<script>document.title = 'login ' + document.cookie</script>",
     "/who": "<script>document.title = 'who ' + document.cookie</script>",
@@ -324,37 +325,33 @@ def tree(folder):
             for path in [folder, *folder.rglob("*")]}
 
 
-server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
-threading.Thread(target=server.serve_forever, daemon=True).start()
-site = f"http://127.0.0.1:{server.server_port}"
+def allow_unsigned():
+    """Let the next launch add the unsigned test add-on. It then looks for updates on this server
+    twice a minute. This server is also the proxy for other sites, so nothing reaches them."""
+    settings = profile / ".mozilla/user.js"
+    settings.parent.mkdir(mode=0o700, exist_ok=True)
+    settings.write_text(
+        'user_pref("xpinstall.signatures.required", false);\n'
+        f'user_pref("extensions.update.background.url", "{site}/updates");\n'
+        'user_pref("extensions.update.interval", 1);\n'
+        'user_pref("app.update.timerMinimumDelay", 1);\n'
+        'user_pref("network.proxy.type", 1);\n'
+        + "".join(f'user_pref("network.proxy.{kind}", "127.0.0.1");\n'
+                  f'user_pref("network.proxy.{kind}_port", {server.server_port});\n'
+                  for kind in ("http", "ssl")))
 
-with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
-    data = Path(scratch)
-    firefox = data / "home/.mozilla/firefox/test.default"
-    firefox.mkdir(parents=True)
-    (firefox / "prefs.js").write_text('user_pref("test", 1);\n')
-    (firefox.parent / "profiles.ini").write_text("[Profile0]\nPath=test.default\n")
-    opened = data / "opened"
-    handler = data / "handler"
-    handler.write_text(f'#!/bin/sh\necho "$1" >> "{opened}"\n')
-    handler.chmod(0o755)
-    programs = data / "share/applications"
-    programs.mkdir(parents=True)
-    (programs / "foxcult-test.desktop").write_text(
-        f"[Desktop Entry]\nType=Application\nName=Test\nExec={handler} %u\n"
-        "MimeType=x-scheme-handler/foxcult-test;\n")
-    (programs / "mimeapps.list").write_text(
-        "[Default Applications]\nx-scheme-handler/foxcult-test=foxcult-test.desktop\n")
-    untouched = tree(data / "home/.mozilla")
-    profile = data / "share/foxcult/profile"
 
-    def foxcult(*arguments, **options):
-        # Ask for what the launcher must refuse.
-        return session.session(*arguments, command=[BUILD / "foxcult"], app_id="foxcult",
-                               shots=SHOTS, environment={
-                                   "HOME": str(data / "home"), "XDG_DATA_HOME": str(data / "share"),
-                                   "MOZ_DISABLE_CONTENT_SANDBOX": "1"}, **options)
+def add_addon():
+    visit("/addon")
+    title("get")
+    click(300, 300)
+    time.sleep(2)
+    click(498, 328)
+    time.sleep(2)
+    plain("add-on 1")
 
+
+def sessions():
     with foxcult() as browser:
         title("", 60)
         time.sleep(2)
@@ -463,95 +460,6 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         space("Unassigned")
         title("who")
         print("PASS a Space opens on the tab last used there, also when two have the same address")
-
-        visit("/program")
-        title("program")
-        click(300, 300)
-        asked()
-        pixels("program")
-        answer(NO)
-        asked(False)
-        click(300, 300)  # A page that was refused is not asked again until it reloads.
-        time.sleep(2)
-        asked(False, 0.1)
-        assert not opened.exists(), opened.read_text()
-        keys("-k", "F5")
-        time.sleep(1.5)
-        click(300, 300)
-        asked()
-        answer(REMEMBER, YES)
-        wait("test handler", opened.exists)
-        click(300, 300)
-        wait("second link", lambda: opened.read_text() == "foxcult-test:link\n" * 2)
-        asked(False, 0.1)
-        print("PASS a link to another program names the site and the program, and opens on Open")
-
-        keys("-M", "ctrl", "l", "-m", "ctrl")
-        keys(f"{site.replace('127.0.0.1', 'localhost')}/login?user=first", "-k", "Return")
-        title("login user=first")
-        visit("/frame")
-        title("frame no login")
-        print("PASS other sites' frames see no login")
-
-        visit("/ask")
-        title("ask")
-        click(300, 300)
-        asked()
-        pixels("ask")
-        answer(NO)
-        title("true 1 default")
-        click(300, 300)
-        title("true 2 default")
-        asked(False, 0.1)
-        keys("-k", "F5")
-        title("ask")
-        click(300, 300)
-        asked()
-        answer(REMEMBER, YES)
-        title("true 1 granted")
-        click(300, 300)
-        title("true 2 granted")
-        asked(False, 0.1)
-        visit("/where")
-        title("where")
-        click(300, 300)
-        asked()
-        visit("/plain")
-        title("plain")
-        asked(False)
-        visit("/where")
-        title("where")
-        click(300, 300)
-        asked()
-        answer(YES)
-        titled("location (found|unknown) — Foxcult")
-        print("PASS location and notifications wait for an answer, which can be remembered")
-
-        visit("/stuck")
-        titled(r"load 1 tick \d+ — Foxcult")
-        click(300, 300)
-        time.sleep(11)
-        click(300, 300)  # Gecko asks once someone tries to use the page.
-        asked(timeout=20)
-        pixels("stuck")
-        answer(NO)
-        asked(False)
-        asked(timeout=15)  # Still stuck, so it asks again.
-        answer(YES)
-        asked(False)
-        stopped = windows()[0]["name"]
-        time.sleep(1)
-        assert windows()[0]["name"] == stopped, "the stopped page still runs"
-        keys("-k", "F5")
-        titled(r"load 2 tick [3-9] — Foxcult")
-        print("PASS a stuck page can be stopped, and works again after a reload")
-
-        visit("/agent")
-        version = re.search(r"Firefox/(\d+)", next(iter(AGENTS)))[1]
-        agent = f"Mozilla/5.0 (X11; Linux x86_64; rv:{version}.0) Gecko/20100101 Firefox/{version}.0"
-        title(agent)
-        assert AGENTS == {agent}, AGENTS
-        print("PASS sites see desktop Firefox")
 
         visit("/who")
         title("who")
@@ -662,6 +570,13 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
     with foxcult() as browser:
         title("", 60)
         time.sleep(2)
+        space("Work")
+        title("")
+        visit("/who")
+        title("who user=Work")
+        close_tab()
+        title("")
+        print("PASS with Reopen tabs off, a launch opens one blank tab and keeps the logins")
         new_space("Renamed")
         visit("/who")
         title("who")
@@ -670,39 +585,105 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         space("Unassigned")  # It still has only its blank tab.
         title("")
         print("PASS a new Space with a lost Space's name gets a new container, without its logins")
-        visit("/addon")
-        title("get")
-        click(300, 300)
-        time.sleep(3)
-        pixels("unsigned")
-        click(498, 274)
-        plain("plain")
         close_window(browser)
-    print("PASS an unsigned add-on is refused")
 
-    # The rest needs an unsigned add-on, and updates from this server twice a minute. This
-    # server is also the proxy for other sites, so nothing reaches them.
-    settings = profile / ".mozilla/user.js"
-    settings.write_text(
-        'user_pref("xpinstall.signatures.required", false);\n'
-        f'user_pref("extensions.update.background.url", "{site}/updates");\n'
-        'user_pref("extensions.update.interval", 1);\n'
-        'user_pref("app.update.timerMinimumDelay", 1);\n'
-        'user_pref("network.proxy.type", 1);\n'
-        + "".join(f'user_pref("network.proxy.{kind}", "127.0.0.1");\n'
-                  f'user_pref("network.proxy.{kind}_port", {server.server_port});\n'
-                  for kind in ("http", "ssl")))
+
+def pages():
+    for folder in (profile.parent, profile):
+        folder.mkdir(mode=0o700)
+    allow_unsigned()  # Only for the proxy.
     with foxcult() as browser:
         title("", 60)
         time.sleep(2)
-        space("Work")
-        title("")
-        visit("/who")
-        title("who user=Work")
-        close_tab()
-        title("")
-        space("Unassigned")  # The add-on's button moves with the length of the Space's name.
-        print("PASS with Reopen tabs off, a launch opens one blank tab and keeps the logins")
+        visit("/program")
+        title("program")
+        click(300, 300)
+        asked()
+        pixels("program")
+        answer(NO)
+        asked(False)
+        click(300, 300)  # A page that was refused is not asked again until it reloads.
+        time.sleep(2)
+        asked(False, 0.1)
+        assert not opened.exists(), opened.read_text()
+        keys("-k", "F5")
+        time.sleep(1.5)
+        click(300, 300)
+        asked()
+        answer(REMEMBER, YES)
+        wait("test handler", opened.exists)
+        click(300, 300)
+        wait("second link", lambda: opened.read_text() == "foxcult-test:link\n" * 2)
+        asked(False, 0.1)
+        print("PASS a link to another program names the site and the program, and opens on Open")
+
+        keys("-M", "ctrl", "l", "-m", "ctrl")
+        keys(f"{site.replace('127.0.0.1', 'localhost')}/login?user=first", "-k", "Return")
+        title("login user=first")
+        visit("/frame")
+        title("frame no login")
+        print("PASS other sites' frames see no login")
+
+        visit("/ask")
+        title("ask")
+        click(300, 300)
+        asked()
+        pixels("ask")
+        answer(NO)
+        title("true 1 default")
+        click(300, 300)
+        title("true 2 default")
+        asked(False, 0.1)
+        keys("-k", "F5")
+        title("ask")
+        click(300, 300)
+        asked()
+        answer(REMEMBER, YES)
+        title("true 1 granted")
+        click(300, 300)
+        title("true 2 granted")
+        asked(False, 0.1)
+        visit("/where")
+        title("where")
+        click(300, 300)
+        asked()
+        visit("/plain")
+        title("plain")
+        asked(False)
+        visit("/where")
+        title("where")
+        click(300, 300)
+        asked()
+        answer(YES)
+        titled("location (found|unknown) — Foxcult")
+        print("PASS location and notifications wait for an answer, which can be remembered")
+
+        visit("/stuck")
+        titled(r"load 1 tick \d+ — Foxcult")
+        click(300, 300)
+        time.sleep(11)
+        click(300, 300)  # Gecko asks once someone tries to use the page.
+        asked(timeout=20)
+        pixels("stuck")
+        answer(NO)
+        asked(False)
+        asked(timeout=15)  # Still stuck, so it asks again.
+        answer(YES)
+        asked(False)
+        stopped = windows()[0]["name"]
+        time.sleep(1)
+        assert windows()[0]["name"] == stopped, "the stopped page still runs"
+        keys("-k", "F5")
+        titled(r"load 2 tick [3-9] — Foxcult")
+        print("PASS a stuck page can be stopped, and works again after a reload")
+
+        visit("/agent")
+        version = re.search(r"Firefox/(\d+)", next(iter(AGENTS)))[1]
+        agent = f"Mozilla/5.0 (X11; Linux x86_64; rv:{version}.0) Gecko/20100101 Firefox/{version}.0"
+        title(agent)
+        assert AGENTS == {agent}, AGENTS
+        print("PASS sites see desktop Firefox")
+
         go(f"localhost:{server.server_port}/plain")
         title("plain")
         go("foxcult.test/who")  # Through the proxy.
@@ -749,6 +730,47 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         click(300, 300)  # Reload
         wait("page again", lambda: near(pixels("reloaded")(300, 100), (0x57, 0x41, 0x77)), 10)
         print("PASS a page whose process stops says so, and Reload brings it back")
+        close_window(browser)
+
+    before = tree(data / "share")
+    with foxcult("--disposable", scale=2) as browser:
+        title("", 60)
+        time.sleep(2)
+        space("Work")
+        title("")
+        visit("/size")
+        title("600x480 at 2x")
+        time.sleep(0.5)
+        at = pixels("scaled")
+        assert near(at(380, 460), (0x21, 0x56, 0x4C)), at(380, 460)
+        assert near(at(420, 500), (0x57, 0x41, 0x77)), at(420, 500)
+        click(190, 230)
+        title("hit")
+        assert list(session.runtime.glob("foxcult-*"))
+        close_window(browser)
+        assert not list(session.runtime.glob("foxcult-*")), "disposable profile left behind"
+    assert tree(data / "share") == before
+    print("PASS a disposable run at 2x scale leaves nothing behind")
+
+
+def addons():
+    with foxcult() as browser:
+        title("", 60)
+        time.sleep(2)
+        visit("/addon")
+        title("get")
+        click(300, 300)
+        time.sleep(3)
+        pixels("unsigned")
+        click(498, 274)
+        plain("plain")
+        close_window(browser)
+    print("PASS an unsigned add-on is refused")
+
+    allow_unsigned()
+    with foxcult() as browser:
+        title("", 60)
+        time.sleep(2)
         visit("/addon")
         title("get")
         click(300, 300)
@@ -758,13 +780,7 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         pixels("install")
         click(584, 328)
         plain("plain")
-        visit("/addon")
-        title("get")
-        click(300, 300)
-        time.sleep(2)
-        click(498, 328)
-        time.sleep(2)
-        plain("add-on 1")
+        add_addon()
         print("PASS an add-on shows what it can do, and is added only after a click on Add")
 
         button("after installing")
@@ -861,7 +877,45 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
             close_tab()
             title("add-on 1")
         print("PASS an add-on that wants more permissions later gets the user's answer")
+        close_window(browser)
 
+    with foxcult() as browser:
+        title("", 60)
+        button("after a relaunch")
+        print("PASS an add-on's background page starts at launch, before any page loads")
+
+        for expected in ("plain", "add-on 1"):
+            manage()
+            click(537, 69)
+            time.sleep(1)
+            pixels(f"toggled-{expected}")
+            keys("-k", "Escape")
+            plain(expected)
+        manage()
+        click(614, 67)
+        time.sleep(0.5)
+        pixels("remove")
+        click(478, 297)
+        time.sleep(2)
+        pixels("removed")
+        keys("-k", "Escape")
+        plain("plain")
+        assert not list((profile / ".mozilla/extensions").glob("*")), "add-on left in the profile"
+        print("PASS an add-on can be turned off, on again and removed")
+        close_window(browser)
+
+
+def updates():
+    global offered
+    with foxcult() as browser:
+        title("", 60)
+        time.sleep(2)
+        close_window(browser)
+    allow_unsigned()
+    with foxcult() as browser:
+        title("", 60)
+        time.sleep(2)
+        add_addon()
         offered = 2
         wait("update without questions", lambda: "/addon-2.xpi" in DOWNLOADS, 90)
         time.sleep(3)
@@ -891,50 +945,51 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
         plain("add-on 4")
         print("PASS an update that an add-on puts off is installed at the next launch")
         close_window(browser)
-    with foxcult() as browser:
-        title("", 60)
-        button("after a relaunch")
-        print("PASS an add-on's background page starts at launch, before any page loads")
 
-        for expected in ("plain", "add-on 4"):
-            manage()
-            click(537, 69)
-            time.sleep(1)
-            pixels(f"toggled-{expected}")
-            keys("-k", "Escape")
-            plain(expected)
-        manage()
-        click(614, 67)
-        time.sleep(0.5)
-        pixels("remove")
-        click(478, 297)
-        time.sleep(2)
-        pixels("removed")
-        keys("-k", "Escape")
-        plain("plain")
-        assert not list((profile / ".mozilla/extensions").glob("*")), "add-on left in the profile"
-        print("PASS an add-on can be turned off, on again and removed")
-        close_window(browser)
-    settings.unlink()
 
-    before = tree(data / "share")
-    with foxcult("--disposable", scale=2) as browser:
-        title("", 60)
-        time.sleep(2)
-        space("Work")
-        title("")
-        visit("/size")
-        title("600x480 at 2x")
-        time.sleep(0.5)
-        at = pixels("scaled")
-        assert near(at(380, 460), (0x21, 0x56, 0x4C)), at(380, 460)
-        assert near(at(420, 500), (0x57, 0x41, 0x77)), at(420, 500)
-        click(190, 230)
-        title("hit")
-        assert list(session.runtime.glob("foxcult-*"))
-        close_window(browser)
-        assert not list(session.runtime.glob("foxcult-*")), "disposable profile left behind"
-    assert tree(data / "share") == before
-    print("PASS a disposable run at 2x scale leaves nothing behind")
+# Each part has its own home, server and compositor, so they run at the same time.
+PARTS = [sessions, pages, addons, updates]
+if not PART:
+    runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
+                              part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            for part in PARTS]
+    for part, run in zip(PARTS, runs):
+        print(f"--- {part.__name__}\n{run.communicate()[0].decode()}", end="", flush=True)
+    raise SystemExit(any(run.returncode for run in runs))
+
+if SHOTS:
+    SHOTS.mkdir(parents=True, exist_ok=True)
+server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+site = f"http://127.0.0.1:{server.server_port}"
+
+with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
+    data = Path(scratch)
+    firefox = data / "home/.mozilla/firefox/test.default"
+    firefox.mkdir(parents=True)
+    (firefox / "prefs.js").write_text('user_pref("test", 1);\n')
+    (firefox.parent / "profiles.ini").write_text("[Profile0]\nPath=test.default\n")
+    opened = data / "opened"
+    handler = data / "handler"
+    handler.write_text(f'#!/bin/sh\necho "$1" >> "{opened}"\n')
+    handler.chmod(0o755)
+    programs = data / "share/applications"
+    programs.mkdir(parents=True)
+    (programs / "foxcult-test.desktop").write_text(
+        f"[Desktop Entry]\nType=Application\nName=Test\nExec={handler} %u\n"
+        "MimeType=x-scheme-handler/foxcult-test;\n")
+    (programs / "mimeapps.list").write_text(
+        "[Default Applications]\nx-scheme-handler/foxcult-test=foxcult-test.desktop\n")
+    untouched = tree(data / "home/.mozilla")
+    profile = data / "share/foxcult/profile"
+
+    def foxcult(*arguments, **options):
+        # Ask for what the launcher must refuse.
+        return session.session(*arguments, command=[BUILD / "foxcult"], app_id="foxcult",
+                               shots=SHOTS, environment={
+                                   "HOME": str(data / "home"), "XDG_DATA_HOME": str(data / "share"),
+                                   "MOZ_DISABLE_CONTENT_SANDBOX": "1"}, **options)
+
+    next(part for part in PARTS if part.__name__ == PART)()
     assert tree(data / "home/.mozilla") == untouched
     print("PASS the Firefox profile in the same home is untouched")
