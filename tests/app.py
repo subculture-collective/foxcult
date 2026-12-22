@@ -4452,6 +4452,10 @@ def theming():
         for popup in re.findall(r"^ *(?:Dialog|Shortcuts|\w*Menu) \{\n.*\n.*\n",
                                 (Path(__file__).parents[1] / "src" / file).read_text(), re.M):
             assert " palette: " in popup, f"does not follow the theme:\n{popup}"
+    # Qt would read & and < in a name as formatting.
+    for text in re.findall(r"^ *(?:Button|ItemDelegate|MenuItem) \{\n(?:.*\n){,8}? *text: (.*)",
+                           (Path(__file__).parents[1] / "src/Browser.qml").read_text(), re.M):
+        assert "ata.name" not in text and "space.name" not in text or "plain(" in text, text
 
     def change(text):
         """Replace the folder with the theme's files, as Omarchy does."""

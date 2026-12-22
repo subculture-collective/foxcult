@@ -390,7 +390,7 @@ Window {
             checkable: true
             checked: !page.sidebar
             onToggled: page.sidebar = !checked
-            text: (checked ? "Show tabs" : "Hide tabs") + " · " + host.space.name
+            text: (checked ? "Show tabs" : "Hide tabs") + " · " + host.plain(host.space.name)
         }
         Button {
             id: tools
@@ -527,14 +527,14 @@ Window {
                     readonly property bool current: host.space.container === modelData.container
                     width: spaceList.width
                     height: 36
-                    // First, so a long name cannot hide it.
-                    text: (modelData.missing ? "Missing: " : "") + modelData.name
+                    text: host.plain(contentItem.text)
                     highlighted: current
                     focusPolicy: Qt.NoFocus
                     contentItem: Label {
                         leftPadding: 6
                         rightPadding: edit.visible ? edit.width : 0
-                        text: spaceButton.text
+                        // First, so a long name cannot hide it.
+                        text: (spaceButton.modelData.missing ? "Missing: " : "") + spaceButton.modelData.name
                         textFormat: Text.PlainText
                         font.bold: spaceButton.current // Not by its colour alone.
                         elide: Text.ElideRight
@@ -594,7 +594,7 @@ Window {
                     model: archive.hidden
                     MenuItem {
                         required property var modelData
-                        text: modelData.name
+                        text: host.plain(modelData.name)
                         onTriggered: {
                             host.openSpace(modelData.container)
                             page.archiveSpace(modelData.container, false) // This removes the item.
@@ -931,7 +931,7 @@ Window {
                                                        && space.container !== host.space.container)
                     MenuItem {
                         required property var modelData
-                        text: modelData.name
+                        text: host.plain(modelData.name)
                         onTriggered: page.newTab(modelData.container, tabMenu.url)
                     }
                 }
@@ -957,7 +957,7 @@ Window {
                     model: page.groups.filter(group => group.container === host.space.container)
                     MenuItem {
                         required property var modelData
-                        text: modelData.name
+                        text: host.plain(modelData.name)
                         enabled: modelData.id !== tabMenu.group
                         onTriggered: page.groupTab(tabMenu.tab, modelData.id)
                     }
@@ -2363,7 +2363,7 @@ Window {
                     id: destination
                     required property var modelData
                     width: ListView.view.width
-                    text: modelData.name
+                    text: host.plain(modelData.name)
                     highlighted: ListView.isCurrentItem
                     enabled: !steady.running
                     focusPolicy: Qt.NoFocus
@@ -2533,6 +2533,14 @@ Window {
                 width: parent.width
                 textRole: "name"
                 valueRole: "container"
+                delegate: ItemDelegate {
+                    required property var modelData
+                    required property int index
+                    width: ListView.view.width
+                    text: host.plain(modelData.name)
+                    font.bold: place.currentIndex === index
+                    highlighted: place.highlightedIndex === index
+                }
             }
             // These act at once, also without Save.
             Row {
