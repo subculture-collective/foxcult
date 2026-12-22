@@ -96,8 +96,9 @@ def talk(*lines, answers=1, end=False):
     with socket.socket(socket.AF_UNIX) as client:
         client.settimeout(10)
         client.connect(str(path))
-        client.sendall(b"".join(line if isinstance(line, bytes) else json.dumps(line).encode() + b"\n"
-                                for line in lines))
+        with contextlib.suppress(BrokenPipeError):  # It can hang up in the middle.
+            client.sendall(b"".join(line if isinstance(line, bytes) else json.dumps(line).encode()
+                                    + b"\n" for line in lines))
         got = client.makefile("rb")
         found = [json.loads(got.readline()) for _ in range(answers)]
         if end:
@@ -113,7 +114,7 @@ assert not path.exists()
 said = control("tabs")
 assert said.returncode == 4 and not said.stdout, said
 host.tell("on")
-wait("socket", path.exists)
+wait("socket", path.is_socket)
 assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
 assert host.last("problem") == "", host.last("problem")
 print("PASS nothing listens until the user turns it on, and only the user can reach it")
@@ -224,6 +225,7 @@ host.process.wait()
 host = Host()
 path.touch()
 host.tell("on")
+wait("socket", path.is_socket)
 asking = subprocess.Popen([CONTROL, "tabs"], env=env, stdout=subprocess.DEVNULL,
                           stderr=subprocess.DEVNULL)
 host.asked("foxcultctl")
