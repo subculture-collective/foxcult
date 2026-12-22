@@ -1151,6 +1151,14 @@ QJsonObject GeckoView::savedTab(const QVariantMap &tab) const
         else
             history = {{"index", 0}, {"history", QJsonArray{QJsonObject{
                            {"url", url}, {"title", tab["title"].toString()}}}}};
+    } else if (QJsonArray entries = history["history"].toArray(); url.startsWith("http")
+               && entries.at(history["index"].toInt())["url"].toString() != url) {
+        // Gecko tells the history a moment after the tab's new address.
+        while (entries.size() > history["index"].toInt() + 1)
+            entries.removeLast();
+        history["index"] = int(entries.size());
+        entries.append(QJsonObject{{"url", url}, {"title", tab["title"].toString()}});
+        history["history"] = entries;
     }
     history["container"] = tab["container"].toInt();
     history["used"] = m_used.value(tab["id"].toULongLong());
