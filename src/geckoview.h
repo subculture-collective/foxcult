@@ -40,7 +40,8 @@ class GeckoView : public QQuickItem,
     // The Spaces in order, each a container with its name and colour. A Space whose container
     // disappeared stays missing until it is repaired, and gets no new tabs. An archived one is hidden.
     Q_PROPERTY(QVariantList spaces MEMBER m_spaces NOTIFY spacesChanged)
-    // The Essentials in order, each a site with an ID, a name, an address and maybe an icon.
+    // The Essentials in order, each a site with an ID, a name, an address, maybe an icon, and the
+    // container of the Space it always opens in, or -1 if it opens in the current one.
     Q_PROPERTY(QVariantList essentials MEMBER m_essentials NOTIFY essentialsChanged)
     // The address that Foxcult was started with, until the user picks a Space for it or cancels.
     Q_PROPERTY(QString link MEMBER m_link NOTIFY linkChanged)
@@ -84,14 +85,17 @@ public:
     Q_INVOKABLE void pinTab(quint64 tab, bool pinned);
     Q_INVOKABLE void muteTab(quint64 tab, bool muted);
     // Makes a site an Essential, and this tab the one that it opens in the tab's Space.
-    Q_INVOKABLE void addEssential(const QString &name, const QString &address, quint64 tab);
-    Q_INVOKABLE void editEssential(const QString &id, const QString &name, const QString &address);
+    Q_INVOKABLE void addEssential(const QString &name, const QString &address, int container,
+                                  quint64 tab);
+    Q_INVOKABLE void editEssential(const QString &id, const QString &name, const QString &address,
+                                   int container);
     // Moves an Essential one place left (-1) or right (1).
     Q_INVOKABLE void moveEssential(const QString &id, int step);
     // Its tabs stay open.
     Q_INVOKABLE void removeEssential(const QString &id);
-    // Goes to the Essential's tab in a container, or opens one there.
-    Q_INVOKABLE void openEssential(const QString &id, int container);
+    // Goes to the Essential's tab in this container, or in its own one if it has one. Opens a tab
+    // there if need be. Returns false if that Space is archived or its container is missing.
+    Q_INVOKABLE bool openEssential(const QString &id, int container);
     bool reopen() const { return m_reopen; }
     void setReopen(bool reopen);
 

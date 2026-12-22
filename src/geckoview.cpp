@@ -81,7 +81,8 @@ void GeckoView::start(const QByteArray &engine, const QByteArray &profile)
         if (!id.isEmpty() && essentialAt(id) < 0 && !url.isEmpty())
             m_essentials.append(QVariantMap{
                 {"id", id}, {"name", item["name"].toString()}, {"url", QString::fromUtf8(url)},
-                {"icon", icon.startsWith(ICON) ? icon : QString()}});
+                {"icon", icon.startsWith(ICON) ? icon : QString()},
+                {"container", qMax(-1, item["container"].toInt(-1))}});
     }
     Q_EMIT essentialsChanged();
     m_runtime = new QMozRuntime(this, qApp);
@@ -303,7 +304,8 @@ void GeckoView::setEssentialTab(quint64 id, const QString &essential)
     Q_EMIT tabsChanged();
 }
 
-void GeckoView::addEssential(const QString &name, const QString &address, quint64 tab)
+void GeckoView::addEssential(const QString &name, const QString &address, int container,
+                             quint64 tab)
 {
     const QByteArray url = webAddress(address.trimmed());
     if (name.trimmed().isEmpty() || url.isEmpty())
@@ -313,13 +315,15 @@ void GeckoView::addEssential(const QString &name, const QString &address, quint6
     const bool same = sameSite(url, marks["iconPage"]);
     m_essentials.append(QVariantMap{{"id", id}, {"name", name.trimmed()},
                                     {"url", QString::fromUtf8(url)},
-                                    {"icon", same ? marks["icon"].toString() : QString()}});
+                                    {"icon", same ? marks["icon"].toString() : QString()},
+                                    {"container", container}});
     Q_EMIT essentialsChanged();
     setEssentialTab(tab, id);
     saveSession();
 }
 
-void GeckoView::editEssential(const QString &id, const QString &name, const QString &address)
+void GeckoView::editEssential(const QString &id, const QString &name, const QString &address,
+                              int container)
 {
     const qsizetype at = essentialAt(id);
     const QByteArray url = webAddress(address.trimmed());
@@ -330,6 +334,7 @@ void GeckoView::editEssential(const QString &id, const QString &name, const QStr
         essential["icon"] = QString();
     essential["name"] = name.trimmed();
     essential["url"] = QString::fromUtf8(url);
+    essential["container"] = container;
     m_essentials[at] = essential;
     Q_EMIT essentialsChanged();
     saveSession();
@@ -358,19 +363,24 @@ void GeckoView::removeEssential(const QString &id)
     saveSession();
 }
 
-void GeckoView::openEssential(const QString &id, int container)
+bool GeckoView::openEssential(const QString &id, int container)
 {
     const qsizetype at = essentialAt(id);
     if (!m_selected || at < 0 || m_openingEssential)
-        return;
+        return true;
     const QVariantMap essential = m_essentials[at].toMap();
+    if (const int own = essential["container"].toInt(); own >= 0)
+        container = own;
+    if (!opens(container) || archived(container))
+        return false;
     if (const quint64 tab = essentialTab(id, container))
         selectTab(tab);
-    else if (opens(container) && !archived(container))
+    else
         m_openingEssential = addTab(
             {{"container", container}, {"index", 0}, {"essential", id},
              {"history", QJsonArray{QJsonObject{{"url", essential["url"].toString()},
                                                 {"title", essential["name"].toString()}}}}});
+    return true;
 }
 
 qsizetype GeckoView::tabAt(quint64 id) const

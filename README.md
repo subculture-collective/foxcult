@@ -60,6 +60,11 @@ icon to go to its tab in the current Space, or to open one there with that Space
 stays the Essential's own when you browse on in it. Right-click the icon to change its name or
 address, move it or remove it. Its tabs stay open. Essentials are kept with the Spaces.
 
+An Essential can also always open in one Space, whichever one you are in. Choose the Space when you
+add or change it. A line in the Space's colour marks the icon, and its name says which Space. If
+that Space is archived or its container is missing, Foxcult offers to bring it back first and loads
+nothing until you agree. Changing the Space moves no open tabs.
+
 **Open a copy in**, in the same menu, opens the tab's address in another Space, with that Space's
 logins. Only the address goes along, and your tab stays as it is. A Space whose container is missing
 is not offered.
@@ -161,8 +166,9 @@ CTest checks the launcher and the profile rules without an engine. `tests/app.py
 real browser in a private headless Sway with its own home, and tests sound with a private PipeWire
 that has no real sound card. It needs Sway, wtype, grim, wl-clipboard, PipeWire, WirePlumber,
 pipewire-pulse and libpulse. It takes about two minutes, because Gecko checks for add-on updates at
-most twice a minute. Its ten parts run at the same time: `sessions`, `arranging`, `closing`,
-`ordering`, `linking`, `showing`, `essentials`, `pages`, `addons` and `updates`. Name one to run only that part, as in `tests/app.py build "" pages`.
+most twice a minute. Its eleven parts run at the same time: `sessions`, `arranging`, `closing`,
+`ordering`, `linking`, `showing`, `essentials`, `assigning`, `pages`, `addons` and
+`updates`. Name one to run only that part, as in `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.
