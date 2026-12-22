@@ -247,9 +247,13 @@ clipboard takes only text, so a copied picture goes to the host as a PNG, which 
 clipboard. Saving goes through `Downloads.sys.mjs` as Firefox's **Save Link As** does: a request
 with the page's principal, container and referrer, handed to Gecko's external helper service, which
 asks the same question as for any download. **Save page** takes the page from Gecko's cache, and never
-sends a form again. A new tab from the menu opens through the chrome window's `browserDOMWindow`, as
-for a link that opens one itself, so that a site sees which site the request came from. A link opened
-in another Space has no referrer.
+sends a form again.
+
+`Links.sys.mjs` opens links in new tabs, for that menu and for a click with the middle button, Ctrl or
+Shift, which Gecko leaves to the browser. Firefox's `ClickHandlerChild` reports such a click unless the
+page handled it. It lets a script open one link for each real click. The tab opens through the chrome
+window's `browserDOMWindow`, as for a link that opens one itself, so that a site sees which site the
+request came from. A link opened in another Space has no referrer.
 
 `Address.sys.mjs` resolves what the user types in the address field with Gecko's address fixup
 and default search engine, as Firefox's address bar does. EmbedLite leaves the search service

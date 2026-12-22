@@ -3,12 +3,12 @@
 // cannot swap it afterwards.
 import { commands, tell } from "chrome://foxcult/content/Extensions.sys.mjs";
 import { save } from "chrome://foxcult/content/Downloads.sys.mjs";
+import { isWeb, open, referrer, source } from "chrome://foxcult/content/Links.sys.mjs";
 // EmbedLite leaves the search service out of Services, but Gecko's fixup uses this module.
 import { SearchService } from "moz-src:///toolkit/components/search/SearchService.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
-  E10SUtils: "resource://gre/modules/E10SUtils.sys.mjs",
   WebNavigationFrames: "resource://gre/modules/WebNavigationFrames.sys.mjs",
 });
 
@@ -45,7 +45,6 @@ function selected(browser) {
   });
 }
 
-const isWeb = url => /^https?:/i.test(url);
 const copy = text => Cc["@mozilla.org/widget/clipboardhelper;1"]
   .getService(Ci.nsIClipboardHelper).copyString(text);
 
@@ -62,20 +61,14 @@ export class ContextMenuParent extends JSWindowActorParent {
     closeMenu();
     const popup = browser.ownerDocument.createXULElement("menupopup");
     popup.id = "contentAreaContextMenu";
-    const { originAttributes } = browser.browsingContext;
-    const pdf = this.manager.documentPrincipal.originNoSuffix === "resource://pdf.js";
+    const from = source(this.manager);
     const clicked = menu = {
-      id: ++last, popup, elements: [], data, browser,
-      page: this.manager,
+      ...from,
+      id: ++last, popup, elements: [], data,
       tab: Number(browser.getAttribute("embedlite-tab")),
-      container: originAttributes.userContextId,
-      // The PDF viewer has its own principal, which the site's address does not.
-      pdf,
-      principal: pdf ? Services.scriptSecurityManager.createContentPrincipal(
-        this.manager.documentURI, originAttributes) : this.manager.documentPrincipal,
       cookieJarSettings: this.manager.cookieJarSettings,
       // What Save page saves: a PDF that is showing, or else the tab's page.
-      shown: pdf ? this.browsingContext.currentURI : browser.currentURI,
+      shown: from.pdf ? this.browsingContext.currentURI : browser.currentURI,
     };
     const subject = {
       ...context,
@@ -155,31 +148,6 @@ commands.chooseMenu = async ({ entry }) => {
 
 commands.closeMenu = async () => closeMenu();
 
-// Opens an address as a link of the clicked page, so that its server gets the same cookies and
-// referrer as after a click on it. A tab in another container is told nothing about the page.
-function open(clicked, url, { principal = clicked.principal, referrerInfo = null,
-                              container = clicked.container, active = false } = {}) {
-  if (!isWeb(url)) {
-    return;
-  }
-  const inside = container === clicked.container;
-  const { scriptSecurityManager } = Services;
-  clicked.browser.documentGlobal.browserDOMWindow.openURIInFrame(Services.io.newURI(url), {
-    QueryInterface: ChromeUtils.generateQI(["nsIOpenURIInFrameParams"]),
-    openWindowInfo: null,
-    isPrivate: false,
-    policyContainer: null,
-    openerBrowser: inside ? clicked.browser : null,
-    referrerInfo: inside ? referrerInfo : null,
-    // The patched EmbedLite opens the tab in this principal's container.
-    triggeringPrincipal: principal?.isContentPrincipal
-      ? scriptSecurityManager.principalWithOA(principal, { userContextId: container })
-      : scriptSecurityManager.createNullPrincipal({ userContextId: container }),
-  }, active ? Ci.nsIBrowserDOMWindow.OPEN_NEWTAB_FOREGROUND
-            : Ci.nsIBrowserDOMWindow.OPEN_NEWTAB_BACKGROUND, 0, "");
-}
-
-const referrer = info => lazy.E10SUtils.deserializeReferrerInfo(info);
 const inFrame = (clicked, name, data = {}) =>
   clicked.page.getActor("FoxcultMenu").sendQuery(name, data);
 

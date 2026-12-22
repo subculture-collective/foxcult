@@ -141,8 +141,27 @@ PAGES["/menu"] = (
     "src='http://localhost:${location.port}/inner'></iframe>`);"
     "oncontextmenu = () => setTimeout(() => { link.href = '/who?swapped'; "
     "picture.src = '/icon.png' }, 100)</script>")
+INNER = (0x7A, 0x4B, 0x21)
 PAGES["/inner"] = ("<a id=link style='position:fixed;inset:0;background:#7a4b21'>inner</a>"
                    "<script>link.href = `http://127.0.0.1:${location.port}/who?inner`</script>")
+# Links to click with Ctrl, Shift or the middle button held, at these places in the window. The last
+# one takes the click for itself, and a click below them clicks twice as if Ctrl was held.
+PAGES["/links"] = (
+    "<title>links</title><style>body { margin: 0; background: #574177 } a, div { position: fixed; "
+    "left: 0; width: 150px; height: 30px; background: #21564c }</style>"
+    "<a id=link href=/who?link style='top:0'>a <b>link</b></a>"
+    "<a href=/who?blank target=_blank style='top:40px'>another tab</a>"
+    "<a href='javascript:document.title=\"ran\"' style='top:80px'>script</a>"
+    "<a href=mailto:fox@example.com style='top:120px'>mail</a>"
+    "<div contenteditable style='top:160px'><a href=/who?edited style='top:160px'>edited</a></div>"
+    "<a href=/who?own style='top:200px' onclick='own(event)' onauxclick='own(event)'>own</a>"
+    "<script>document.write(`<iframe style='position:fixed;top:320px;left:0;width:150px;height:60px;"
+    "border:0' src='http://localhost:${location.port}/inner'></iframe>`);"
+    "const own = event => { event.preventDefault(); document.title = `own ${event.button}` };"
+    "const script = () => link.dispatchEvent(new MouseEvent('click', "
+    "{ ctrlKey: true, bubbles: true, cancelable: true, composed: true }));"
+    "script(); onclick = event => { if (event.target === document.documentElement || "
+    "event.target === document.body) { script(); script(); document.title = 'scripted' } }</script>")
 # A selection whose text looks like markup.
 PAGES["/selected"] = (
     "<title>selected</title><body style='margin:0;background:#574177;font-size:20px'>"
@@ -3615,10 +3634,88 @@ def menus():
                                                               "result.html", "secret.bin"]
 
 
+def clicking():
+    def held(x, y, *modifiers, button=0x110):
+        """Click while a keyboard holds these keys."""
+        press = [part for key in modifiers for part in ("-M", key)]
+        release = [part for key in modifiers for part in ("-m", key)]
+        typing = subprocess.Popen(["wtype", "-s", "300", *press, "-s", "1500", *release, "-s", "300"],
+                                  env=session.env)
+        time.sleep(0.8)
+        session.pointer.move(x, y)
+        for down in (1, 0):
+            session.pointer.event(2, "II", button, down)
+        assert typing.wait(10) == 0
+
+    def opened(*requests):
+        wait(f"requests {requests}", lambda: len(ASKED) >= len(requests), 10)
+        time.sleep(1)  # For one too many.
+        assert ASKED == [*requests], ASKED
+        ASKED.clear()
+
+    link = ("/who?link", "user=Work", f"{site}/links", "same-origin")
+    blank = ("/who?blank", *link[1:])
+    middle = 0x112
+    with foxcult() as browser:
+        first_tab()
+        space("Work")
+        title("")
+        visit("/login?user=Work")
+        title("login user=Work")
+        visit("/links")
+        title("links")
+        wait("frame", lambda: near(pixels("links")(100, 400), INNER), 10)
+        time.sleep(0.5)
+        assert not ASKED, ASKED
+        held(20, 50, button=middle)
+        opened(link)
+        held(20, 50, "ctrl")
+        opened(link)
+        held(20, 90, "ctrl")
+        opened(blank)
+        title("links")
+        pixels("behind")
+        for number in (1, 2, 3):
+            click(*tab(number))
+            title("who user=Work")
+        click(*tab(0))
+        title("links")
+        print("PASS a middle-click and Ctrl+click open a link in one tab behind, as a click would")
+
+        for modifiers, button in ((["shift"], 0x110), (["ctrl", "shift"], 0x110), (["shift"], middle)):
+            held(20, 50, *modifiers, button=button)
+            title("who user=Work")
+            opened(link)
+            close_tab()
+            title("links")
+        print("PASS with Shift the new tab shows at once")
+
+        held(20, 370, button=middle)
+        opened(("/who?inner", "user=Work", site.replace("127.0.0.1", "localhost") + "/", "cross-site"))
+        click(300, 300)  # The page's script clicks its first link twice.
+        title("scripted")
+        opened(link)
+        keys("-k", "Tab", "-M", "ctrl", "-k", "Return", "-m", "ctrl")
+        opened(link)
+        print("PASS links in frames and Ctrl+Enter open tabs too, and a script gets one tab for a click")
+
+        for y in (130, 170, 210):
+            held(20, y, "ctrl")
+            held(20, y, button=middle)
+        title("scripted")
+        held(20, 250, button=middle)
+        title("own 1")
+        held(20, 250, "ctrl")
+        title("own 0")
+        opened()
+        print("PASS a page keeps the clicks that it handles, and script, mail and edited links open nothing")
+        close_window(browser)
+
+
 # Each part has its own home, server and compositor, so they run at the same time.
 PARTS = [sessions, arranging, closing, ordering, grouping, linking, sending, interrupting, showing,
          essentials, assigning, pages, finding, addons, updates, saving, starting, splitting, filling,
-         menus]
+         menus, clicking]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
