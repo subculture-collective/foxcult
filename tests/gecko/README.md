@@ -123,6 +123,12 @@ computer the first process can be ready after the page is. Gecko let its empty p
 one, which was lost. `late-process.patch` keeps a process that the tab has already left from doing
 that. The mistake is in Gecko itself, not in EmbedLite.
 
+Gecko lets an exception for a site's invalid certificate hold in every container.
+`certificate-exceptions.patch` keeps it in the container that it was made in, and also no longer
+falls back to one made without a container. Behind an HTTPS proxy, Gecko checked the site's
+certificate as if the request had no container, so the patch passes the container on there. No page's
+process can add an exception any more; only `Certificates.sys.mjs` does.
+
 `tests/app.py` checks the user agent, separate cookies for embedded sites, the questions
 about location, notifications, links to other programs and stuck pages, and what the address
 field opens. For a search it acts as the proxy and turns the request away, so nothing reaches the
@@ -239,6 +245,29 @@ cancel arrives as the last bytes are written, so the module removes it as well. 
 host first has the module cancel the running downloads, because Gecko's own shutdown leaves an
 empty file and a partial one behind. `Questions.sys.mjs` also replaces the file picker, so that
 a page's request for files waits with its tab in the same way as a question.
+
+`Certificates.sys.mjs` tells the host why a tab's secure connection failed, and the host draws the
+warning over the page area. The facts come from the failed request in Gecko's main process, and the
+host only answers with a failure's number. Gecko keeps the exceptions, each for one certificate,
+port and container and only until it stops. The module adds this:
+
+- What a site under an exception sends must not outlive it, because someone else may be answering.
+  The module keeps it out of the cache and lets the site install no service worker. Cookies and other
+  data that the site stores do stay in its container.
+- Gecko refuses an exception for a site that asked for secure connections only (HSTS), but misses that
+  behind a proxy, where the connection has no partition key. The module asks before every request,
+  and drops the container's exception for such a site. A page of another site can still use an
+  exception made in its container until someone opens the site itself there.
+- When an HTTPS proxy fails before it reaches the site, the certificate is the proxy's. The warning
+  says so and offers no way to go on.
+- A certificate can say anything, so its names stand in quotation marks, without line breaks and
+  control characters.
+- Gecko's own error page, which lies below the warning, has a button that adds an exception for good.
+  The module hides it, and at launch removes what it left. The patch also makes Gecko's main process
+  refuse such a request, because it comes from the page's process, which may be compromised.
+
+An exception made in Unassigned also holds for the requests of Gecko and add-ons, which have no
+container. Forgetting an exception makes Gecko close every connection, also of other sites and Spaces.
 
 `Menu.sys.mjs` builds the page's right-click menu from the data that Firefox's `ContextMenuChild`
 sends with the click, and sends the host what to offer and the add-ons' entries. The addresses and
@@ -385,8 +414,6 @@ On Sputnik (20 threads, 31 GB of memory, `JOBS=12`) a full build took 34 minutes
 beside it, and the directory took up 9 GB. Changing one C++ file took about a minute.
 
 ## Still untested
-
-Certificate warnings remain untested.
 
 - For [#28](https://github.com/subculture-collective/foxcult/issues/28),
   `LoadFrameScript` registers across a window, including future tabs.

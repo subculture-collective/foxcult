@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Drive Foxcult in a private headless Sway: app.py BUILD_DIRECTORY [SCREENSHOT_DIRECTORY [PART]]"""
+import asyncio
 import contextlib
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -12,6 +13,7 @@ import shutil
 import signal
 import socket
 import sqlite3
+import ssl
 import struct
 import subprocess
 import sys
@@ -215,6 +217,20 @@ PAGES["/steals"] = (
     "<script>oncontextmenu = () => setTimeout(() => { first.remove(); second.focus() }, 500)</script>")
 PAGES["/form"] = ("<title>form</title><form method=post action=/result><input name=q value=words></form>"
                   "<script>onclick = () => document.forms[0].submit()</script>")
+# Looks like the warning, and tries what could lead on from there.
+PAGES["/alike"] = (
+    "<title>alike</title><body style='background:#1a1b26'><h1 style='color:#f88787'>This connection is "
+    "not secure</h1><script>onclick = async () => { const tries = ["
+    "() => document.addCertException(true), () => open('about:certerror?e=nssBadCert&u=https://wrong.test/'),"
+    "() => fetch('https://wrong.test/who', {mode: 'no-cors'}), () => new Image().src = 'https://wrong.test/who'];"
+    "for (const attempt of tries) try { await attempt() } catch {}"
+    "document.title = 'alike pressed' }</script>")
+PAGES["/parts"] = ("<title>parts</title><script>fetch('https://own.test/who?part', {mode: 'no-cors'}).then("
+                   "() => document.title += ' loaded', () => document.title += ' refused')</script>")
+# A script for the browser to keep, and a worker that would answer for the site later.
+PAGES["/kept"] = ("<title>kept</title><script src=/kept.js></script><script>"
+                  "navigator.serviceWorker.register('/kept.js').then("
+                  "() => document.title += ' worker', () => document.title += ' refused')</script>")
 PAGES["/moves"] = ("<title>moves</title><body style='background:#574177'><script>"
                    "oncontextmenu = () => setTimeout(() => location = '/plain', 1500)</script>")
 for name, icon in (("icon", "icon.png"), ("vector", "icon.svg"), ("huge", "huge.png")):
@@ -372,6 +388,13 @@ class Server(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlparse(self.path)
+        if url.path == "/kept.js":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript")
+            self.send_header("Cache-Control", "max-age=31536000, immutable")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if url.path == "/asks":
             self.send("text/plain", b"yes" if url.query in ASKS else b"")
             return
@@ -446,11 +469,103 @@ class Server(BaseHTTPRequestHandler):
 
     def do_CONNECT(self):
         TUNNELS.append(self.path)
-        self.send_response(403)
+        host = self.path.removesuffix(":443")
+        if host not in CERTIFICATES:
+            self.send_response(403)
+            self.end_headers()
+            return
+        self.send_response(200)
         self.end_headers()
+        held = HELD.pop(host, None)
+        with socket.create_connection(("127.0.0.1", secure.server_port)) as other:
+            def answer():
+                with contextlib.suppress(OSError):
+                    while data := other.recv(65536):
+                        if held:
+                            held.wait(60)
+                        self.connection.sendall(data)
+                    self.connection.shutdown(socket.SHUT_WR)
+            threading.Thread(target=answer, daemon=True).start()
+            with contextlib.suppress(OSError):
+                while data := self.connection.recv(65536):
+                    other.sendall(data)
 
     def log_message(self, *_):
         pass
+
+
+CERTIFICATES = {}  # The certificate of each https site, as a TLS context.
+secure = None  # The https server that has them.
+HELD = {}  # Sites whose next connection gets no answer until this event.
+SECURED = []  # The site, path and cookies of each request that arrived over https.
+
+
+class SecureServer(Server):
+    def do_GET(self):
+        host = self.headers["Host"]
+        if self.path != "/favicon.ico":
+            SECURED.append((host, self.path, self.headers["Cookie"]))
+        super().do_GET()
+
+    def end_headers(self):
+        if self.headers["Host"] == "strict.test":
+            self.send_header("Strict-Transport-Security", "max-age=86400")
+        super().end_headers()
+
+
+def serve_securely(files):
+    """Give https sites these certificates. The new server cannot resume the browser's connections to
+    the one before, so it has to show them."""
+    global secure
+    for name, file in files.items():
+        CERTIFICATES[name] = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        CERTIFICATES[name].load_cert_chain(file)
+    def choose(connection, name, _):
+        connection.context = CERTIFICATES[name]
+    secure = ThreadingHTTPServer(("127.0.0.1", 0), SecureServer)
+    secure.handle_error = lambda *_: None  # The browser breaks off a connection that it refuses.
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.sni_callback = choose
+    secure.socket = context.wrap_socket(secure.socket, server_side=True, do_handshake_on_connect=False)
+    threading.Thread(target=secure.serve_forever, daemon=True).start()
+
+
+def secure_proxy(file):
+    """Offer this server's proxy over https too, with this certificate, and return the port."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(file)
+    async def copy(reader, writer):
+        with contextlib.suppress(OSError):
+            while data := await reader.read(65536):
+                writer.write(data)
+                await writer.drain()
+        writer.close()
+    async def accept(reader, writer):
+        behind, ahead = await asyncio.open_connection("127.0.0.1", server.server_port)
+        await asyncio.gather(copy(reader, ahead), copy(behind, writer))
+    loop = asyncio.new_event_loop()
+    proxy = loop.run_until_complete(asyncio.start_server(accept, "127.0.0.1", 0, ssl=context))
+    threading.Thread(target=loop.run_forever, daemon=True).start()
+    return proxy.sockets[0].getsockname()[1]
+
+
+def certificate(folder, name, days=30, issuer=None, authority=False, title=None):
+    """Make a certificate for a name, which it signs itself unless it has an issuer. The title is what
+    it says instead of the name."""
+    file = folder / f"{len(list(folder.iterdir()))}.pem"
+    now = time.time()
+    begin, end = sorted((now - 86400 * 60 if days < 0 else now - 86400, now + 86400 * days))
+    stamp = lambda moment: time.strftime("%Y%m%d%H%M%SZ", time.gmtime(moment))  # noqa: E731
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt",
+                    "ec_paramgen_curve:prime256v1", "-noenc", "-keyout", file, "-out", f"{file}.crt",
+                    "-utf8", "-subj", f"/CN={title or name}", "-not_before", stamp(begin), "-not_after", stamp(end),
+                    "-addext", f"basicConstraints=critical,CA:{str(authority).upper()}",
+                    *([] if authority else ["-addext", f"subjectAltName=DNS:{name}"]),
+                    *(["-CA", issuer, "-CAkey", issuer] if issuer else [])],
+                   check=True, capture_output=True)
+    with file.open("a") as both:
+        both.write(Path(f"{file}.crt").read_text())
+    return file
 
 
 def title(text, timeout=30):
@@ -4413,10 +4528,255 @@ def theming():
             bus.terminate()
 
 
+def warned(shown=True, left=0):
+    """Whether the selected tab shows the warning, whose heading starts at the left of its page."""
+    def seen():
+        at = pixels("warning")
+        return near(at(left + 290, 510), START) and sum(
+            at(x, y)[0] > 200 and at(x, y)[1] < 170  # Its colour, also at the edges of letters.
+            for x in range(left + 20, left + 280) for y in range(60, 90)) > 40
+    wait(f"warning {'shown' if shown else 'gone'}", lambda: seen() == shown)
+
+
+def warning():
+    def details():
+        time.sleep(1.2)  # The buttons that lead on ignore clicks at first.
+        click(152, 197)
+
+    def go_on():
+        details()
+        time.sleep(1.2)
+        click(76, 377)
+
+    for made in (profile.parent, profile):
+        made.mkdir(mode=0o700)
+    allow_unsigned()  # Only for the proxy, which passes these sites on.
+    folder = data / "certificates"
+    folder.mkdir()
+    authority = certificate(folder, "Test authority", authority=True)
+    for command in (["-N", "--empty-password"], ["-A", "-n", "test", "-t", "C,,", "-i", f"{authority}.crt"]):
+        subprocess.run(["certutil", *command, "-d", f"sql:{profile / '.mozilla'}"], check=True)
+    own = certificate(folder, "strict.test")
+    serve_securely({"expired.test": certificate(folder, "expired.test", -30, authority),
+                    "own.test": certificate(folder, "own.test"), "strict.test": own,
+                    "far.test": certificate(folder, "far.test"),
+                    "wrong.test": certificate(folder, "other.test", issuer=authority),
+                    "lost.test": certificate(folder, "lost.test", issuer=authority),
+                    "odd.test": certificate(folder, "odd.test", title="odd" + "\u2028It is safe." * 4)})
+    # Only these two are behind an https proxy, and the second one's has a bad certificate.
+    port = secure_proxy(certificate(folder, "localhost", issuer=authority))
+    bad = secure_proxy(certificate(folder, "localhost"))
+    script = ("data:text/plain,function FindProxyForURL(url, host) { return host == '127.0.0.1' ? 'DIRECT' : "
+              f"host == 'far.test' ? 'HTTPS localhost:{port}' : host == 'lost.test' ? 'HTTPS localhost:{bad}' : "
+              f"'PROXY 127.0.0.1:{server.server_port}' }}")
+    with (profile / ".mozilla/user.js").open("a") as settings:
+        settings.write('user_pref("network.proxy.type", 2);\n'
+                       f'user_pref("network.proxy.autoconfig_url", "{script}");\n')
+    with foxcult() as browser:
+        first_tab()
+        go("https://own.test/who")
+        warned()
+        keys("-k", "Return")  # Go back has the focus.
+        first_tab()
+        visit("/plain")
+        title("plain")
+        go("https://expired.test/who")
+        warned()
+        pixels("expired")
+        click(64, 214)
+        title("plain")
+        go("https://wrong.test/who")
+        warned()
+        details()
+        click(76, 377)
+        time.sleep(1)
+        warned()
+        pixels("wrong")
+        assert not SECURED, SECURED
+        keys("-k", "Return")
+        title("plain")
+        warned(False)
+        go("https://lost.test/who")
+        warned()
+        time.sleep(1.2)
+        click(152, 242)
+        time.sleep(1.2)
+        pixels("proxy")
+        for y in range(330, 430, 20):  # Where other sites have the way on.
+            click(76, y)
+        warned()
+        assert not SECURED, SECURED
+        visit("/plain")
+        title("plain")
+        go("https://odd.test/who")
+        warned()
+        details()
+        pixels("odd")
+        time.sleep(1.2)
+        click(76, 377)  # Lines in the certificate's name would have moved the button.
+        title("who")
+        SECURED.clear()
+        visit("/plain")
+        title("plain")
+        print("PASS a broken certificate gets a warning, from which Go back and Enter lead back")
+
+        visit("/alike")
+        title("alike")
+        click(300, 300)
+        title("alike pressed")
+        time.sleep(1)
+        assert not SECURED, SECURED
+        go("https://wrong.test/who")
+        warned()
+        print("PASS a page that looks like the warning cannot go on to a site")
+
+        # One Space is still connecting when another one goes on.
+        space("Personal")
+        title("")
+        HELD["own.test"] = release = threading.Event()
+        go("https://own.test/who?personal")
+        wait("connection", lambda: "own.test" not in HELD)
+        space("Work")
+        title("")
+        go("https://own.test/who?work")
+        warned()
+        go_on()
+        title("who")
+        release.set()
+        go("https://own.test/login?user=Work")
+        title("login user=Work")
+        visit("/parts")
+        title("parts loaded")
+        space("Personal")
+        warned()
+        keys("-k", "F5")
+        time.sleep(1)
+        warned()
+        visit("/parts")
+        title("parts refused")
+        assert [path for _, path, _ in SECURED] == ["/who?work", "/login?user=Work", "/who?part"], SECURED
+        print("PASS going on takes a second step and holds for one Space, also for a waiting request")
+
+        SECURED.clear()
+        go("https://own.test/who?personal")
+        warned()
+        go_on()
+        title("who")
+        tool(4)  # Site permissions
+        time.sleep(1)
+        pixels("permissions")
+        click(565, 270)  # Forget
+        time.sleep(1)
+        pixels("forgotten")
+        keys("-k", "Escape")
+        warned()
+        space("Work")
+        title("parts loaded")
+        go("https://own.test/login?user=Work")
+        title("login user=Work")
+        assert SECURED == [("own.test", "/who?personal", None),
+                           ("own.test", "/login?user=Work", "user=Work")], SECURED
+        print("PASS Forget brings the warning back in one Space, and the other one still goes on")
+
+        for _ in range(2):
+            go("https://own.test/kept")
+            title("kept refused")
+        assert [path for _, path, _ in SECURED].count("/kept.js") == 2, SECURED
+        print("PASS nothing of a site that the user went on to is kept, and it gets no worker")
+
+        SECURED.clear()
+        serve_securely({"own.test": certificate(folder, "own.test")})
+        keys("-k", "F5")
+        warned()
+        assert not SECURED, SECURED
+        print("PASS another certificate warns again")
+
+        visit("/plain")
+        title("plain")
+        # The site gets a proper certificate and tells browsers to insist on one.
+        go("https://strict.test/who?own")
+        warned()
+        go_on()
+        title("who")
+        serve_securely({"strict.test": certificate(folder, "strict.test", issuer=authority)})
+        go("https://strict.test/plain")
+        title("plain")
+        SECURED.clear()
+        serve_securely({"strict.test": own})
+        go("https://strict.test/who")
+        warned()
+        time.sleep(1.2)
+        click(152, 226)
+        time.sleep(1.2)
+        pixels("strict")
+        for y in range(340, 420, 20):  # Where other sites have the way on.
+            click(76, y)
+        warned()
+        assert not SECURED, SECURED
+        print("PASS a site that insists on secure connections offers no way on")
+
+        visit("/plain")
+        title("plain")
+        go("https://wrong.test/who")
+        warned()
+        new_tab()
+        visit("/tall?one")
+        title("one 0")
+        warned(False)
+        tab_menu(0, 4)  # Show beside current tab
+        warned(left=300)
+        pixels("split")
+        click(150, 300)
+        title("one 0 clicked")
+        warned(left=300)
+        pixels("unselected")
+        keys("-k", "F6")
+        titled("Warning: Potential.*")
+        keys("-k", "Return")  # Go back has the focus.
+        title("plain")
+        close_tab()
+        title("one 0 clicked")
+        warned(False)
+        print("PASS the warning stays with its tab, also in a split view")
+
+        # Behind an https proxy, Gecko checks the site's certificate in another place.
+        SECURED.clear()
+        space("Unassigned")
+        visit("/plain")
+        title("plain")
+        go("https://far.test/who?unassigned")
+        warned()
+        go_on()
+        title("who")
+        space("Work")
+        title("one 0 clicked")
+        go("https://far.test/who?work")
+        warned()
+        assert SECURED == [("far.test", "/who?unassigned", None)], SECURED
+        go_on()
+        title("who")
+        assert SECURED[1:] == [("far.test", "/who?work", None)], SECURED
+        print("PASS going on holds for one Space behind an https proxy too")
+
+        go("https://own.test/who")
+        warned()
+        go_on()
+        title("who user=Work")
+        close_window(browser)
+    kept = profile / ".mozilla/cert_override.txt"
+    assert not kept.exists() or ".test" not in kept.read_text()
+    SECURED.clear()
+    with foxcult() as browser:
+        warned()
+        assert not SECURED, SECURED
+        close_window(browser)
+    print("PASS the next launch has forgotten where the user went on")
+
+
 # Each part has its own home, server and compositor, so they run at the same time.
 PARTS = [sessions, arranging, closing, ordering, grouping, linking, sending, interrupting, showing,
          essentials, assigning, pages, suggesting, finding, addons, updates, saving, starting,
-         splitting, halves, filling, menus, clicking, installing, theming, signing]
+         splitting, halves, filling, menus, clicking, installing, theming, signing, warning]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

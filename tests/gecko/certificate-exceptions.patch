@@ -1,0 +1,83 @@
+--- a/dom/ipc/WindowGlobalParent.cpp
++++ b/dom/ipc/WindowGlobalParent.cpp
+@@ -1677,7 +1677,8 @@
+ 
+ IPCResult WindowGlobalParent::RecvAddCertException(
+     bool aTemporary, AddCertExceptionResolver&& aResolver) {
+-  aResolver(DoAddCertException(aTemporary));
++  // Foxcult asks the user in its own window. The page's process may be compromised.
++  aResolver(NS_ERROR_NOT_AVAILABLE);
+   return IPC_OK();
+ }
+ 
+--- a/netwerk/protocol/http/TLSTransportLayer.cpp
++++ b/netwerk/protocol/http/TLSTransportLayer.cpp
+@@ -407,7 +407,8 @@ TLSTransportLayer::~TLSTransportLayer() {
+   mTLSSocketControl = nullptr;
+ }
+ 
+-bool TLSTransportLayer::Init(const char* aTLSHost, int32_t aTLSPort) {
++bool TLSTransportLayer::Init(const char* aTLSHost, int32_t aTLSPort,
++                             const OriginAttributes& aOriginAttributes) {
+   LOG(("TLSTransportLayer::Init this=[%p]", this));
+   nsCOMPtr<nsISocketProvider> provider;
+   nsCOMPtr<nsISocketProviderService> spserv =
+@@ -449,7 +450,7 @@ bool TLSTransportLayer::Init(const char* aTLSHost, int32_t aTLSPort) {
+   mFD->secret = reinterpret_cast<PRFilePrivate*>(this);
+ 
+   return NS_SUCCEEDED(provider->AddToSocket(
+-      PR_AF_INET, aTLSHost, aTLSPort, nullptr, OriginAttributes(), 0, 0, mFD,
++      PR_AF_INET, aTLSHost, aTLSPort, nullptr, aOriginAttributes, 0, 0, mFD,
+       getter_AddRefs(mTLSSocketControl)));
+ }
+ 
+--- a/netwerk/protocol/http/TLSTransportLayer.h
++++ b/netwerk/protocol/http/TLSTransportLayer.h
+@@ -55,7 +55,8 @@ class TLSTransportLayer final : public nsISocketTransport,
+                              nsIAsyncInputStream* aInputStream,
+                              nsIAsyncOutputStream* aOutputStream,
+                              nsIInputStreamCallback* aOwner);
+-  bool Init(const char* aTLSHost, int32_t aTLSPort);
++  bool Init(const char* aTLSHost, int32_t aTLSPort,
++            const OriginAttributes& aOriginAttributes);
+   already_AddRefed<nsIAsyncInputStream> GetInputStreamWrapper() {
+     nsCOMPtr<nsIAsyncInputStream> stream = &mSocketInWrapper;
+     return stream.forget();
+--- a/netwerk/protocol/http/nsHttpConnection.cpp
++++ b/netwerk/protocol/http/nsHttpConnection.cpp
+@@ -2045,7 +2045,8 @@ void nsHttpConnection::SetupSecondaryTLS() {
+ 
+   RefPtr<TLSTransportLayer> transportLayer =
+       new TLSTransportLayer(mSocketTransport, mSocketIn, mSocketOut, this);
+-  if (transportLayer->Init(ci->Origin(), ci->OriginPort())) {
++  if (transportLayer->Init(ci->Origin(), ci->OriginPort(),
++                           ci->GetOriginAttributes())) {
+     mSocketIn = transportLayer->GetInputStreamWrapper();
+     mSocketOut = transportLayer->GetOutputStreamWrapper();
+     mSocketTransport = transportLayer;
+--- a/security/manager/ssl/nsCertOverrideService.cpp
++++ b/security/manager/ssl/nsCertOverrideService.cpp
+@@ -457,11 +457,6 @@ nsCertOverrideService::HasMatchingOverride(
+ 
+   RefPtr<nsCertOverride> settings(
+       GetOverrideFor(aHostName, aPort, aOriginAttributes));
+-  // If there is no corresponding override and the given OriginAttributes isn't
+-  // the default, try to look up an override using the default OriginAttributes.
+-  if (!settings && aOriginAttributes != OriginAttributes()) {
+-    settings = GetOverrideFor(aHostName, aPort, OriginAttributes());
+-  }
+   if (!settings) {
+     return NS_OK;
+   }
+@@ -751,8 +746,10 @@ void nsCertOverrideService::GetKeyString(
+   GetHostWithPort(aHostName, aPort, keyString);
+   keyString.Append(':');
+   OriginAttributes strippedAttributes(aOriginAttributes);
++  // An exception holds only in the container that it was made in.
+   strippedAttributes.StripAttributes(
+-      ~OriginAttributes::STRIP_PRIVATE_BROWSING_ID);
++      ~(OriginAttributes::STRIP_PRIVATE_BROWSING_ID |
++        OriginAttributes::STRIP_USER_CONTEXT_ID));
+   nsAutoCString attributeSuffix;
+   strippedAttributes.CreateSuffix(attributeSuffix);
+   keyString.Append(attributeSuffix);

@@ -51,13 +51,18 @@ Window {
     // Whether a page fills the window, which then fills the screen. Anything of Foxcult's own that
     // needs the user ends that.
     readonly property bool interrupted: address.activeFocus
-        || asking || (selected?.crashed ?? false)
+        || asking || warned || (selected?.crashed ?? false)
         || [chooser, findBar, leave, question, download, downloads, addOns, answers, linkPicker,
             offer, removal, spaceEditor, essentialEditor, groupEditor]
             .some(item => item.visible)
     // The question bar is for any question but the one for files, which the chooser asks.
     readonly property bool asking: page.questions.some(
         question => question.tab === tabId && question.kind !== "file")
+    // The selected tab's warning about its connection, which has the keyboard instead of the page.
+    readonly property Item warning: (halves.count ? halves.itemAt(pane.second ? 1 : 0) : null)?.warning
+                                    ?? null
+    readonly property bool warned: warning !== null
+    onWarningChanged: if (!address.activeFocus && !findText.activeFocus) Qt.callLater(focusPage)
     readonly property bool filled: page.fullscreen.tab === tabId && !interrupted
     readonly property bool refused: interrupted && page.fullscreen.tab !== undefined
     onRefusedChanged: if (refused) Qt.callLater(page.leaveFullscreen)
@@ -89,7 +94,9 @@ Window {
         return Array.from(host.contentItem.Overlay.overlay.children).some(item => item.focus)
     }
     // Not from under a dialog, which Qt gives the focus back when one above it closes.
-    function focusPage() { if (!covered()) (chooser.visible ? chooser : page).forceActiveFocus() }
+    function focusPage() {
+        if (!covered()) (chooser.visible ? chooser : warning ?? page).forceActiveFocus()
+    }
     function bytes(count) { return Qt.locale().formattedDataSize(count) }
     // A new tab has no address at first. The address field takes the focus straight away only in
     // one that the user asked for. The first one at launch and the one after the only tab closed
@@ -1296,8 +1303,22 @@ Window {
         }
     }
 
-    // What each half that shows needs from the user, on that half: a stopped page, or a question.
+    component Passage: Label {
+        width: parent.width
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        maximumLineCount: 6
+        elide: Text.ElideRight
+    }
+    component Act: Button {
+        Keys.onReturnPressed: event => { if (!event.isAutoRepeat) click() }
+        Keys.onEnterPressed: event => { if (!event.isAutoRepeat) click() }
+    }
+
+    // What each half that shows needs from the user, on that half: a stopped page, a warning about
+    // its connection, or a question.
     Repeater {
+        id: halves
         model: host.split ? 2 : 1
         Half {
             id: half
@@ -1306,6 +1327,7 @@ Window {
             readonly property var tab: !host.split ? host.selected : page.tabs.find(
                 tab => tab.id === (second ? host.split.right : host.split.left))
             readonly property real tabId: tab?.id ?? 0
+            readonly property Item warning: unsafe.shown ? unsafe : null
 
             // Its page process stopped. Gecko starts a new one when the page reloads.
             Rectangle {
@@ -1338,6 +1360,129 @@ Window {
                             const tab = half.tabId
                             host.focusPage()
                             host.use(tab, () => page.reload(tab))
+                        }
+                    }
+                }
+            }
+
+            // Its secure connection failed. Drawn here, where no page can imitate or press it.
+            FocusScope {
+                id: unsafe
+                readonly property var failure: half.tab?.unsafe
+                readonly property int number: failure?.number ?? 0
+                readonly property bool shown: number > 0 && !half.tab.crashed
+                // The second step, which has the way to go on.
+                property bool explained: false
+                // A click or key meant for the page before must not lead on to the site.
+                onNumberChanged: {
+                    explained = false
+                    hold.restart()
+                    if (activeFocus) goBack.forceActiveFocus()
+                }
+                anchors.fill: parent
+                visible: shown
+                Timer { id: hold; interval: 1000; running: true }
+                // Also for a warning that appeared while Foxcult was in the background.
+                Connections {
+                    target: host
+                    function onActiveChanged() { if (host.active) hold.restart() }
+                }
+                Rectangle { anchors.fill: parent; color: theme.window }
+                MouseArea { // Keeps the pointer off the page.
+                    anchors.fill: parent
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                    hoverEnabled: true
+                    onPressed: host.use(half.tabId)
+                    onWheel: wheel => wheel.accepted = true
+                }
+                Flickable {
+                    anchors { fill: parent; margins: 24 }
+                    contentHeight: explanation.height
+                    boundsBehavior: Flickable.StopAtBounds
+                    clip: true
+                    ScrollBar.vertical: ScrollBar {}
+                    Column {
+                        id: explanation
+                        width: parent.width
+                        spacing: 12
+                        Passage {
+                            text: "This connection is not secure"
+                            color: theme.bad
+                            font.pixelSize: 18
+                        }
+                        // A long name loses its start, so the part that says whose site it is stays.
+                        Passage {
+                            text: unsafe.failure?.site ?? ""
+                            font.bold: true
+                            wrapMode: Text.NoWrap
+                            elide: Text.ElideLeft
+                        }
+                        Passage { text: unsafe.failure?.reason ?? "" }
+                        Passage {
+                            text: unsafe.failure?.certificate
+                                  ? "Someone could be pretending to be this site, so Foxcult did not open it."
+                                  : "Foxcult did not open the site."
+                        }
+                        Passage {
+                            visible: !unsafe.failure?.overridable
+                            text: unsafe.failure?.locked
+                                  ? "This site accepts only secure connections, so you cannot go on."
+                                  : "You cannot go on after this error."
+                        }
+                        Row {
+                            spacing: 8
+                            Act {
+                                id: goBack
+                                focus: true
+                                highlighted: true
+                                text: "Go back"
+                                onClicked: {
+                                    const { id: tab, canGoBack } = half.tab, number = unsafe.number
+                                    host.use(tab, () => canGoBack ? page.back(tab)
+                                        : page.commandAddOns({ command: "leaveFailure", tab, number }))
+                                }
+                            }
+                            Act {
+                                visible: !unsafe.explained
+                                enabled: !hold.running
+                                text: "Details"
+                                onClicked: {
+                                    hold.restart()
+                                    goBack.forceActiveFocus()
+                                    unsafe.explained = true
+                                    host.use(half.tabId)
+                                }
+                            }
+                        }
+                        Column {
+                            visible: unsafe.explained
+                            width: parent.width
+                            spacing: 12
+                            Passage {
+                                text: (unsafe.failure?.details ?? []).join("\n")
+                                color: theme.faint
+                                wrapMode: Text.WrapAnywhere
+                                maximumLineCount: 12
+                            }
+                            Passage {
+                                visible: unsafe.failure?.overridable ?? false
+                                maximumLineCount: 20
+                                text: "Go on only if you know why this happens, for example on your own "
+                                      + "server. Others could read and change everything you send or see, "
+                                      + "also passwords. This counts for this site in "
+                                      + `${host.spaceOf(half.tab).name}, until you close Foxcult or `
+                                      + "forget it in Site permissions."
+                            }
+                            Act {
+                                visible: unsafe.failure?.overridable ?? false
+                                enabled: !hold.running
+                                text: "Go on anyway"
+                                onClicked: {
+                                    const tab = half.tabId, number = unsafe.number
+                                    host.use(tab, () => page.commandAddOns({
+                                        command: "acceptCertificate", tab, number }))
+                                }
+                            }
                         }
                     }
                 }
@@ -2391,6 +2536,7 @@ Window {
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - forget.width - 8
                         text: ({ location: "Know your location", notifications: "Show notifications",
+                                 certificate: "Open without a valid certificate",
                                  window: "Open windows without a click" }[answer.modelData.kind]
                                ?? `Open ${answer.modelData.scheme}: links with another program`)
                               + (answer.modelData.yes ? ": allowed" : ": blocked")
