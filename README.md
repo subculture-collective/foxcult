@@ -43,6 +43,10 @@ the page loads. A tab you have not opened since launch shows the letter. While a
 has a green **♪**. Click that to mute the tab without going to it. The note turns red and stays until
 you click it again.
 
+A new tab shows your Essentials and the current Space's pinned tabs, and the address field is ready
+for you to type in. Click a site to go to its tab; the new tab closes. Clear **Start page in new
+tabs** in the **☰** menu to have blank tabs instead.
+
 When you close a tab, Foxcult goes to the tab you used before it in the same Space. Closing a
 Space's last tab leaves a blank one there.
 
@@ -143,6 +147,7 @@ The **☰** button opens a menu with Foxcult's tools and settings.
   site keeps its zoom, in every Space. A PDF has its own zoom.
 - **Site permissions** lists the answers that Foxcult remembers for the site. **Forget** makes the
   site ask again.
+- **Downloads** lists the downloads since Foxcult started.
 - **Add-ons** opens the [add-on window](#add-ons). An orange dot on the button means that an add-on's
   update waits for you.
 
@@ -201,9 +206,10 @@ CTest checks the launcher and the profile rules without an engine. `tests/app.py
 real browser in a private headless Sway with its own home, and tests sound with a private PipeWire
 that has no real sound card. It needs Sway, wtype, grim, wl-clipboard, PipeWire, WirePlumber,
 pipewire-pulse and libpulse. It takes about two minutes, because Gecko checks for add-on updates at
-most twice a minute. Its fourteen parts run at the same time: `sessions`, `arranging`, `closing`,
+most twice a minute. Its fifteen parts run at the same time: `sessions`, `arranging`, `closing`,
 `ordering`, `grouping`, `linking`, `showing`, `essentials`, `assigning`, `pages`, `finding`, `addons`,
-`updates` and `saving`. Name one to run only that part, as in `tests/app.py build "" pages`.
+`updates`, `saving` and `starting`. Name one to run only that part, as in
+`tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.

@@ -58,6 +58,9 @@ void GeckoView::start(const QByteArray &engine, const QByteArray &profile)
     if (session.open(QIODevice::ReadOnly))
         m_launched = QJsonDocument::fromJson(session.readAll()).object();
     m_reopen = m_launched.value("reopen").toBool(true);
+    Q_EMIT reopenChanged();
+    m_startPage = m_launched.value("startPage").toBool(true);
+    Q_EMIT startPageChanged();
     const QJsonValue spaces = m_launched.value("spaces");
     if (spaces.isArray()) {
         for (const QJsonValue item : spaces.toArray()) {
@@ -1029,6 +1032,7 @@ void GeckoView::saveSession()
         session = {{"tabs", tabs}};
     }
     session["reopen"] = m_reopen;
+    session["startPage"] = m_startPage;
     session["spaces"] = QJsonArray::fromVariantList(m_spaces);
     session["groups"] = QJsonArray::fromVariantList(m_groups);
     session["essentials"] = QJsonArray::fromVariantList(m_essentials);
@@ -1048,6 +1052,15 @@ void GeckoView::setReopen(bool reopen)
         return;
     m_reopen = reopen;
     Q_EMIT reopenChanged();
+    saveSession();
+}
+
+void GeckoView::setStartPage(bool startPage)
+{
+    if (startPage == m_startPage)
+        return;
+    m_startPage = startPage;
+    Q_EMIT startPageChanged();
     saveSession();
 }
 
@@ -1099,6 +1112,8 @@ void GeckoView::OnTabsChanged(uint64_t, uint64_t selected, const EmbedLiteChrome
         if (!order.contains(tabs[i].id)) {
             const QJsonObject restored = m_restored.value(tabs[i].persistentId);
             m_used[tabs[i].id] = restored["used"].toDouble();
+            if (tabs[i].openerId)
+                m_marks[tabs[i].id]["opened"] = true; // By a page.
             if (restored["pinned"].toBool())
                 m_pinned.insert(tabs[i].id);
             // Only one tab in each Space can be the Essential's.

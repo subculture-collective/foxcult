@@ -43,6 +43,24 @@ Window {
         if (tab) page.selectTab(tab)
         else openTab(container)
     }
+    // Returns whether it opens now, without a question first.
+    function openEssential(site) {
+        const own = site.container < 0 ? undefined
+            : spaces.find(space => space.container === site.container)
+        focusPage()
+        offer.waiting = ""
+        // Its Space is gone from the list, so the user has to choose another one.
+        if (site.container >= 0 && !own) essentialEditor.edit(site, 0)
+        else if (page.openEssential(site.id, space.container)) return true
+        else offer.show(site.id, own ?? space)
+        return false
+    }
+    // Goes to a site from the start page, whose tab makes way if it is new. Not in the tile that
+    // was clicked, because it can be gone by then.
+    function leaveBlank(open) {
+        const { id, pinned, essential, canGoBack, canGoForward } = selected
+        if (open() && !pinned && !essential && !canGoBack && !canGoForward) page.closeTab(id)
+    }
     function openTab(container) {
         // A Space whose container disappeared gets no new tabs.
         if (spaces.find(space => space.container === container)?.missing) return
@@ -375,14 +393,7 @@ Window {
                         height: 5
                         color: host.colors[essential.own?.color] ?? "#7c7c7d"
                     }
-                    onClicked: {
-                        host.focusPage()
-                        offer.waiting = ""
-                        // Its Space is gone from the list, so the user has to choose another one.
-                        if (modelData.container >= 0 && !own) essentialEditor.edit(modelData, 0)
-                        else if (!page.openEssential(modelData.id, host.space.container))
-                            offer.show(modelData.id, own ?? host.space)
-                    }
+                    onClicked: host.openEssential(modelData)
                     TapHandler {
                         acceptedButtons: Qt.RightButton
                         onTapped: essentialEditor.edit(essential.modelData, 0)
@@ -796,7 +807,11 @@ Window {
     Menu {
         id: toolMenu
         readonly property real zoom: host.selected?.zoom ?? 1
-        onClosed: if (!findBar.visible && !addOns.visible && !answers.visible) host.focusPage()
+        onClosed: {
+            if (findBar.visible || addOns.visible || answers.visible || downloads.visible) return
+            if (blankPage.visible) address.forceActiveFocus()
+            else host.focusPage()
+        }
         MenuItem {
             text: "Find in page"
             onTriggered: findBar.open()
@@ -832,6 +847,12 @@ Window {
             checked: page.reopen
             onTriggered: page.reopen = checked
         }
+        MenuItem {
+            text: "Start page in new tabs"
+            checkable: true
+            checked: page.startPage
+            onTriggered: page.startPage = checked
+        }
     }
 
     // While an add-on's popup is open, a click outside the page only closes it.
@@ -859,6 +880,136 @@ Window {
             }
             menu.fill(entries)
             menu.popup()
+        }
+    }
+
+    // A site on the start page.
+    component Choice: Button {
+        id: choice
+        property var site
+        property string name
+        property string space // The one that it always opens in.
+        property color mark: "transparent"
+        // Goes to the site, and returns whether it did.
+        property var open
+        width: 120
+        height: 64
+        topPadding: 10
+        hoverEnabled: true // Some desktop themes turn this off.
+        Accessible.name: name + (space ? " · " + space : "")
+        PlainToolTip {
+            text: choice.Accessible.name
+            visible: choice.hovered
+        }
+        Keys.onReturnPressed: click()
+        Keys.onEnterPressed: click()
+        onClicked: host.leaveBlank(open)
+        contentItem: Column {
+            spacing: 6
+            SiteIcon {
+                anchors.horizontalCenter: parent.horizontalCenter
+                source: choice.site.icon ?? ""
+                url: choice.site.url ?? ""
+            }
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                text: choice.name
+                textFormat: Text.PlainText
+                color: choice.palette.buttonText
+                elide: Text.ElideRight
+            }
+        }
+        Rectangle {
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            height: 5
+            color: choice.mark
+        }
+    }
+
+    // What a blank tab shows. The address field has the focus, so there is no second one here.
+    Rectangle {
+        id: blankPage
+        readonly property var pinned: page.tabs.filter(tab => tab.pinned && !tab.active
+            && host.spaceOf(tab).container === host.space.container)
+        anchors.fill: page
+        // A page can write into a blank tab that it opened.
+        visible: page.startPage && host.loaded === "about:blank" && !host.selected?.opened
+        color: "#1a1b26"
+        MouseArea { // Keeps the pointer off the page.
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            hoverEnabled: true
+        }
+        Flickable {
+            anchors { fill: parent; margins: 20 }
+            contentHeight: sites.height
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
+            ScrollBar.vertical: ScrollBar {}
+            Column {
+                id: sites
+                width: parent.width
+                spacing: 12
+                Label {
+                    visible: page.essentials.length > 0
+                    text: "Essentials"
+                    color: "#f1f5fa"
+                    font.bold: true
+                }
+                Flow {
+                    width: parent.width
+                    spacing: 8
+                    Repeater {
+                        model: page.essentials
+                        Choice {
+                            required property var modelData
+                            readonly property var own: modelData.container < 0 ? undefined
+                                : host.spaces.find(space => space.container === modelData.container)
+                            site: modelData
+                            name: modelData.name
+                            space: own?.name ?? ""
+                            mark: modelData.container < 0 ? "transparent"
+                                : host.colors[own?.color] ?? "#7c7c7d"
+                            open: () => host.openEssential(modelData)
+                        }
+                    }
+                }
+                Label {
+                    width: parent.width
+                    visible: blankPage.pinned.length > 0
+                    text: "Pinned in " + host.space.name
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: "#f1f5fa"
+                    font.bold: true
+                }
+                Flow {
+                    width: parent.width
+                    spacing: 8
+                    Repeater {
+                        // Not the tabs themselves, which would be made again whenever a tab changes.
+                        model: blankPage.pinned.length
+                        Choice {
+                            required property int index
+                            site: blankPage.pinned[index] ?? ({})
+                            name: site.title || site.url || ""
+                            open: () => {
+                                host.focusPage()
+                                page.selectTab(site.id)
+                                return true
+                            }
+                        }
+                    }
+                }
+                Label {
+                    width: parent.width
+                    visible: !page.essentials.length && !blankPage.pinned.length
+                    text: "Your Essentials and the tabs you pin in this Space appear here."
+                    wrapMode: Text.Wrap
+                    color: "#a9b1c6"
+                }
+            }
         }
     }
 

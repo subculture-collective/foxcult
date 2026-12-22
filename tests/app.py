@@ -72,6 +72,11 @@ PAGES = {
               "onkeydown = event => { if (event.key === 'k') document.title = 'typed k' }</script>",
     "/zoom": "<body style='background:#574177'><script>(onresize = () => document.title = "
              "`${Math.round(devicePixelRatio * 100)} ${innerHeight}`)()</script>",
+    "/away": "<title>away</title><body style='background:#574177'><script>"
+             "onclick = () => location = 'about:blank'</script>",
+    "/writes": "<title>writes</title><body style='background:#574177'><script>onclick = () => open("
+               "'about:blank').document.write(\"<title>written</title><body style='background:#21564c'>\")"
+               "</script>",
     # A timer shows whether the page's scripts still run.
     "/stuck": "<title>stuck</title><body style='background:#574177'><script>let ticks = 0;"
               "const load = sessionStorage.loads = Number(sessionStorage.loads ?? 0) + 1;"
@@ -315,6 +320,15 @@ def answer(*choices):
         click(choice, ANSWERS)
 
 
+def first_tab():
+    """Wait for the blank tab of a launch without tabs to reopen. What is typed before is lost."""
+    title("", 60)
+    def shown():
+        at = pixels("first-tab")
+        return any(min(at(x, y)) > 100 for x in range(20, 140) for y in range(62, 76))
+    wait("start page", shown, 60)
+
+
 def titled(pattern):
     return wait(f"title {pattern}", lambda: next(
         (name for name in (w["name"] for w in windows()) if re.fullmatch(pattern, name)), None))
@@ -469,7 +483,8 @@ def open_popup():
 
 def tool(item):
     """Open the menu and choose Find in page (0), Zoom in (1), Zoom out (2), Reset zoom (3),
-    Site permissions (4), Downloads (5), Add-ons (6) or Reopen tabs at launch (7)."""
+    Site permissions (4), Downloads (5), Add-ons (6), Reopen tabs at launch (7) or Start page in new
+    tabs (8)."""
     click(780, 20)
     time.sleep(0.5)
     pixels("tools")
@@ -550,8 +565,7 @@ def add_addon():
 
 def sessions():
     with foxcult() as browser:
-        title("", 60)
-        time.sleep(2)
+        first_tab()
         keys(f"{site}/who", "-k", "Return")
         title("who")
         print("PASS a first launch opens one tab that takes an address straight away")
@@ -754,8 +768,7 @@ def sessions():
     print("PASS a relaunch keeps both logins and the history")
 
     with foxcult() as browser:
-        title("", 60)
-        time.sleep(2)
+        first_tab()
         space("Work")
         title("")
         visit("/who")
@@ -771,13 +784,17 @@ def sessions():
         space("Unassigned")  # It still has only its blank tab.
         title("")
         print("PASS a new Space with a lost Space's name gets a new container, without its logins")
+        tool(7)
+        time.sleep(0.5)
+        tool(7)
         close_window(browser)
+    # On and off again. A tick that did not show the saved choice would end the other way round.
+    assert json.loads((profile / "session.json").read_text())["reopen"] is False
 
 
 def arranging():
     with foxcult() as browser:
-        title("", 60)
-        time.sleep(2)
+        first_tab()
         space("Work")
         title("")
         visit("/login?user=Work")
@@ -824,8 +841,7 @@ def arranging():
         close_window(browser)
 
     with foxcult() as browser:  # The only saved tabs are in the archived Space.
-        title("", 60)
-        time.sleep(2)
+        first_tab()
         assert not LOGINS, LOGINS
         visit("/who")
         title("who")
@@ -850,8 +866,7 @@ def arranging():
 
 def closing():
     with foxcult() as browser:
-        title("", 60)
-        time.sleep(2)
+        first_tab()
         for name in ("Personal", "Work"):
             space(name)
             title("")
@@ -965,8 +980,7 @@ def ordering():
         wait(f"tabs {tabs}", lambda: saved() == [*tabs], 20)
 
     with foxcult() as browser:
-        title("", 60)
-        time.sleep(2)
+        first_tab()
         # Open the tabs of two Spaces by turns.
         space("Personal")
         title("")
@@ -1107,8 +1121,7 @@ def grouping():
         click(x, y + 15 + 29 * item)
 
     with foxcult() as browser:
-        title("", 60)
-        time.sleep(2)
+        first_tab()
         space("Personal")
         title("")
         visit("/login?user=Personal")
@@ -1292,8 +1305,7 @@ def grouping():
 
 def linking():
     with foxcult(f"{site}/who") as browser:
-        title("", 60)
-        time.sleep(2)
+        first_tab()
         keys("-k", "Return")  # Unassigned, where the blank tab is.
         title("who")
         space("Work")
@@ -1412,8 +1424,7 @@ def showing():
                     lambda: button(number, muted), 10)
 
     with foxcult() as browser:
-        title("", 60)
-        time.sleep(2)
+        first_tab()
         space("Work")
         title("")
         visit("/login?user=Work")
@@ -1527,8 +1538,7 @@ def essentials():
     everything = ("-M", "ctrl", "a", "-m", "ctrl")
 
     with foxcult() as browser:
-        title("", 60)
-        time.sleep(2)
+        first_tab()
         space("Personal")
         title("")
         visit("/login?user=Personal")
@@ -1655,8 +1665,7 @@ def assigning():
         pixels("offer")
         assert not LOGINS, LOGINS
     with foxcult() as browser:
-        title("", 60)
-        time.sleep(2)
+        first_tab()
         for name in "Work", "Personal":
             space(name)
             title("")
@@ -1785,8 +1794,7 @@ def pages():
         folder.mkdir(mode=0o700)
     allow_unsigned()  # Only for the proxy.
     with foxcult() as browser:
-        title("", 60)
-        time.sleep(2)
+        first_tab()
         visit("/program")
         title("program")
         click(300, 300)
@@ -1926,8 +1934,7 @@ def pages():
 
     before = tree(data / "share")
     with foxcult("--disposable", scale=2) as browser:
-        title("", 60)
-        time.sleep(2)
+        first_tab()
         space("Work")
         title("")
         visit("/size")
@@ -1955,8 +1962,7 @@ def finding():
         return any(at(x, y)[0] > at(x, y)[1] + 90 for x in range(270, 380) for y in range(485, 515))
 
     with foxcult() as browser:
-        title("", 60)
-        time.sleep(2)
+        first_tab()
         visit("/words")
         title("words")
         keys("-M", "ctrl", "f", "-m", "ctrl")
@@ -2089,8 +2095,7 @@ def finding():
 
 def addons():
     with foxcult() as browser:
-        title("", 60)
-        time.sleep(2)
+        first_tab()
         visit("/addon")
         title("get")
         click(300, 300)
@@ -2103,8 +2108,7 @@ def addons():
 
     allow_unsigned()
     with foxcult() as browser:
-        title("", 60)
-        time.sleep(2)
+        first_tab()
         visit("/addon")
         title("get")
         click(300, 300)
@@ -2242,13 +2246,11 @@ def addons():
 def updates():
     global offered
     with foxcult() as browser:
-        title("", 60)
-        time.sleep(2)
+        first_tab()
         close_window(browser)
     allow_unsigned()
     with foxcult() as browser:
-        title("", 60)
-        time.sleep(2)
+        first_tab()
         add_addon()
         offered = 2
         wait("update without questions", lambda: "/addon-2.xpi" in DOWNLOADS, 90)
@@ -2274,14 +2276,133 @@ def updates():
         plain("add-on 3")
         close_window(browser)
     with foxcult() as browser:
-        title("", 60)
-        time.sleep(2)
+        first_tab()
         plain("add-on 4")
         print("PASS an update that an add-on puts off is installed at the next launch")
         close_window(browser)
 
 
-CHOOSER = (0x1A, 0x1B, 0x26)
+START = (0x1A, 0x1B, 0x26)
+WRITTEN = (0x21, 0x56, 0x4C)
+
+
+def starting():
+    def choice(number, pinned=False):
+        """The middle of an Essential or a pinned tab on the start page."""
+        return 80 + 128 * number, 210 if pinned else 118
+    def start(essentials, pinned):
+        """Wait until the start page shows this many Essentials and pinned tabs."""
+        def shown():
+            at = pixels(f"start-{essentials}-{pinned}")
+            tile = lambda *place: min(at(place[0] - 57, place[1])) > 200  # Beside its text.
+            return near(at(10, 510), START) and all(
+                tile(*choice(i, row)) == (i < count)
+                for row, count in enumerate((essentials, pinned)) for i in range(count + 1))
+        wait(f"start page with {essentials} Essentials and {pinned} pinned tabs", shown, 10)
+    def rows(count):
+        """Wait until the current Space has this many tabs, by their titles."""
+        def shown():
+            at = pixels("rows")
+            return [any(min(at(x, tab(i)[1] + y)) > 150 for x in range(632, 660) for y in range(-12, 0))
+                    for i in range(count + 1)] == [True] * count + [False]
+        wait(f"{count} tabs", shown, 10)
+
+    with foxcult() as browser:
+        first_tab()
+        space("Work")
+        title("")
+        visit("/icon")
+        title("icon")
+        tab_menu(0, 4)
+        dialog()
+        keys("Anywhere", "-k", "Return")
+        ESSENTIALS.append("Anywhere")
+        new_tab()
+        start(1, 0)
+        click(500, 450)
+        click(780, 20)
+        time.sleep(0.5)
+        keys("-k", "Escape")
+        keys(site + "/plain", "-k", "Return")  # The address field kept the focus.
+        title("plain")
+        tab_menu(1, 4)
+        dialog()
+        # It always opens in Personal, the third choice after the current Space.
+        keys("Personal only", "-k", "Tab", "-k", "Tab", "-k", "Down", "-k", "Down", "-M", "shift",
+             "-k", "Tab", "-m", "shift", "-k", "Return")
+        ESSENTIALS.append("Personal only")
+        time.sleep(0.5)
+        new_tab()
+        visit("/who")
+        title("who")
+        tab_menu(2, 2)  # Pin
+        rows(3)
+        new_tab()
+        rows(4)
+        start(2, 1)
+        click(*choice(0, pinned=True))
+        title("who")
+        rows(3)
+        print("PASS a new tab shows the Essentials and pinned tabs, and makes way for the one chosen")
+
+        new_tab()
+        click(*choice(0))
+        title("icon")
+        rows(3)
+        new_tab()
+        click(*choice(1))
+        title("plain")
+        rows(1)
+        new_tab()
+        start(2, 0)
+        click(*choice(0))
+        title("icon")
+        rows(2)
+        space("Work")
+        title("icon")
+        rows(3)
+        print("PASS the start page opens each Essential in its Space and hides another Space's pins")
+
+        new_tab()
+        visit("/away")
+        title("away")
+        click(300, 300)
+        title("")
+        start(2, 1)
+        click(*choice(0))
+        title("icon")
+        rows(4)
+        print("PASS a blank tab with a history stays open")
+
+        visit("/writes")
+        title("writes")
+        click(300, 300)
+        title("written")
+        wait("written page", lambda: near(pixels("written")(300, 300), WRITTEN), 10)
+        close_tab()
+        print("PASS the start page does not cover what a page wrote into a blank tab")
+
+        title("writes")
+        new_tab()
+        start(2, 1)
+        tool(8)
+        wait("blank page", lambda: not near(pixels("off")(10, 510), START), 10)
+        close_window(browser)
+    with foxcult() as browser:
+        title("writes", 60)
+        time.sleep(1)
+        new_tab()
+        time.sleep(1)
+        assert not near(pixels("off")(10, 510), START)
+        keys(site + "/plain", "-k", "Return")
+        title("plain")
+        new_tab()
+        tool(8)
+        start(2, 1)
+        print("PASS new tabs stay blank without the start page, also after a relaunch")
+        close_window(browser)
+
+
 SAVE_AS, SAVE, ANSWER = 392, 478, 314  # The buttons of a download's question.
 REPLACE = (347, 309)
 ROW, NAME, OPEN = 128, 462, 497  # The chooser's first file, its file name and its buttons.
@@ -2300,7 +2421,7 @@ def ask_to_save(name):
 
 def chooser(shown=True):
     wait(f"chooser {'shown' if shown else 'gone'}",
-         lambda: near(pixels("chooser")(300, 300), CHOOSER) == shown, 10)
+         lambda: (min(pixels("chooser")(426, OPEN)) > 200) == shown, 10)  # Its Cancel button.
 
 
 def saved(path, data):
@@ -2339,8 +2460,7 @@ def saving():
             replaced((300, NAME), name)
 
     with foxcult() as browser:
-        title("", 60)
-        time.sleep(2)
+        first_tab()
         space("Work")
         title("")
         visit("/login?user=Work")
@@ -2425,6 +2545,9 @@ def saving():
         shortcut("y", shift=True)
         time.sleep(0.5)
         pixels("list")
+        keys("-k", "Escape")
+        tool(5)
+        time.sleep(0.5)
         click(598, 97)  # Open folder, of the newest one.
         # The handler is given the folder's path.
         wait("folder opened", lambda: opened.exists() and opened.read_text() == f"{folder}\n", 10)
@@ -2515,7 +2638,7 @@ def saving():
 
 # Each part has its own home, server and compositor, so they run at the same time.
 PARTS = [sessions, arranging, closing, ordering, grouping, linking, showing, essentials, assigning,
-         pages, finding, addons, updates, saving]
+         pages, finding, addons, updates, saving, starting]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
