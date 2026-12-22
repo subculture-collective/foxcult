@@ -143,6 +143,14 @@ PAGES["/note"] = ("<body style='background:#574177'><script>"
                   "const name = document.title = location.search.slice(1);"
                   "onkeydown = event => document.title = `${name} ${event.key} ${document.cookie}`"
                   "</script>")
+# One of several pages with the same title. Typing gives it its name, and r takes that back. A click
+# opens the next one, which closes once the test says so.
+PAGES["/same"] = ("<title>same</title><body style='background:#574177'><script>"
+                  "const name = location.search.slice(1);"
+                  "onkeydown = ({ key }) => document.title = key === 'r' ? 'same' : name;"
+                  "onclick = () => open(`/same?${{ one: 'two', two: 'three' }[name]}`);"
+                  "setInterval(async () => (await (await fetch(`/asks?${name}`)).text()) && close(), 200)"
+                  "</script>")
 # A half of a split view. Its title says what was typed in it, and whether it fills the screen. It
 # asks for the location once the test says so.
 PAGES["/half"] = (
@@ -158,7 +166,7 @@ PAGES["/half"] = (
     "const wait = setInterval(async () => { if (await (await fetch('/asks?' + name)).text()) {"
     "clearInterval(wait); navigator.geolocation.getCurrentPosition(() => {},"
     "() => { answer = 'refused'; show() }) } }, 200)</script>")
-ASKS = set()  # The names of the halves that are to ask for the location.
+ASKS = set()  # The names of the halves that are to ask for the location, or pages to close.
 # What the page's menu is used on, at these places in the window, which has the page from y = 40.
 # The page changes its first link and its picture just after a right click.
 PAGES["/menu"] = (
@@ -6143,17 +6151,19 @@ def granting():
         print("PASS the switch is saved and a grant is not, and turning it off ends everything")
 
 
+def palette(shown=True, row=103):
+    """Wait for the palette with its first row chosen, or the one at another height."""
+    chosen = mix(START, DARK[3], 0.25)
+    wait(f"palette {'shown' if shown else 'gone'}",
+         lambda: near(pixels("palette")(400, row), chosen) == shown, 10)
+
+
 def commanding():
     def ctrl(key, *more):
         """Press a key with Ctrl and more modifiers."""
         held = ("ctrl", *more)
         keys(*(word for name in held for word in ("-M", name)), "-k", key,
              *(word for name in held for word in ("-m", name)))
-    def palette(shown=True):
-        # The chosen row, which is the first until the arrows move it.
-        chosen = mix(START, DARK[3], 0.25)
-        wait(f"palette {'shown' if shown else 'gone'}",
-             lambda: near(pixels("palette")(400, 103), chosen) == shown, 10)
     def commands():
         ctrl("p", "shift")
         palette()
@@ -6316,10 +6326,141 @@ def commanding():
         close_window(browser)
 
 
+def seeking():
+    second, third = 147, 191  # Rows of tabs, as the first is at 103.
+    def find(text):
+        keys("-M", "ctrl", "-M", "shift", "f", "-m", "shift", "-m", "ctrl")
+        palette()
+        keys(text)
+    def here(name):
+        """Which of the pages with the same title is in front."""
+        keys("w")
+        title(name)
+        keys("r")
+        title("same")
+    def closes(name, row):
+        def look():
+            at = pixels(f"closes-{name}")
+            return [at(x, y) for x in range(130, 660, 2) for y in range(row, row + 34, 2)]
+        before = look()
+        ASKS.add(name)
+        wait(f"{name} closed", lambda: look() != before, 10)
+
+    with foxcult() as browser:
+        first_tab()
+        space("Personal")
+        title("")
+        visit("/note?mail")
+        title("mail")
+        space("Work")
+        title("")
+        visit("/same?one")
+        title("same")
+        rows(1)
+        for name, count in ("two", 2), ("three", 3):
+            click(300, 300)
+            rows(count)
+            here(name)
+        keys("-k", "F9")
+        wait("no sidebar", lambda: near(pixels("no-sidebar")(700, 300), (0x57, 0x41, 0x77)), 10)
+
+        find("same?tw")
+        keys("-k", "Return")
+        palette(False)
+        here("two")
+        find("ail")
+        keys("-k", "Return")  # In Personal.
+        title("mail")
+        find("SAME")
+        keys("-k", "Down")
+        palette(row=second)
+        pixels("same-titles")
+        keys("-k", "Down")
+        palette(row=third)
+        keys("-k", "Return")
+        palette(False, row=third)
+        here("three")
+        print("PASS a tab is found by its title or a part of its address, also in another Space")
+
+        find("mail")
+        keys("-k", "Escape")
+        palette(False)
+        here("three")
+        keys("-M", "ctrl", "l", "-m", "ctrl")
+        keys(f"{site}/note?half")
+        find("mail")
+        keys("-k", "Escape")
+        palette(False)
+        keys("way", "-k", "Return")
+        title("halfway")
+        keys("-M", "alt", "-k", "Left", "-m", "alt")
+        title("same")
+        keys("-M", "ctrl", "-M", "shift", "p", "-m", "shift", "-m", "ctrl")
+        palette()
+        keys("find a tab", "-k", "Return")
+        time.sleep(0.5)
+        palette()
+        keys("mail", "-k", "Return")
+        title("mail")
+        print("PASS canceling stays in the Space and keeps a draft, and the command finds tabs too")
+
+        find("same")
+        keys("-k", "Down", "-k", "Down")
+        palette(row=third)
+        closes("two", second)
+        keys("-k", "Return")
+        palette(False, row=third)
+        here("three")
+        find("mail")
+        keys("-k", "Return")
+        title("mail")
+        find("same")
+        keys("-k", "Down")
+        palette(row=second)
+        closes("three", second)
+        keys("-k", "Return")
+        time.sleep(0.5)
+        palette(row=second)
+        pixels("closed")
+        keys("-k", "Escape", "k")
+        title("mail k")
+        print("PASS a tab that closes meanwhile stays in the list, and Enter goes to no other")
+
+        find("mail")
+        keys("-k", "Return")
+        time.sleep(0.5)
+        palette()
+        pixels("already-there")
+        keys("-k", "Escape")
+        keys("-k", "F9")
+        rows(1)
+        space("Work")
+        title("same")
+        rows(1)
+        print("PASS finding tabs opened none")
+
+        space("Personal")
+        title("mail k")
+        edit_space("Personal")
+        click(442, 294)  # Archive
+        SPACES.remove("Personal")
+        title("same")
+        find("mail")
+        keys("-k", "Return")
+        time.sleep(0.5)
+        palette()
+        pixels("archived")
+        keys("-k", "Escape")
+        here("one")
+        print("PASS a tab of an archived Space is listed, and Enter leaves it alone")
+        close_window(browser)
+
+
 PARTS = [sessions, arranging, closing, ordering, grouping, linking, sending, interrupting, showing,
          essentials, assigning, pages, suggesting, finding, addons, updates, saving, starting,
          splitting, halves, filling, menus, clicking, installing, theming, signing, warning, choosing,
-         rebinding, explaining, layouts, hovering, ruling, granting, commanding]
+         rebinding, explaining, layouts, hovering, ruling, granting, commanding,
+         seeking]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

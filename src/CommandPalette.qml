@@ -1,14 +1,15 @@
 import QtQuick
 import QtQuick.Controls
 
-// The commands, found by typing a part of their name. It runs one and is gone.
+// Commands or tabs, found by typing a part of their name. It runs one and is gone.
 Dialog {
     id: root
     // The window, for its focus.
     required property var host
-    // From Browser.qml, in order: what to call it, what to show beside it, why it cannot be done
-    // now, or "", and what to do.
-    required property var commands
+    // Gives what there is to find, in order: what to call it, what to show beside it, why it cannot
+    // be done now, or "", and what to do. A tab has its address as the detail, which is found too.
+    property var entries: () => []
+    property string hint
     // What gets the keys back. Set as long as it waits for them, so that it keeps what it has.
     property Item field: null
     // The text field's selection, which it loses with the focus.
@@ -21,9 +22,9 @@ Dialog {
             const name = plain(command.name).split(/\s+/)
             return words.every(word => name.some(part => part.startsWith(word)))
         }
-        const found = commands().filter(command => {
-            const name = plain(command.name)
-            return words.every(word => name.includes(word))
+        const found = entries().filter(({ name, detail }) => {
+            const text = plain(`${name} ${detail ?? ""}`)
+            return words.every(word => text.includes(word))
         })
         // Names where the words start come first. Otherwise they stay in order.
         return [...found.filter(starts), ...found.filter(command => !starts(command))]
@@ -31,6 +32,11 @@ Dialog {
 
     // Without case and accents.
     function plain(text) { return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() }
+    function find(hint, entries) {
+        root.hint = hint
+        root.entries = entries
+        open()
+    }
     function step(by) { if (rows.length) at = (at + by + rows.length) % rows.length }
     function choose(command) {
         if (!command || command.reason) return
@@ -79,7 +85,7 @@ Dialog {
         property bool entered: false
         function enter(event) { return event.key === Qt.Key_Return || event.key === Qt.Key_Enter }
         width: parent.width
-        placeholderText: "Type a command"
+        placeholderText: root.hint
         onTextEdited: root.at = 0
         Keys.onUpPressed: root.step(-1)
         Keys.onDownPressed: root.step(1)
@@ -114,16 +120,29 @@ Dialog {
             required property var modelData
             required property int index
             width: ListView.view.width
-            height: 30
+            height: modelData.detail ? 44 : 30
             color: index === root.at ? Qt.alpha(root.palette.highlight, 0.25) : "transparent"
-            Text {
+            Column {
                 anchors { left: parent.left; right: note.left; margins: 8
                           verticalCenter: parent.verticalCenter }
-                text: row.modelData.name
-                textFormat: Text.PlainText // Names of Spaces are the user's.
-                color: root.palette.windowText
                 opacity: row.modelData.reason ? 0.5 : 1
-                elide: Text.ElideRight
+                Text {
+                    width: parent.width
+                    text: row.modelData.name
+                    textFormat: Text.PlainText // Names of Spaces are the user's, titles a page's.
+                    color: root.palette.windowText
+                    elide: Text.ElideRight
+                }
+                Text {
+                    width: parent.width
+                    visible: text !== ""
+                    text: row.modelData.detail ?? ""
+                    textFormat: Text.PlainText
+                    color: root.palette.windowText
+                    opacity: 0.8
+                    font.pixelSize: 11
+                    elide: Text.ElideRight
+                }
             }
             Text {
                 id: note

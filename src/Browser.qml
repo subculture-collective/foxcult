@@ -228,9 +228,26 @@ Window {
         { id: "zoomReset", name: "Reset zoom", keys: ["Ctrl+0"], run: () => zoom(0) },
         { id: "downloads", name: "Downloads", keys: ["Ctrl+Shift+Y"], run: () => downloads.open() },
         { id: "addOns", name: "Add-ons", keys: ["Ctrl+Shift+A"], run: () => addOns.open() },
-        { id: "commands", name: "Commands", keys: ["Ctrl+Shift+P"], run: () => commander.open() },
+        { id: "findTab", name: "Find a tab", keys: ["Ctrl+Shift+F"], run: () => findTab() },
+        { id: "commands", name: "Commands", keys: ["Ctrl+Shift+P"], run: () => findCommand() },
     ]
     readonly property string missing: "Its container is missing"
+    function findCommand() { commander.find("Type a command", commands) }
+    // The tabs of all Spaces, those of this one first and the current one last. The list stays as it
+    // is while the user types: a tab that closes meanwhile turns grey, and no other takes its place.
+    function findTab() {
+        const others = page.tabs.filter(tab => !tab.active)
+        const tabs = [...others.filter(tab => tab.container === space.container),
+                      ...others.filter(tab => tab.container !== space.container),
+                      ...page.tabs.filter(tab => tab.active)]
+        const reason = (id, own) => !page.tabs.some(tab => tab.id === id) ? "Closed"
+            : id === tabId ? "You are there" : own.archived ? own.name + " is archived" : ""
+        commander.find("Type a part of a title or address", () => tabs.map(tab => {
+            const own = spaceOf(tab)
+            return { name: tab.title || "New tab", detail: tab.url === "about:blank" ? "" : tab.url,
+                     note: own.name, reason: reason(tab.id, own), run: () => page.selectTab(tab.id) }
+        }))
+    }
     // What the palette lists: the actions, what only the menu has, and the Spaces.
     function commands() {
         const command = (name, run, note = "", reason = "") => ({ name, run, note, reason })
@@ -1073,7 +1090,7 @@ Window {
             if (blankPage.visible) address.forceActiveFocus()
             else host.focusPage()
             // Only now, so that it gives the focus back to the same.
-            if (commands) commander.open()
+            if (commands) host.findCommand()
         }
         MenuItem {
             text: "Find in page"
@@ -2047,7 +2064,6 @@ Window {
         id: commander
         palette: host.palette
         host: host
-        commands: host.commands
     }
 
     Dialog {

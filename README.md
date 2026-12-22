@@ -222,6 +222,7 @@ If a page's process stops, the page says so. **Reload** starts it again, without
 | Action | Shortcut |
 | --- | --- |
 | Commands | Ctrl+Shift+P |
+| Find a tab in any Space | Ctrl+Shift+F |
 | New tab in the current Space | Ctrl+T |
 | Close the tab | Ctrl+W |
 | Reopen the tab last closed in the current Space | Ctrl+Shift+T |
@@ -250,6 +251,10 @@ shortcuts before Foxcult sees them. The keys for suggestions and for returning t
 **Go to** each Space. Type parts of a name, choose with Down and Up and press Enter, or click. What
 cannot be done now is grey and says why. Escape or a click outside cancels, and you are where you
 were, with what you had typed and selected.
+
+**Find a tab** does the same for the open tabs of all Spaces. Type parts of a title or an address. Each
+tab shows its Space, and choosing one goes there. If a tab closes while you search, it stays in the
+list in grey, so you never end up in another one by mistake.
 
 **Hide tabs** gives the page the full width, also after you start Foxcult again. The button still
 names the current Space, and the sidebar shows that Space's name in bold.
@@ -418,12 +423,12 @@ which tabs, all without an engine. It needs Python 3. `tests/app.py` runs the re
 private headless Sway with its own home, and tests sound with a private PipeWire that has no real
 sound card. It needs Sway, wtype, grim, wl-clipboard, PipeWire, WirePlumber, pipewire-pulse, libpulse,
 qtengine, dbus, xdg-utils, openssl and nss. It takes about two minutes, because Gecko checks for
-add-on updates at most twice a minute. Its thirty-five parts run at the same time: `sessions`,
+add-on updates at most twice a minute. Its thirty-six parts run at the same time: `sessions`,
 `arranging`, `closing`, `ordering`, `grouping`, `splitting`, `halves`, `filling`, `linking`,
 `sending`, `interrupting`, `showing`, `essentials`, `assigning`, `pages`, `suggesting`, `finding`,
 `addons`, `updates`, `saving`, `starting`, `menus`, `clicking`, `installing`, `theming`, `signing`,
-`warning`, `choosing`, `rebinding`, `explaining`, `layouts`, `hovering`, `ruling`, `granting` and
-`commanding`. Name one to run only that part, as in `tests/app.py build "" pages`.
+`warning`, `choosing`, `rebinding`, `explaining`, `layouts`, `hovering`, `ruling`, `granting`,
+`commanding` and `seeking`. Name one to run only that part, as in `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.
