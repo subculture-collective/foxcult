@@ -38,7 +38,7 @@ class GeckoView : public QQuickItem,
     // Whether the next launch reopens the tabs. Saved in the profile with the tabs.
     Q_PROPERTY(bool reopen READ reopen WRITE setReopen NOTIFY reopenChanged)
     // The Spaces in order, each a container with its name and colour. A Space whose container
-    // disappeared stays missing, and gets no new tabs.
+    // disappeared stays missing until it is repaired, and gets no new tabs. An archived one is hidden.
     Q_PROPERTY(QVariantList spaces MEMBER m_spaces NOTIFY spacesChanged)
 
 public:
@@ -63,6 +63,10 @@ public:
     Q_INVOKABLE void commandAddOns(const QVariantMap &command);
     Q_INVOKABLE void createSpace(const QString &name, const QString &color);
     Q_INVOKABLE void editSpace(int container, const QString &name, const QString &color);
+    // Moves a Space one place up (-1) or down (1), past any archived ones.
+    Q_INVOKABLE void moveSpace(int container, int step);
+    Q_INVOKABLE void archiveSpace(int container, bool archived);
+    Q_INVOKABLE void repairSpace(int container);
     bool reopen() const { return m_reopen; }
     void setReopen(bool reopen);
 
@@ -113,6 +117,8 @@ private:
     void addOnEvent(const QVariantMap &event);
     qsizetype spaceAt(int container) const;
     bool opens(int container) const;
+    bool archived(int container) const;
+    void changeSpace(qsizetype at, const QString &key, const QVariant &value);
     void chooseNext();
     QJsonObject reopenable(const QJsonObject &tab) const;
     bool restoreSession();

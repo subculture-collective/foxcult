@@ -221,10 +221,11 @@ its title changes. EmbedLite keeps that history only for a restored tab that has
 The host saves the tabs in `session.json` in the profile and passes them to `RestoreTabs` at the
 next launch. `used` orders the tabs by when each was last selected.
 
-`Spaces.sys.mjs` makes and renames the containers behind Spaces with Gecko's
+`Spaces.sys.mjs` makes, renames and repairs the containers behind Spaces with Gecko's
 `ContextualIdentityService`, and sends the host the list of containers whenever one changes. The host
 keeps which containers are Spaces, in order, in `session.json`. A Space whose container is gone stays
-missing, even if a container with its number appears again. Gecko numbers containers from its own
+missing until the user repairs it, even if a container with its number appears again. Gecko cannot
+make a container with a given number, so the repair adds it to the service's own list. Gecko numbers containers from its own
 `containers.json` and starts again from 6 if that file is lost, so the module never lets a new
 Space take a number that another Space has used.
 

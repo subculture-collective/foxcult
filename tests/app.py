@@ -230,8 +230,32 @@ def new_space(name):
     title("")
 
 
+def edit_space(name):
+    """Open the current Space's editor."""
+    click(775, 58 + 36 * SPACES.index(name))  # Edit
+    time.sleep(0.5)
+
+
 def spaces():
     return json.loads((profile / "session.json").read_text())["spaces"]
+
+
+def stored(container):
+    """The name and colour that Gecko saved for a container, or None."""
+    listed = json.loads((profile / ".mozilla/containers.json").read_text())["identities"]
+    return next(((entry["name"], entry["color"]) for entry in listed
+                 if entry["userContextId"] == container), None)
+
+
+def lose(container):
+    """Lose a container, and let Gecko number containers from the start again, as it does when its
+    file is lost."""
+    containers = profile / ".mozilla/containers.json"
+    listed = json.loads(containers.read_text())
+    listed["identities"] = [entry for entry in listed["identities"]
+                            if entry["userContextId"] != container]
+    listed["lastUserContextId"] = 5
+    containers.write_text(json.dumps(listed))
 
 
 def new_tab():
@@ -391,18 +415,14 @@ def sessions():
         third = spaces()[2]
         assert third["name"] == "Third" and third["container"] > 2, third
         print("PASS a new Space opens its first tab in a container of its own")
-        click(775, 58 + 36 * SPACES.index("Third"))  # Edit
-        time.sleep(0.5)
+        edit_space("Third")
         keys("Renamed")
-        click(308, 274)  # Green
+        click(308, 256)  # Green
         keys("-k", "Return")
         SPACES[SPACES.index("Third")] = "Renamed"
         renamed = {**third, "name": "Renamed", "color": "green"}
         wait("renamed Space", lambda: spaces()[2] == renamed)
-        def stored():
-            listed = json.loads((profile / ".mozilla/containers.json").read_text())["identities"]
-            return next(entry for entry in listed if entry["userContextId"] == third["container"])
-        wait("saved container", lambda: (stored()["name"], stored()["color"]) == ("Renamed", "green"))
+        wait("saved container", lambda: stored(third["container"]) == ("Renamed", "green"))
         visit("/who")
         title("who user=Third")
         print("PASS renaming and recolouring a Space keeps its container and logins")
@@ -506,14 +526,7 @@ def sessions():
         browser.kill()
         browser.wait()
         wait("engine gone", lambda: not [pid for pid in children if Path(f"/proc/{pid}").exists()])
-    # Lose the Renamed Space's container, and let Gecko number containers from the start again, as
-    # it does when its file is lost.
-    containers = profile / ".mozilla/containers.json"
-    listed = json.loads(containers.read_text())
-    listed["identities"] = [entry for entry in listed["identities"]
-                            if entry["userContextId"] != renamed["container"]]
-    listed["lastUserContextId"] = 5
-    containers.write_text(json.dumps(listed))
+    lose(renamed["container"])
     with foxcult() as browser:
         title("who user=Personal", 60)
         print("PASS after Foxcult is killed, nothing of it keeps running and the next launch reopens "
@@ -585,6 +598,80 @@ def sessions():
         space("Unassigned")  # It still has only its blank tab.
         title("")
         print("PASS a new Space with a lost Space's name gets a new container, without its logins")
+        close_window(browser)
+
+
+def arranging():
+    with foxcult() as browser:
+        title("", 60)
+        time.sleep(2)
+        space("Work")
+        title("")
+        visit("/login?user=Work")
+        title("login user=Work")
+        new_space("Third")
+        visit("/login?user=Third")
+        title("login user=Third")
+        third = spaces()[2]
+        close_window(browser)
+    lose(third["container"])
+
+    with foxcult() as browser:
+        title("login user=Third", 60)
+        wait("missing Space", lambda: spaces()[2] == {**third, "missing": True})
+        click(770, 58 + 36 * SPACES.index("Third"))  # Repair
+        wait("repaired Space", lambda: spaces()[2] == third)
+        wait("saved container", lambda: stored(third["container"]) == ("Third", third["color"]))
+        new_tab()
+        visit("/who")
+        title("who user=Third")
+        print("PASS repairing a Space gives it back its container, with the logins still there")
+
+        edit_space("Third")
+        def ordered(*containers):
+            wait("new order", lambda: [entry["container"] for entry in spaces()] == [*containers])
+        click(266, 294)  # Move up
+        ordered(2, third["container"], 1)
+        click(442, 294)  # Archive
+        SPACES.remove("Third")
+        title("login user=Work")
+        assert spaces()[1] == {**third, "archived": True}, spaces()
+        assert stored(third["container"]), "the container is gone"
+        print("PASS archiving the current Space goes to the tab last used elsewhere and keeps its "
+              "container")
+        edit_space("Work")
+        click(354, 294)  # Move down, past the archived Space too.
+        ordered(third["container"], 1, 2)
+        click(354, 294)  # It is the last one now.
+        keys("-k", "Escape")
+        SPACES[:2] = ["Personal", "Work"]
+        close_tab()
+        title("")
+        LOGINS.clear()
+        close_window(browser)
+
+    with foxcult() as browser:  # The only saved tabs are in the archived Space.
+        title("", 60)
+        time.sleep(2)
+        assert not LOGINS, LOGINS
+        visit("/who")
+        title("who")
+        ordered(third["container"], 1, 2)
+        print("PASS a relaunch keeps the order of the Spaces and leaves an archived one alone")
+        click(700, 77 + 36 * len(SPACES))  # Archived
+        time.sleep(0.5)
+        pixels("archived")
+        click(660, 105 + 36 * len(SPACES))  # Third
+        SPACES.insert(0, "Third")
+        title("who user=Third")
+        wait("restored Space", lambda: spaces()[0] == third)
+        space("Work")
+        title("")
+        visit("/who")
+        title("who user=Work")
+        space("Third")
+        title("who user=Third")
+        print("PASS restoring a Space brings back its place, tabs and logins")
         close_window(browser)
 
 
@@ -948,7 +1035,7 @@ def updates():
 
 
 # Each part has its own home, server and compositor, so they run at the same time.
-PARTS = [sessions, pages, addons, updates]
+PARTS = [sessions, arranging, pages, addons, updates]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
