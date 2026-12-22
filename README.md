@@ -34,6 +34,10 @@ signed in to one site with a different account in each. Foxcult starts with **Wo
 the tab you last used there. If it has none, Foxcult opens one there. A link that opens a new tab
 stays in its Space. History is shared.
 
+`foxcult https://example.com` starts Foxcult and asks which Space the page belongs in before it loads
+anything from the site. Escape cancels. Only `http` and `https` addresses are accepted. If Foxcult is
+already running, a window says so and shows the address for you to copy.
+
 When you close a tab, Foxcult goes to the tab you used before it in the same Space. Closing a
 Space's last tab leaves a blank one there.
 
@@ -145,9 +149,9 @@ tests/app.py build [SCREENSHOT_DIRECTORY [PART]]
 
 CTest checks the launcher and the profile rules without an engine. `tests/app.py` runs the
 real browser in a private headless Sway with its own home. It needs Sway, wtype, grim and wl-clipboard, and
-takes about two minutes, because Gecko checks for add-on updates at most twice a minute. Its seven
-parts run at the same time: `sessions`, `arranging`, `closing`, `ordering`, `pages`, `addons` and
-`updates`. Name one to run only that part, as in `tests/app.py build "" pages`.
+takes about two minutes, because Gecko checks for add-on updates at most twice a minute. Its eight
+parts run at the same time: `sessions`, `arranging`, `closing`, `ordering`, `linking`, `pages`,
+`addons` and `updates`. Name one to run only that part, as in `tests/app.py build "" pages`.
 
 The [first prototype](firefox-host/README.md), which hosted stock Firefox, is kept to
 compare against.

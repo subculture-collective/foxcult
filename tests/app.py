@@ -936,6 +936,71 @@ def ordering():
         close_window(browser)
 
 
+def linking():
+    with foxcult(f"{site}/who") as browser:
+        title("", 60)
+        time.sleep(2)
+        keys("-k", "Return")  # Unassigned, where the blank tab is.
+        title("who")
+        space("Work")
+        title("")
+        visit("/login?user=Work")
+        title("login user=Work")
+        close_window(browser)
+
+    def refused(address, reason):
+        """Start another Foxcult, which explains itself in a window and leaves the first one alone."""
+        second = subprocess.Popen([BUILD / "foxcult", address], env=session.env,
+                                  stderr=subprocess.PIPE)
+        wait("second window", lambda: len(windows()) == 2)
+        pixels("refused")
+        second.kill()
+        printed = second.communicate()[1]
+        assert reason in printed and address.encode() not in printed, printed
+
+    LOGINS.clear()
+    with foxcult(f"{site.replace('127.0.0.1', 'bücher.localhost')}/who") as browser:
+        title("login user=Work", 60)
+        time.sleep(2)
+        pixels("link")
+        keys("-k", "Escape")
+        time.sleep(1)
+        title("login user=Work")
+        assert LOGINS == ["user=Work"], LOGINS  # The reopened tab.
+        print("PASS a link given at launch waits for a Space, and cancelling asks no site for it")
+        for address in ("javascript:alert(1)", "file:///etc/passwd", "http:///who", "nonsense"):
+            refused(address, b"cannot open this address")
+        refused(f"{site}/who", b"already running")
+        title("login user=Work")
+        assert LOGINS == ["user=Work"], LOGINS
+        print("PASS Foxcult refuses other addresses, and a second launch does not lose the link")
+        close_window(browser)
+
+    with foxcult(f"{site}/who") as browser:
+        title("login user=Work", 60)
+        time.sleep(2)
+        keys("-k", "Return")  # The current Space.
+        title("who user=Work")
+        close_tab()
+        title("login user=Work")
+        close_window(browser)
+    lose(2)
+    LOGINS.clear()
+    with foxcult(f"{site}/who") as browser:
+        title("login user=Work", 60)
+        wait("missing Space", lambda: spaces()[0]["missing"])
+        time.sleep(2)
+        pixels("link-missing")
+        keys("-k", "Return")  # Personal. Work is not offered.
+        title("who")
+        assert LOGINS == ["user=Work", None], LOGINS
+        close_window(browser)
+    tabs = json.loads((profile / "session.json").read_text())["tabs"]
+    assert [tab["container"] for tab in tabs] == [0, 2, 1], tabs
+    print("PASS a link opens in the chosen Space with its login, and never in one whose container "
+          "is missing")
+
+
 def pages():
     for folder in (profile.parent, profile):
         folder.mkdir(mode=0o700)
@@ -1296,7 +1361,7 @@ def updates():
 
 
 # Each part has its own home, server and compositor, so they run at the same time.
-PARTS = [sessions, arranging, closing, ordering, pages, addons, updates]
+PARTS = [sessions, arranging, closing, ordering, linking, pages, addons, updates]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

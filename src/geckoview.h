@@ -40,9 +40,14 @@ class GeckoView : public QQuickItem,
     // The Spaces in order, each a container with its name and colour. A Space whose container
     // disappeared stays missing until it is repaired, and gets no new tabs. An archived one is hidden.
     Q_PROPERTY(QVariantList spaces MEMBER m_spaces NOTIFY spacesChanged)
+    // The address that Foxcult was started with, until the user picks a Space for it or cancels.
+    Q_PROPERTY(QString link MEMBER m_link NOTIFY linkChanged)
 
 public:
     GeckoView();
+
+    // An http or https address in the form that Gecko loads, or nothing if it is not one.
+    static QByteArray webAddress(const QString &address);
 
     void start(const QByteArray &engine, const QByteArray &profile);
     // Returns true once Gecko has stopped. Until then it stops step by step and
@@ -50,6 +55,7 @@ public:
     bool stop();
 
     Q_INVOKABLE void newTab(int container, const QString &address = "about:blank");
+    Q_INVOKABLE void openLink(int container);
     Q_INVOKABLE void selectTab(quint64 tab);
     Q_INVOKABLE void closeTab(quint64 tab);
     // The tab last used in a Space, or 0. Container 0 is Unassigned.
@@ -87,6 +93,7 @@ Q_SIGNALS:
     // A right click for which add-ons have menu entries.
     void addOnMenu(const QVariantList &entries);
     void reopenChanged();
+    void linkChanged();
     void spacesChanged();
     // A Space the user asked for is ready for its first tab.
     void spaceCreated(int container);
@@ -159,6 +166,7 @@ private:
     QJsonObject m_launched;
     QByteArray m_saved;
     QTimer m_saving;
+    QString m_link;
     bool m_reopen = true;
     bool m_listed = false; // Gecko has listed its tabs.
     // Each tab's history by tab ID, from extensions/Session.sys.mjs, and the history of each tab

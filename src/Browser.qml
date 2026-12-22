@@ -41,6 +41,7 @@ Window {
         page.newTab(container)
     }
     function focusNewTab() {
+        if (linkPicker.visible) return
         if (opening && loaded === "" || loaded === "about:blank") address.forceActiveFocus()
         opening = false
     }
@@ -809,6 +810,80 @@ Window {
             }
             Button {
                 text: "Close"
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+        }
+    }
+
+    // Asks for the Space of the address that Foxcult was started with, before it is loaded.
+    Dialog {
+        id: linkPicker
+        readonly property var choices: host.spaces.filter(
+            space => !space.missing && !space.archived)
+        readonly property bool waiting: page.link !== "" && host.tabId > 0
+        onWaitingChanged: if (waiting) open()
+        function choose(container) {
+            page.openLink(container)
+            close()
+        }
+        anchors.centerIn: parent
+        width: Math.min(420, parent.width - 40)
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape
+        title: "Open this link in"
+        onOpened: {
+            choice.start()
+            choice.forceActiveFocus()
+        }
+        onClosed: {
+            page.link = ""
+            host.focusPage()
+        }
+        Column {
+            width: parent.width
+            spacing: 12
+            Label {
+                width: parent.width
+                text: page.link
+                textFormat: Text.PlainText
+                wrapMode: Text.WrapAnywhere
+                maximumLineCount: 3
+                elide: Text.ElideRight
+            }
+            ListView {
+                id: choice
+                width: parent.width
+                height: Math.min(contentHeight, 240)
+                clip: true
+                model: linkPicker.choices
+                // On the current Space, also after the choices change.
+                onModelChanged: start()
+                function start() {
+                    currentIndex = Math.max(0, model.findIndex(
+                        space => space.container === host.space.container))
+                }
+                Keys.onReturnPressed: linkPicker.choose(model[currentIndex].container)
+                Keys.onEnterPressed: linkPicker.choose(model[currentIndex].container)
+                delegate: ItemDelegate {
+                    id: destination
+                    required property var modelData
+                    width: ListView.view.width
+                    text: modelData.name
+                    highlighted: ListView.isCurrentItem
+                    focusPolicy: Qt.NoFocus
+                    onClicked: linkPicker.choose(modelData.container)
+                    Rectangle {
+                        anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+                        width: 5
+                        color: host.colors[destination.modelData.color] ?? "transparent"
+                    }
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: "Cancel"
                 DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
             }
         }
