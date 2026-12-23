@@ -1,0 +1,19 @@
+# Packs a finished build for Arch Linux and Omarchy, see the README.
+pkgname=foxcult
+_build=$(realpath "${FOXCULT_BUILD:-$startdir/../build}")
+_source=$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' "$_build/CMakeCache.txt")
+pkgver=0.r$(git -C "$_source" rev-list --count HEAD).g$(git -C "$_source" rev-parse --short HEAD)
+pkgrel=1
+pkgdesc='Browser for Wayland that embeds Gecko in a Qt window'
+arch=(x86_64)
+url=https://github.com/subculture-collective/foxcult
+license=(AGPL-3.0-only MPL-2.0)
+depends=(alsa-lib dbus dconf ffmpeg fontconfig freetype2 glib2 harfbuzz libglvnd libproxy libpulse
+         libxkbcommon nspr nss pango qt6-base qt6-declarative qt6-positioning qt6-wayland wayland)
+# The very files that the tests ran with.
+options=(!strip !debug)
+
+package() {
+    DESTDIR=$pkgdir cmake --install "$_build" --prefix /usr
+    install -Dm644 "$_source/LICENSE" -t "$pkgdir/usr/share/licenses/$pkgname"
+}
