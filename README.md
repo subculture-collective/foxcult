@@ -354,12 +354,13 @@ the page's scripts until you reload it.
 A page's message, question or text prompt shows over that page, with the site's name first. Enter
 accepts and Escape cancels. So does a login that a site asks for over HTTP, which takes a name and
 password, and the question before a form is sent again when you reload its result. If a new page
-wants a login before it opens, the address field already shows its address. The dialog waits with
-its tab: other tabs, Spaces and the other half of a split view keep working. Closing the tab,
-reloading it or going elsewhere removes it. It ignores clicks and Enter or Escape for a moment, so
-that what you meant for the page does not answer it. A page that asks again and again can be told to
-stop, which lasts in that tab until you close it. Foxcult does not save the passwords of these
-logins, and each Space signs in for itself. A picture from another site cannot ask for one.
+wants a login before it opens, the address field already shows its address. A login at an address
+without https says that others may read the password. The dialog waits with its tab: other tabs,
+Spaces and the other half of a split view keep working. Closing the tab, reloading it or going
+elsewhere removes it. It ignores clicks and Enter or Escape for a moment, so that what you meant for
+the page does not answer it. A page that asks again and again can be told to stop, which lasts in
+that tab until you close it. Foxcult does not save the passwords of these logins, and each Space
+signs in for itself. A picture from another site cannot ask for one.
 
 ## Add-ons
 

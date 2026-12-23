@@ -7270,7 +7270,7 @@ def dialogs():
     (profile / ".mozilla/user.js").write_text('user_pref("dom.successive_dialog_time_limit", 600);\n')
     # Where the answers are. A page's first dialog has no box to stop more of them.
     OK, CANCEL, BOX = (459, 335), (371, 335), (113, 300)
-    SIGN_IN, NO_LOGIN, NO_LOGIN_BOXED, LOGIN_BOX = (459, 362), (371, 362), (371, 378), (113, 345)
+    SIGN_IN, NO_LOGIN, NO_LOGIN_BOXED, LOGIN_BOX = (459, 374), (371, 374), (371, 390), (113, 357)
     RESEND = (459, 321)
     with foxcult() as browser:
         first_tab()
@@ -7399,7 +7399,10 @@ def dialogs():
         visit("/locked")
         paged()
         # The page before is hidden, and the address is that of the new one.
-        assert near(pixels("login")(20, 500), START)
+        at = pixels("login")
+        assert near(at(20, 500), START)
+        # As tall as it is only with the line that says that others may read the password.
+        assert near(at(90, 168), mix(START, TEXT, 0.3))
         keys("-M", "ctrl", "lc", "-m", "ctrl")
         wait("the new address", lambda: subprocess.run(
             ["wl-paste", "-n"], env=session.env, timeout=10, capture_output=True, text=True

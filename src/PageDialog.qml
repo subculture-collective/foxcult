@@ -108,8 +108,14 @@ FocusScope {
             }
             Label {
                 width: parent.width
+                visible: cover.asked?.exposed ?? false
+                text: "Not secure: others may read the password."
+                wrapMode: Text.Wrap
+            }
+            Label {
+                width: parent.width
                 visible: cover.kind === "login" && message.text !== ""
-                text: "The site calls this login:"
+                text: `The ${cover.asked?.proxy ? "proxy" : "site"} calls this login:`
                 color: Qt.tint(palette.window, Qt.alpha(palette.windowText, 0.85))
                 wrapMode: Text.Wrap
             }

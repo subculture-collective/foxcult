@@ -174,6 +174,7 @@ class LoginPrompt {
         site: proxy ? from : loginSite(channel, browser),
         address: proxy ? "" : arriving(channel),
         proxy,
+        exposed: proxy ? info.type !== "https" : !channel.URI.schemeIs("https"),
         text: authInfo.realm.slice(0, REALM),
         value: authInfo.username,
         check: refused.get(from) >= LOGINS ? "Do not ask again in this tab" : "",
