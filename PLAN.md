@@ -136,7 +136,7 @@ disposable profiles to suppress first-run prompts. Normal launches retain them.
 ### Milestone 1 dialog and fullscreen checks, 2026-12-18
 
 Compared the same Firefox and Qt versions in a nested Hyprland session on
-Sputnik. The virtual output was 1920 × 1080 at scale 1. The checks used
+the Linux workstation. The virtual output was 1920 × 1080 at scale 1. The checks used
 synthetic input, first-run suppression and disposable profiles. Human
 inspection on the desktop is still pending.
 

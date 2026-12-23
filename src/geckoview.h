@@ -4,6 +4,7 @@
 
 #include <utility>
 
+#include <QElapsedTimer>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -123,6 +124,8 @@ public:
     Q_INVOKABLE void forward(quint64 tab);
     Q_INVOKABLE void reload(quint64 tab);
     Q_INVOKABLE void answerLeavePrompt(bool leave);
+    // Whether a key was pressed in a page in the last two seconds.
+    Q_INVOKABLE bool typing() const;
     Q_INVOKABLE void commandAddOns(const QVariantMap &command);
     Q_INVOKABLE void createSpace(const QString &name, const QString &color);
     Q_INVOKABLE void editSpace(int container, const QString &name, const QString &color);
@@ -216,6 +219,8 @@ Q_SIGNALS:
     void historyFound(const QVariantMap &result);
     // What a find command found: the tab, the text, and which of how many matches is selected.
     void found(const QVariantMap &result);
+    // What extensions/Agents.sys.mjs did for a program, see agents.h.
+    void agentDone(const QVariantMap &reply);
     // The answers that a site keeps, for a listAnswers command.
     void answersListed(const QVariantMap &answers);
     // The titles of a restored layout's pages that could not be opened.
@@ -308,6 +313,7 @@ private:
     QSet<int> m_declined; // Questions answered for the user, by number.
     QString m_popup;
     quint64 m_selected = 0;
+    QElapsedTimer m_typed; // Since the last key in a page.
     quint64 m_persistent = 0;
     QSet<quint64> m_addressed; // New tabs, by their persistent IDs, that have a page to go to.
     // The session file, what it held at launch and what was last written to it.

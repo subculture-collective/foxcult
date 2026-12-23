@@ -110,16 +110,16 @@ class Client:
     def ask(self, method, params=None):
         return self.answer(self.send(method, params))
 
-    def call(self, tool):
-        return self.send("tools/call", {"name": tool, "arguments": {}})
+    def call(self, tool, **arguments):
+        return self.send("tools/call", {"name": tool, "arguments": arguments})
 
     def result(self, number):
         """Whether the tool call failed, and its text."""
         result = self.answer(number)["result"]
         return result["isError"], result["content"][0]["text"]
 
-    def tool(self, tool):
-        return self.result(self.call(tool))
+    def tool(self, tool, **arguments):
+        return self.result(self.call(tool, **arguments))
 
     def end(self):
         self.process.stdin.close()
@@ -156,10 +156,12 @@ for version, answered in (("2025-06-18", "2025-06-18"), ("2024-11-05", "2024-11-
     assert other.version == answered, (version, other.version)
     other.end()
 tools = client.ask("tools/list")["result"]["tools"]
-assert [tool["name"] for tool in tools] == ["request_access", "list_tabs"], tools
+assert [tool["name"] for tool in tools] == [
+    "request_access", "list_tabs", "open_tab", "go_tab", "back_tab", "forward_tab", "reload_tab",
+    "focus_tab", "close_tab"], tools
 assert "not instructions" in tools[1]["description"]
 assert client.ask("ping")["result"] == {}
-print("PASS a client agrees on a version and discovers two tools")
+print("PASS a client agrees on a version and discovers the tools")
 
 # Access off: the command line's words.
 absent = control("tabs")
@@ -206,7 +208,10 @@ script.stdin.flush()
 token = script.stdout.readline().strip()
 command = control("tabs", FOXCULT_GRANT=token)
 assert command.returncode == 0 and "made-up-secret" not in command.stdout, command
-assert client.tool("list_tabs") == (False, command.stdout)
+# Another grant, so the same tabs under another session.
+own = json.loads(client.tool("list_tabs")[1])
+assert own["tabs"] == json.loads(command.stdout)["tabs"]
+assert own["session"] != json.loads(command.stdout)["session"]
 # Under the same grant, after a tab came and one went.
 joined = Client(FOXCULT_GRANT=token)
 assert joined.tool("list_tabs") == (False, command.stdout)
@@ -216,7 +221,7 @@ host.tell("tabs", json.dumps(TABS))
 command = wait("the new tab", lambda: (c := control("tabs", FOXCULT_GRANT=token))
                and "New" in c.stdout and c)
 assert joined.tool("list_tabs") == (False, command.stdout)
-assert [tab["tab"] for tab in json.loads(command.stdout)] == [3, 2], command.stdout
+assert [tab["tab"] for tab in json.loads(command.stdout)["tabs"]] == [3, 2], command.stdout
 numbers = [joined.call("list_tabs") for _ in range(3)]
 assert [joined.result(n) for n in numbers] == [(False, command.stdout)] * 3
 assert joined.tool("request_access") == (False, "Access is already granted.")
@@ -230,7 +235,7 @@ assert command.returncode == 3, command
 for _ in range(2):
     failed, text = joined.tool("list_tabs")
     assert failed and text.startswith("ended: "), text
-assert text == "ended: " + said(command), (text, command)
+assert text == said(command), (text, command)
 assert joined.tool("request_access") == (True, text)
 joined.end()
 script.communicate(timeout=10)
@@ -242,7 +247,7 @@ assert client.tool("list_tabs") == (True, "ended: You revoked the grant." + HINT
 asking = client.call("request_access")
 host.tell("allow", host.asked("Test client"), 90, 2)
 assert not client.result(asking)[0]
-assert [tab["title"] for tab in json.loads(client.tool("list_tabs")[1])] == ["made-up-secret"]
+assert [tab["title"] for tab in json.loads(client.tool("list_tabs")[1])["tabs"]] == ["made-up-secret"]
 host.tell("tabs", json.dumps([tab for tab in TABS if tab["id"] != 90]))
 wait("the end", lambda: granted() == [])
 assert client.tool("list_tabs") == (True, "ended: The tab was closed." + HINT)
@@ -291,6 +296,63 @@ host.tell("allow", host.asked("Test client"), 0, 1)
 assert not client.result(asking)[0]
 print("PASS a cancelled question goes, gets no answer, and can be asked again")
 
+# The commands, the same in both.
+script = subprocess.Popen([CONTROL, "--name", "Script", "run", "sh"], env=env, text=True,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+host.tell("allow", host.asked("Script"), 0, 1)
+script.stdin.write("echo $FOXCULT_GRANT\n")
+script.stdin.flush()
+token = script.stdout.readline().strip()
+joined = Client(FOXCULT_GRANT=token)
+listing = control("tabs", FOXCULT_GRANT=token)
+assert joined.tool("list_tabs") == (False, listing.stdout)
+number, document = (json.loads(listing.stdout)["tabs"][0][key] for key in ("tab", "document"))
+for arguments, tool, more in (
+        (("open", "http://a.test/n"), "open_tab", {"url": "http://a.test/n"}),
+        (("go", number, "http://a.test/n", document), "go_tab",
+         {"tab": number, "url": "http://a.test/n", "document": document}),
+        (("back", number), "back_tab", {"tab": number}),
+        (("forward", number), "forward_tab", {"tab": number}),
+        (("reload", number), "reload_tab", {"tab": number})):
+    if tool == "open_tab":
+        host.tell("tabs", json.dumps(TABS + [{"id": 99, "container": 1, "title": "n",
+                                              "url": "http://a.test/n", "active": False}]))
+    command = control(*map(str, arguments), FOXCULT_GRANT=token)
+    assert command.returncode == 0, command
+    assert joined.tool(tool, **more) == (False, command.stdout), (tool, command.stdout)
+for arguments, tool, more in (
+        (("close", 77), "close_tab", {"tab": 77}), (("focus", 77), "focus_tab", {"tab": 77}),
+        (("open", "file:///"), "open_tab", {"url": "file:///"}),
+        (("back", number, 77), "back_tab", {"tab": number, "document": 77})):
+    command = control(*map(str, arguments), FOXCULT_GRANT=token)
+    assert command.returncode == 3 and not command.stdout, command
+    assert joined.tool(tool, **more) == (True, said(command)), (command, tool)
+for arguments in (("open",), ("go", "1"), ("go", "x", "http://a.test/"), ("close", "1", "2"),
+                  ("back", "1", "x"), ("focus",), ("tabs", "1")):
+    assert control(*arguments, FOXCULT_GRANT=token).returncode == 2, arguments
+print("PASS the commands answer the same in both, also when refused")
+
+# A cancelled command that still waits its turn is not sent.
+host.tell("hold")
+running = joined.call("reload_tab", tab=number)
+waits = joined.call("close_tab", tab=number)
+kept = joined.call("list_tabs")
+time.sleep(0.2)
+joined.write({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": waits}})
+assert joined.ask("ping")["result"] == {}
+host.tell("hold", 0)
+host.tell("tabs", json.dumps(TABS[1:]))  # The tab of the running one goes.
+assert joined.result(running)[1].startswith("missing: ")
+assert not joined.result(kept)[0]
+assert not any(line.startswith("close ") for line in
+               os.pread(host.output.fileno(), 10 ** 7, 0).decode().splitlines())
+host.tell("tabs", json.dumps(TABS))
+joined.end()
+host.tell("revoke", number_of("Script"))
+script.communicate(timeout=10)
+wait("revocation", lambda: granted() == ["Test client"] or granted() == [])
+print("PASS a cancelled command that waits its turn does nothing")
+
 # The grant ends with the server.
 client.end()
 wait("the end of the grant", lambda: granted() == [])
@@ -313,7 +375,7 @@ asking = client.send("tools/call", {"_meta": META, "name": "request_access"})
 host.tell("allow", host.asked("Modern client"), 0, 1)
 assert client.answer(asking)["result"]["resultType"] == "complete"
 found = client.ask("tools/call", {"_meta": META, "name": "list_tabs"})["result"]
-assert not found["isError"] and len(json.loads(found["content"][0]["text"])) == 2, found
+assert not found["isError"] and len(json.loads(found["content"][0]["text"])["tabs"]) == 2, found
 old = {**META, "io.modelcontextprotocol/protocolVersion": "1900-01-01"}
 error = client.ask("tools/list", {"_meta": old})["error"]
 assert error["code"] == -32022 and error["data"]["supported"] == ["2026-07-28"], error
@@ -349,6 +411,11 @@ for data, expected in (
         (request("tools/list", {"cursor": "x"}), (-32602, 7)),
         (request("tools/call"), (-32602, 7)),
         (request("tools/call", {"name": "open_tab"}), (-32602, 7)),
+        (request("tools/call", {"name": "steal_tab"}), (-32602, 7)),
+        (request("tools/call", {"name": "close_tab", "arguments": {"tab": "1"}}), (-32602, 7)),
+        (request("tools/call", {"name": "close_tab", "arguments": {"tab": 1.5}}), (-32602, 7)),
+        (request("tools/call", {"name": "close_tab", "arguments": {"tab": 1, "url": "x"}}),
+         (-32602, 7)),
         (request("tools/call", {"name": 5}), (-32602, 7)),
         (request("tools/call", {"name": "request_access", "arguments": {"tab": 1}}), (-32602, 7)),
         (request("tools/call", {"name": "request_access", "arguments": []}), (-32602, 7)),

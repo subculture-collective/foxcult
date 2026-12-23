@@ -71,6 +71,8 @@ PAGES = {
     "/later": "<title>later</title><body style='background:#574177'>"
               "<script>setTimeout(() => location = '/file', 4000)</script>",
     "/plain": "<title>plain</title><body style='background:#574177'>",
+    "/typing": "<title>type</title><body style='background:#574177'><textarea autofocus></textarea>"
+               "<script>oninput = event => document.title = `typed ${event.target.value}`</script>",
     "/late": "<title>late</title><script>onkeydown = event => document.title = `late ${event.key}`"
              "</script>",
     "/keys": "<body style='background:#574177'><input autofocus value=old><script>"
@@ -535,7 +537,11 @@ class Server(BaseHTTPRequestHandler):
         LOGINS.append(self.headers["Cookie"])
         REQUESTS.append((self.path, self.headers["Cookie"]))
         if url.path == "/late":
-            time.sleep(1.5)
+            time.sleep(float(url.query or 1.5))
+        if url.path == "/empty":
+            self.send_response(204)
+            self.end_headers()
+            return
         self.send_response(200 if url.path in PAGES else 404)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         if url.path != "/icon":  # Gecko keeps this one as it is for Back.
@@ -545,7 +551,8 @@ class Server(BaseHTTPRequestHandler):
         if user := parse_qs(url.query).get("user"):
             self.send_header("Set-Cookie", f"user={user[0]}; Max-Age=86400")
         self.end_headers()
-        self.wfile.write(f"<!doctype html>{PAGES.get(url.path, '')}".encode())
+        with contextlib.suppress(BrokenPipeError):  # A slow page's tab can be gone by now.
+            self.wfile.write(f"<!doctype html>{PAGES.get(url.path, '')}".encode())
 
     def do_POST(self):
         if self.path == "/result":
@@ -911,7 +918,9 @@ def close_window(browser):
     session.sway('[app_id="foxcult"] kill')
     wait("shutdown", lambda: browser.poll() is not None)
     assert browser.returncode == 0, (browser.returncode, session.log.read_text()[-3000:])
-    assert not [pid for pid in children if Path(f"/proc/{pid}").exists()], "children survived"
+    # On a busy computer the last ones end a moment after it.
+    wait("the end of its children",
+         lambda: not [pid for pid in children if Path(f"/proc/{pid}").exists()], 5)
 
 
 def listening(pids):
@@ -6091,7 +6100,7 @@ def granting():
             keys(*allow)
         out, _ = program.communicate(timeout=20)
         dialog(False)
-        return [tab["title"] for tab in json.loads(out)] if program.returncode == 0 \
+        return [tab["title"] for tab in json.loads(out)["tabs"]] if program.returncode == 0 \
             else program.returncode
     def from_script(program):
         """The same inside a program that already has its answer."""
@@ -6101,7 +6110,7 @@ def granting():
         while not (line := program.stdout.readline()).startswith("end "):
             assert line, "the script ended"
             lines.append(line)
-        return [tab["title"] for tab in json.loads("".join(lines))] if line == "end 0\n" \
+        return [tab["title"] for tab in json.loads("".join(lines))["tabs"]] if line == "end 0\n" \
             else int(line.split()[1])
     def through_mcp(program):
         """The same from the MCP server, under the program's grant."""
@@ -6115,7 +6124,7 @@ def granting():
             server.stdin.flush()
             result = json.loads(server.stdout.readline())["result"]
             server.stdin.close()
-        return [tab["title"] for tab in json.loads(result["content"][0]["text"])]
+        return [tab["title"] for tab in json.loads(result["content"][0]["text"])["tabs"]]
     def shares(shown):
         """Whether the toolbar says that a program sees tabs."""
         wait(f"the sign {'shown' if shown else 'gone'}",
@@ -6219,6 +6228,400 @@ def granting():
         dialog(False)
         assert listed() == 4
         print("PASS the switch is saved and a grant is not, and turning it off ends everything")
+
+
+def steering():
+    control = BUILD / "foxcultctl"
+    port = server.server_port
+    # What a rule and an Essential give to the Personal Space.
+    ruled, pinned = f"http://localhost:{port}/plain", f"http://sub.localhost:{port}/plain"
+
+    def requests():
+        return [path for path, _ in REQUESTS]
+
+    class Script:
+        """The command line, inside one `foxcultctl run`."""
+
+        def __init__(self, name, *allow):
+            self.run = subprocess.Popen([control, "--name", name, "run", "sh"], env=session.env,
+                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                        stderr=subprocess.DEVNULL, text=True)
+            allowed(*allow)
+            self.run.stdin.write("echo $FOXCULT_GRANT\n")
+            self.run.stdin.flush()
+            self.env = {**session.env, "FOXCULT_GRANT": self.run.stdout.readline().strip()}
+
+        def send(self, what, *arguments, **more):
+            if "document" in more:
+                arguments = (*arguments, more["document"])
+            return subprocess.Popen([control, what, *map(str, arguments)], env=self.env,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+        def reply(self, program):
+            """The reply, or the code and message of a refusal."""
+            out, err = program.communicate(timeout=40)
+            if program.returncode == 0:
+                return json.loads(out)
+            assert program.returncode == 3 and not out, (program.returncode, out, err)
+            return err.strip().splitlines()[-1].removeprefix("foxcultctl: ")
+
+        def __call__(self, what, *arguments, **more):
+            return self.reply(self.send(what, *arguments, **more))
+
+        def end(self):
+            self.run.communicate(timeout=10)
+
+    class Server:
+        """The MCP server, with a grant of its own."""
+
+        def __init__(self, name, *allow):
+            self.run = subprocess.Popen([control, "--name", name, "mcp"], env=session.env,
+                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            program = self.tool("request_access")
+            allowed(*allow)
+            assert not json.loads(program.stdout.readline())["result"]["isError"]
+
+        def tool(self, name, **arguments):
+            self.run.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                             "params": {"name": name, "arguments": arguments}})
+                                 + "\n")
+            self.run.stdin.flush()
+            return self.run
+
+        def send(self, what, *arguments, **more):
+            names = ("url",) if what == "open" else ("tab", "url")
+            more.update(zip(names, arguments))
+            return self.tool("list_tabs" if what == "tabs" else what + "_tab", **more)
+
+        def reply(self, program):
+            result = json.loads(program.stdout.readline())["result"]
+            text = result["content"][0]["text"]
+            return text if result["isError"] else json.loads(text)
+
+        def __call__(self, what, *arguments, **more):
+            return self.reply(self.send(what, *arguments, **more))
+
+        def end(self):
+            self.run.communicate(timeout=10)
+
+    def allowed(*answer):
+        dialog()
+        time.sleep(1.3)
+        pixels("grant")
+        keys(*answer)
+        dialog(False)
+
+    def plain(reply, numbers):
+        """A reply without what differs from one run to the next. A new tab's title may not have
+        come yet."""
+        if isinstance(reply, str):
+            return reply
+        if "tabs" in reply:
+            return [(numbers.get(tab["tab"], "new"), tab["title"], tab["url"], tab["active"])
+                    for tab in reply["tabs"]]
+        return (numbers.get(reply["tab"], "new"), reply.get("url"), reply.get("active"))
+
+    def steer(call):
+        """The same for both ways. Returns what each step answered, and what the server saw."""
+        replies, numbers, sessions = [], {}, set()
+        start = len(REQUESTS)
+
+        def say(what, *arguments, **more):
+            reply = call(what, *arguments, **more)
+            if not isinstance(reply, str):
+                sessions.add(reply["session"])
+            replies.append((what, plain(reply, numbers)))
+            return reply
+
+        def fetched(*paths):
+            assert requests()[start:] == list(paths), (requests()[start:], paths)
+
+        def code(reply, expected):
+            assert isinstance(reply, str) and reply.startswith(expected + ": "), (reply, expected)
+
+        def selected(number, name):
+            click(*tab(number))
+            title(name)
+
+        seen = []
+
+        def requested(*paths):
+            seen.extend(paths)
+            fetched(*seen)
+
+        selected(0, "plain")
+        first = call("tabs")
+        assert [t["title"] for t in first["tabs"]] == ["plain", "plain", "type"], first
+        one, two, field = (t["tab"] for t in first["tabs"])
+        numbers.update({one: "one", two: "two", field: "field"})
+        say("tabs")
+
+        # The user goes on to another tab, and the program still means the one with its number.
+        selected(2, "type")
+        click(80, 67)  # Into its text box.
+        old = first["tabs"][1]["document"]
+        reply = say("go", two, f"{site}/plain?gone")
+        assert reply["document"] != old and not reply["active"], reply
+        requested("/plain?gone")
+        title("type")
+
+        # A tab opens behind the one that the user types in, and none of the typing is lost.
+        typing = subprocess.Popen(["wtype", "-d", "400", "abcdefghij"], env=session.env)
+        time.sleep(0.5)
+        new = say("open", f"{site}/plain?open")
+        assert typing.poll() is None, "the typing was over before the tab opened"
+        assert new["tab"] not in numbers and not new["active"] and new["document"], new
+        code(say("focus", one), "busy")
+        code(say("close", field), "busy")
+        code(say("reload", field), "busy")
+        typing.wait(10)
+        requested("/plain?open")
+        title("typed abcdefghij")
+
+        time.sleep(2.2)
+        reply = say("focus", one)
+        assert reply["active"] and reply["document"] == first["tabs"][0]["document"], reply
+        title("plain")
+        selected(2, "typed abcdefghij")
+
+        # An address in the field, which keeps it.
+        keys("-M", "ctrl", "l", "-m", "ctrl")
+        keys("half")
+        code(say("focus", one), "busy")
+        pixels("busy")
+        keys("-k", "Escape", "-s", "300", "-k", "Escape")
+        keys("-M", "ctrl", "f", "-m", "ctrl")  # The find field.
+        time.sleep(2.2)
+        code(say("focus", one), "busy")
+        keys("-k", "Escape")
+        click(610, 16)  # ⇄, a dialog.
+        dialog()
+        code(say("focus", one), "busy")
+        keys("-k", "Escape")
+        dialog(False)
+
+        code(say("go", two, f"{site}/plain?stale", document=old), "stale")
+        for what in "back", "forward", "reload":
+            code(say(what, two, document=old), "stale")
+        time.sleep(1)
+        requested()
+        now = next(t for t in call("tabs")["tabs"] if t["tab"] == two)
+        reply = say("reload", two, document=now["document"])
+        assert reply["document"] != now["document"], reply
+        requested("/plain?gone")
+        reply = say("back", two, document=reply["document"])
+        assert reply["url"] == f"{site}/plain?two", reply
+        reply = say("forward", two)
+        assert reply["url"] == f"{site}/plain?gone", reply
+        reply = say("go", two, f"{site}/plain?two")
+        requested("/plain?two", "/plain?gone", "/plain?two")  # Back, forward and go.
+
+        # Loads after which the tab keeps its page.
+        kept = reply["document"]
+        reply = say("go", two, f"{site}/empty")
+        assert (reply["url"], reply["document"]) == (f"{site}/plain?two", kept), reply
+        reply = say("go", two, f"{site}/file")
+        assert (reply["url"], reply["document"]) == (f"{site}/plain?two", kept), reply
+        requested("/empty")
+        dialog()
+        keys("-k", "Escape")
+        dialog(False)
+
+        # A place in the same page, and nothing to go back to: no new document, and no request.
+        reply = say("go", two, f"{site}/plain?two#there")
+        assert (reply["url"], reply["document"]) == (f"{site}/plain?two#there", kept), reply
+        reply = say("back", two)
+        assert (reply["url"], reply["document"]) == (f"{site}/plain?two", kept), reply
+        reply = say("back", new["tab"])
+        assert reply["document"] == new["document"], reply
+        empty = say("open", f"{site}/empty")
+        assert empty["url"] == "about:blank", empty
+        requested("/empty")
+        say("close", empty["tab"])
+
+        assert say("close", new["tab"])["tab"] == new["tab"]
+        code(say("go", new["tab"], f"{site}/plain?closed"), "missing")
+        code(say("close", new["tab"]), "missing")
+        code(say("focus", 99), "missing")
+        elsewhere = [say(what, *arguments, url) for url in (ruled, pinned)
+                     for what, arguments in (("open", ()), ("go", (two,)))]
+        assert set(elsewhere) == {"refused: Foxcult does not open this address in this Space."}, \
+            elsewhere
+        code(say("open", "file:///etc/passwd"), "invalid")
+        code(say("go", two, "about:config"), "invalid")
+        time.sleep(1)
+        requested()
+
+        # A page that asks before it is left keeps its question for the user.
+        say("go", one, f"{site}/leave")
+        requested("/leave")
+        say("focus", one)
+        title("leave")
+        click(300, 300)
+        title("clicked")
+        for what, arguments in (("go", (f"{site}/plain?one",)), ("reload", ()), ("close", ())):
+            code(say(what, one, *arguments), "asks")
+            dialog()
+            pixels(f"asks-{what}")
+            code(say("close", two), "busy")
+            code(say("reload", two), "busy")
+            keys("-k", "Escape")  # Stay.
+            dialog(False)
+            title("clicked")
+        requested()
+        code(say("go", one, f"{site}/plain?one"), "asks")
+        dialog()
+        time.sleep(0.5)
+        click(458, 298)  # Leave.
+        title("plain")
+        requested("/plain?one")
+
+        # What the user types into a page's own dialog, such as a password, stays there.
+        visit("/talk")
+        title("talk")
+        keys("p")
+        paged()
+        time.sleep(1.2)  # It takes no answer at first.
+        keys("wo")
+        time.sleep(2.2)
+        code(say("focus", two), "busy")
+        code(say("reload", one), "busy")
+        keys("lf", "-k", "Return")
+        title("talk prompt wolf")
+        visit("/plain?one")
+        title("plain")
+        requested("/talk", "/plain?one")
+
+        assert len(sessions) == 1, sessions
+        say("tabs")
+        return replies, seen, sessions.pop()
+
+    def revoked(call):
+        """A command that waits for a slow page ends with the grant."""
+        number = call("tabs")["tabs"][1]["tab"]
+        start = len(REQUESTS)
+        waits = call.send("go", number, f"{site}/late?20")
+        wait("the slow request", lambda: requests()[start:] == ["/late?20"])
+        began = time.monotonic()
+        click(610, 16)  # ⇄, which opens Agent access.
+        dialog()
+        keys("-k", "Tab", "-k", "space")
+        reply = call.reply(waits)
+        assert reply.startswith("ended: You revoked the grant."), reply
+        assert time.monotonic() - began < 15
+        keys("-k", "Escape")
+        dialog(False)
+
+    allow_work = ("-k", "Down", "-k", "Return")  # All tabs in Work.
+    with foxcult() as browser:
+        first_tab()
+        space("Work")
+        title("")
+        visit("/plain?one")
+        title("plain")
+        new_tab()
+        visit("/plain?two")
+        title("plain")
+        new_tab()
+        visit("/typing")
+        title("type")
+        tool(12)  # Agent access.
+        dialog()
+        keys("-k", "space")
+        keys("-k", "Escape")
+        dialog(False)
+        close_window(browser)
+    saved = json.loads((profile / "session.json").read_text())
+    work, personal = (found["container"] for found in saved["spaces"][:2])
+    if saved["spaces"][0]["name"] != "Work":
+        work, personal = personal, work
+    saved["rules"] = [{"host": "localhost", "container": personal}]
+    saved["essentials"] = [{"id": "pinned", "name": "Pinned", "url": pinned, "icon": "",
+                            "container": personal}]
+    ESSENTIALS.append("Pinned")
+    (profile / "session.json").write_text(json.dumps(saved))
+
+    with foxcult() as browser:
+        title("type", 60)
+        wait("socket", lambda: (session.runtime / "foxcult/agents").exists())
+        for number, name in (0, "plain"), (1, "plain"), (2, "type"):
+            click(*tab(number))
+            title(name)
+
+        def reset():
+            click(*tab(2))
+            keys("-M", "ctrl", "r", "-m", "ctrl")
+            title("type")
+
+        script = Script("Script", *allow_work)
+        by_line = steer(script)
+        reset()
+        agent = Server("Agent", *allow_work)
+        by_tool = steer(agent)
+        for one, other in zip(by_line[0], by_tool[0]):
+            assert one == other, (one, other)
+        assert len(by_line[0]) == len(by_tool[0]) and by_line[1] == by_tool[1], (by_line, by_tool)
+        assert by_line[2] != by_tool[2]
+        print(f"PASS both ways get the same answers, and each caused {len(by_line[1])} requests")
+
+        revoked(script)
+        assert script("tabs").startswith("ended: ")
+        revoked(agent)
+        assert agent("tabs").startswith("ended: ")
+        script.end()
+        agent.end()
+        print("PASS revoking while a page loads answers at once")
+        click(*tab(0))
+        title("plain")
+        close_window(browser)
+
+    def launched():
+        """Wait for a launch that reopens a plain tab, and count the requests from then on. A
+        restored tab has its title before its page is asked for."""
+        title("plain", 60)
+        wait("socket", lambda: (session.runtime / "foxcult/agents").exists())
+        wait("the reopened page", lambda: len(requests()) > before)
+        time.sleep(1)
+        return len(REQUESTS)
+
+    # The tabs that are restored have no page yet.
+    before = len(REQUESTS)
+    with foxcult() as browser:
+        start = launched()
+        script = Script("Later", *allow_work)
+        listed = script("tabs")["tabs"]
+        assert "document" in listed[0] and "document" not in listed[1], listed
+        second = listed[1]["tab"]
+        assert script("reload", second) == \
+            "refused: This tab has not loaded since Foxcult started. Focus it first."
+        time.sleep(1)
+        assert requests()[start:] == [], requests()[start:]
+        reply = script("focus", second)
+        assert reply["active"] and reply["document"], reply
+        title("plain")
+        assert len(requests()[start:]) == 1, requests()[start:]
+        assert script("reload", second)["document"] != reply["document"]
+        assert len(requests()[start:]) == 2
+        script.end()
+        print("PASS a tab that was not loaded since the launch loads when it is focused")
+        close_window(browser)
+
+    lose(work)
+    before = len(REQUESTS)
+    with foxcult() as browser:
+        start = launched()
+        script = Script("Lost", "-k", "Return")  # Only the current tab.
+        number = script("tabs")["tabs"][0]["tab"]
+        missing = "refused: This Space's container is missing."
+        for reply in (script("go", number, f"{site}/plain?lost"), script("reload", number),
+                      script("back", number), script("focus", number), script("close", number)):
+            assert reply == missing, reply
+        assert script("open", f"{site}/plain?lost").startswith("refused: A grant for one tab")
+        time.sleep(1)
+        assert requests()[start:] == [], requests()[start:]
+        script.end()
+        print("PASS a Space whose container is missing is left as it is")
+        close_window(browser)
 
 
 def palette(shown=True, row=103):
@@ -7085,7 +7488,7 @@ PARTS = [sessions, arranging, closing, ordering, grouping, linking, sending, int
          essentials, assigning, pages, suggesting, finding, addons, updates, saving, starting,
          splitting, halves, filling, menus, clicking, installing, theming, signing, warning, choosing,
          rebinding, explaining, layouts, hovering, ruling, granting, commanding,
-         seeking, accounts, identities, dialogs]
+         seeking, accounts, identities, steering, dialogs]
 if not PART:
     runs = [subprocess.Popen([sys.executable, __file__, BUILD, SHOTS / part.__name__ if SHOTS else "",
                               part.__name__], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
