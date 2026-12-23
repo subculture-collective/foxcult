@@ -7380,7 +7380,8 @@ def dialogs():
         kill_pages(browser)
         paged(False)
         click(300, 296)  # Reload, on the notice that the page stopped working.
-        title("talk")
+        # The window has kept the title, and a key pressed before the new page is there is lost.
+        wait("page again", lambda: near(pixels("revived")(300, 100), (0x57, 0x41, 0x77)), 10)
         ask("a")
         close_tab()
         title("")
