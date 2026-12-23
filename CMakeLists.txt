@@ -67,7 +67,7 @@ pkg_get_variable(protocols wayland-protocols pkgdatadir)
 qt_generate_wayland_protocol_client_sources(foxcult-browser PRIVATE_CODE
     FILES "${protocols}/unstable/idle-inhibit/idle-inhibit-unstable-v1.xml")
 qt_add_resources(foxcult-browser browser PREFIX "/" FILES src/Browser.qml src/Chooser.qml
-    src/Choices.qml src/Problem.qml src/Shortcuts.qml src/Notes.qml
+    src/Choices.qml src/PageDialog.qml src/Problem.qml src/Shortcuts.qml src/Notes.qml
     src/CommandPalette.qml)
 target_compile_features(foxcult-browser PRIVATE cxx_std_20)
 target_compile_options(foxcult-browser PRIVATE -include mozilla-config.h)
