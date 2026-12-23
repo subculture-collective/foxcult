@@ -36,6 +36,19 @@ This puts Foxcult in your launcher, with its own copy of the engine (about 300 M
 `~/.local/lib/foxcult`, so it no longer needs the build folder. `~/.local/bin/foxcult` starts it from
 a terminal. After a rebuild, close Foxcult and install again.
 
+Or make a package for pacman, which installs Foxcult for everyone in `/usr/lib/foxcult`. Do one or the
+other, because an installation in `~/.local` hides the package's:
+
+```sh
+mkdir -p build/package
+(cd packaging && BUILDDIR=$PWD/../build/package PKGDEST=$PWD/../build makepkg -f)
+sudo pacman -U "$(ls -t build/foxcult-*.pkg.tar.zst | head -1)"
+```
+
+Build and install it again after a rebuild, and after an update of Qt to another 6.x, whose private
+parts Foxcult uses. To pack the build of another folder, set `FOXCULT_BUILD`.
+`sudo pacman -R foxcult` removes it.
+
 ### Open links with Foxcult
 
 Installing does not change which browser opens links, so Foxcult is not listed where your desktop
