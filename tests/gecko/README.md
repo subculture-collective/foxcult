@@ -12,7 +12,7 @@ component check, or 15 GiB for the whole engine. Use a fresh destination for eac
 The preparation script checks the Mozilla archive's SHA-512 digest, fetches
 two pinned Git revisions and applies patches inside the new directory.
 
-Sputnik used Qt 6.12.1, Clang and LLD 23.1.5, Rust 1.100.1, Python 3.14,
+The Linux workstation used Qt 6.12.1, Clang and LLD 23.1.5, Rust 1.100.1, Python 3.14,
 NASM 3.02 and cbindgen 0.29.4. Besides the normal Foxcult build tools,
 provide Git, tar, xz, pkg-config, Qt Positioning, GLib, dconf, libproxy, NSPR,
 NSS and the WASI libraries. On Arch the WASI packages are
@@ -76,7 +76,7 @@ tests/gecko/window/check.py build/gecko [SCREENSHOT_DIRECTORY]
 
 The check needs Sway, wtype and grim. It starts a private headless Sway with a
 temporary home and profile, then sends real Wayland mouse and keyboard input.
-On Sputnik it verified the following on 2026-12-19.
+On the Linux workstation it verified the following on 2026-12-19.
 
 - Gecko draws a local page inside a Qt Quick item, with QML drawn above it.
 - The Qt process owns the only Wayland window. Its child processes are the
@@ -152,7 +152,7 @@ it runs.
 | Revoked certificates | Gecko downloads these without help. |
 | Phishing and malware sites, dangerous downloads | **Missing.** These come from Google and need an API key, which Foxcult does not have. Nothing warns about such a site or file. |
 
-On 2026-12-19 the check passed on Sputnik: two real trackers loaded until their list arrived
+On 2026-12-19 the check passed on the Linux workstation: two real trackers loaded until their list arrived
 and were then blocked, while an ordinary host was not. A real entry on the downloaded add-on list
 counted as blocked. uBlock Origin was turned off after the check added it to the local copy of
 that list. The same trackers were blocked in Foxcult itself, which was tested by hand.
@@ -167,7 +167,7 @@ tests/gecko/window/features.py build/gecko [UBLOCK_ORIGIN.xpi]
 ```
 
 The check uses a local web server and a small extension from `window/addon`.
-On Sputnik it verified the following on 2026-12-19.
+On the Linux workstation it verified the following on 2026-12-19.
 
 - Tabs in two containers and the default one have separate cookies and
   localStorage. Tabs in the same container share them. All of them appear in
@@ -410,7 +410,7 @@ tests/gecko/window/panes.py build/gecko [SCREENSHOT_DIRECTORY]
 ```
 
 Each pane is a second `CreateChromeTabWindow` in the same engine, drawn by its own
-Qt Quick item. On Sputnik on 2026-12-19 both pages were drawn in one Wayland window,
+Qt Quick item. On the Linux workstation on 2026-12-19 both pages were drawn in one Wayland window,
 and clicks, typing, the wheel, resizing and links reached only the intended pane.
 Closing the Qt window stopped both. Popups, fullscreen and prompts in a pane are
 untested.
@@ -446,7 +446,7 @@ Nothing updates this engine. For each ESR security release
 4. Run `check.py`, `panes.py` and `features.py`, build Foxcult against the new directory and
    run `tests/app.py`.
 
-On Sputnik (20 threads, 31 GB of memory, `JOBS=12`) a full build took 34 minutes while tests ran
+On the Linux workstation (20 threads, 31 GB of memory, `JOBS=12`) a full build took 34 minutes while tests ran
 beside it, and the directory took up 9 GB. Changing one C++ file took about a minute.
 
 ## Still untested

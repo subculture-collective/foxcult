@@ -1,7 +1,7 @@
 # Qualification: install, upgrades and real add-ons
 
 Results for [#78](https://github.com/subculture-collective/foxcult/issues/78), and how to repeat
-them. Run on 2026-12-22 on Sputnik (Dell XPS 15 9520, Intel Iris Xe and an NVIDIA GPU), in a private
+them. Run on 2026-12-22 on the Linux workstation (Dell XPS 15 9520, Intel Iris Xe and an NVIDIA GPU), in a private
 headless Sway with a temporary home. Nothing here was checked on the real desktop.
 
 | What | Version |
