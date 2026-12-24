@@ -6,6 +6,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QFont>
 #include <QGuiApplication>
 #include <QJsonDocument>
@@ -167,7 +168,7 @@ void Theme::read()
 {
     // The watcher forgets what was replaced. The folder above sees a new theme come.
     const QString folder = themeFolder();
-    m_watcher.addPaths({folder + "/..", folder, folder + "/colors.toml"});
+    m_watcher.addPaths({QFileInfo(folder).path(), folder, folder + "/colors.toml"});
     const Colors colors = readColors(folder + "/colors.toml").value_or(Colors());
     const QColor accent = colors.readable(colors.accent, 3, colors.background);
     m_chosen = mix(colors.background, accent, 0.2);

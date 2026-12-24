@@ -11,7 +11,6 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFontDatabase>
-#include <QFontInfo>
 #include <QGuiApplication>
 #include <QImage>
 #include <QJsonDocument>
@@ -20,6 +19,7 @@
 #include <QLoggingCategory>
 #include <QMimeData>
 #include <QSaveFile>
+#include <QScreen>
 #include <QUrl>
 #include <QUuid>
 
@@ -1362,7 +1362,8 @@ void GeckoView::WindowInitialized()
     // The desktop's own, which Theme replaces only for the window.
     const QFont font = QFontDatabase::systemFont(QFontDatabase::GeneralFont);
     commandAddOns({{"command", "usePageFont"}, {"family", font.family()},
-                   {"size", QFontInfo(font).pixelSize()}});
+                   {"size", font.pixelSize() > 0 ? font.pixelSize() : font.pointSizeF()
+                        * QGuiApplication::primaryScreen()->logicalDotsPerInch() / 72}});
     if (!m_reopen || !restoreSession())
         newTab(0);
 }

@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.impl
 import QtQuick.Templates as T
 import Foxcult
 
@@ -24,7 +23,7 @@ T.CheckBox {
             color: control.enabled ? control.palette.highlightedText : control.palette.buttonText
         }
     }
-    contentItem: MnemonicLabel {
+    contentItem: Text { // A page can write it.
         leftPadding: control.indicator.width + control.spacing
         text: control.text
         textFormat: Text.PlainText

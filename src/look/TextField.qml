@@ -17,9 +17,14 @@ T.TextField {
     verticalAlignment: TextInput.AlignVCenter
     T.ContextMenu.menu: Menu {
         palette: control.palette
+        UndoAction { editor: control }
+        RedoAction { editor: control }
+        MenuSeparator {}
         CutAction { editor: control }
         CopyAction { editor: control }
         PasteAction { editor: control }
+        DeleteAction { editor: control }
+        MenuSeparator {}
         SelectAllAction { editor: control }
     }
     PlaceholderText {

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 project(foxcult LANGUAGES C CXX)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Network Quick QuickControls2)
+find_package(Qt6 6.9 REQUIRED COMPONENTS Network Quick QuickControls2)
 find_package(PkgConfig REQUIRED)
 qt_standard_project_setup()
 enable_testing()

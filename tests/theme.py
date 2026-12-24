@@ -119,6 +119,12 @@ with tempfile.TemporaryDirectory(prefix="foxcult-theme-") as scratch:
     with Foxcult() as browser:
         readable("own", browser.until(**OWN, radius=0, font=13, small=11))
     print("PASS a computer without Omarchy gets readable colours")
+    current.mkdir(parents=True)  # As for a moment while Omarchy replaces the theme.
+    with Foxcult() as browser:
+        browser.until(**OWN)
+        change(theme("190b29", "f4ebff", "00ff88", "ff718b", "00ff88", "eea86d"))
+        browser.until(Window="#190b29")
+    print("PASS a theme that comes after the start is followed")
 
     themes = {name: theme(*colors) for name, colors in HARD.items()}
     shipped = {path.parent.name: path.read_text()

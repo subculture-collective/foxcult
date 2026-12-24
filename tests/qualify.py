@@ -206,7 +206,7 @@ def daily():
 
     def sound_button(muted):
         at = pixels("sound")
-        for x in range(762, 778):
+        for x in range(746, 768):
             for y in range(tab(0)[1] - 12, tab(0)[1] + 13):
                 red, green, _ = at(x, y)
                 if (red if muted else green) - (green if muted else red) > 60:

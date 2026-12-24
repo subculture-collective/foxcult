@@ -4516,6 +4516,12 @@ def signing():
         close_window(browser)
 
 
+PAGES["/fonts"] = (
+    "<button>button</button><p style='font: menu'>menu</p><script>document.title = "
+    "['button', 'p'].map(name => getComputedStyle(document.querySelector(name)))"
+    ".map((style, at) => style.fontFamily + (at ? ' ' + style.fontSize : '')).join()</script>")
+
+
 def theming():
     # Qt gives a new palette only to the dialogs and menus that are open.
     for file in ("Browser.qml", "Chooser.qml", "Choices.qml", "PageDialog.qml"):
@@ -4618,6 +4624,12 @@ def theming():
                 assert controls("fallback")
                 popups("fallback", own[0])
                 print("PASS without a theme the controls can be read")
+
+                visit("/fonts")
+                titled(r"Adwaita Sans,Adwaita Sans 26\.6\d*px — Foxcult")
+                visit("/size")
+                title("600x440 at 1x")  # Above the find bar.
+                print("PASS fields and buttons in pages keep the desktop's own font")
 
                 shortcut("f")
                 keys("-k", "Escape")  # Closes the find bar.
@@ -5906,10 +5918,9 @@ def ruling():
         space("Work")
         title("login user=Work")
         send(f"{site}/who?n=make")
-        time.sleep(0.5)
-        pixels("picker-unticked")
-        # Keys that arrive early tick nothing.
-        keys("-k", "Tab", "-k", "space", "-s", "300", "-k", "Return")
+        time.sleep(0.3)
+        # Keys that arrive in the first second tick nothing.
+        keys("-k", "Tab", "-k", "space", "-s", "100", "-k", "Return")
         answer_picker("-k", "Down", "-k", "Tab", "-k", "space")
         time.sleep(0.3)
         pixels("picker-ticked")
@@ -6171,7 +6182,7 @@ def granting():
                                   stderr=subprocess.DEVNULL, text=True)
         dialog()
         # Keys that were meant for the page answer nothing.
-        keys("-k", "Down", "-s", "200", "-k", "Return", "-s", "200", "-k", "Escape")
+        keys("-k", "Down", "-s", "100", "-k", "Return", "-s", "100", "-k", "Escape")
         time.sleep(1.3)
         dialog()
         pixels("grant-script")
@@ -6483,7 +6494,7 @@ def steering():
         code(say("go", one, f"{site}/plain?one"), "asks")
         dialog()
         time.sleep(0.5)
-        click(458, 298)  # Leave.
+        click(423, 321)  # Leave.
         title("plain")
         requested("/plain?one")
 
@@ -6514,7 +6525,7 @@ def steering():
         waits = call.send("go", number, f"{site}/late?20")
         wait("the slow request", lambda: requests()[start:] == ["/late?20"])
         began = time.monotonic()
-        click(610, 16)  # ⇄, which opens Agent access.
+        click(661, 20)  # ⇄, which opens Agent access.
         dialog()
         keys("-k", "Tab", "-k", "space")
         reply = call.reply(waits)

@@ -384,7 +384,7 @@ Window {
                     if (!address.invalid) host.focusPage()
                 }
             }
-            rightPadding: editing ? 144 : 8
+            rightPadding: editing ? Theme.px(134) + 10 : 8
             Label {
                 anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
                 visible: address.editing
@@ -404,7 +404,7 @@ Window {
                     visible: !!look?.icon
                     enabled: look?.enabled ?? false
                     flat: true
-                    checked: page.popup === modelData.id
+                    down: pressed || page.popup === modelData.id
                     width: navigation.height
                     height: navigation.height
                     focusPolicy: Qt.NoFocus
@@ -474,7 +474,6 @@ Window {
             onClicked: page.sidebar = !page.sidebar
             contentItem: Item {
                 Look.Icon {
-                    id: panes
                     x: 0
                     anchors.verticalCenter: parent.verticalCenter
                     name: "sidebar"
@@ -617,9 +616,10 @@ Window {
                     width: 36
                     height: 36
                     flat: true
-                    checked: host.selected?.essential === modelData.id
-                             && (modelData.container < 0
-                                 || modelData.container === host.selected.container)
+                    // Not checked, which a click would change.
+                    down: pressed || host.selected?.essential === modelData.id
+                                     && (modelData.container < 0
+                                         || modelData.container === host.selected.container)
                     focusPolicy: Qt.NoFocus
                     Accessible.name: modelData.name + (own ? " · " + own.name : "")
                     PlainToolTip {
@@ -658,7 +658,6 @@ Window {
                 text: "Spaces"
             }
             BarButton {
-                id: addSpace
                 anchors.right: parent.right
                 width: parent.height
                 height: parent.height
@@ -857,7 +856,8 @@ Window {
                 readonly property bool beside: !!host.split && !isGroup
                     && (host.split.left === modelData.id || host.split.right === modelData.id)
                 color: modelData.active ? theme.selected
-                    : beside || underRows.over === index ? theme.bar : theme.window
+                    : beside || underRows.over === index || close.hovered || sound.hovered
+                        ? theme.bar : theme.window
                 Look.Icon {
                     id: fold
                     visible: row.isGroup
@@ -1337,8 +1337,8 @@ Window {
         property color mark: "transparent"
         // Goes to the site, and returns whether it did.
         property var open
-        width: 120
-        height: 64
+        width: Theme.px(120)
+        height: Theme.px(64)
         topPadding: 10
         Accessible.name: name + (space ? " · " + space : "")
         PlainToolTip {
@@ -1812,7 +1812,7 @@ Window {
                 }
                 visible: number > 0
                 width: parent.width
-                height: narrow ? Math.min(parent.height, wording.height + choices.height + 16) : 56
+                height: narrow ? Math.min(parent.height, wording.height + choices.height + 16) : Theme.px(56)
                 clip: true
                 color: theme.bar
                 border.color: theme.line
@@ -1852,7 +1852,8 @@ Window {
                     id: choices
                     x: ask.narrow ? 8 : ask.width - width - 8
                     y: ask.narrow ? wording.y + wording.height + 4 : (ask.height - height) / 2
-                    width: ask.narrow ? ask.width - 12 : Theme.px((remember.visible ? 118 : 0) + 200)
+                    width: ask.narrow ? ask.width - 12
+                        : (remember.visible ? remember.width + 8 : 0) + 2 * Theme.px(96) + 8
                     spacing: ask.narrow ? 4 : 8
                     CheckBox {
                         id: remember

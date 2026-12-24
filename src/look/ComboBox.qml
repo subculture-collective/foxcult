@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.impl
 import QtQuick.Templates as T
 import QtQuick.Window
 import Foxcult
@@ -26,7 +25,7 @@ T.ComboBox {
         name: "down"
         color: control.palette.buttonText
     }
-    contentItem: MnemonicLabel {
+    contentItem: Text { // It has names in it, in which & is no sign for a key.
         text: control.displayText
         textFormat: Text.PlainText
         font: control.font
