@@ -278,7 +278,7 @@ def ublock():
     command = install(BUILD)
 
     def popup():
-        click(975, 20)
+        click(1014, 20)
         wait("popup", lambda: not near(pixels("popup")(900, 250), (0x57, 0x41, 0x77)))
         time.sleep(3)
 
@@ -350,7 +350,7 @@ def bitwarden():
     filled = f"signin {LOGIN[0]} {LOGIN[1]}"
 
     def popup():
-        click(975, 20)
+        click(1014, 20)
         time.sleep(8)
 
     def shortcut_fills(address):

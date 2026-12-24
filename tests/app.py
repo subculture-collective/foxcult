@@ -758,7 +758,8 @@ def space(name):
 def new_space(name):
     """Create a Space, which opens its first tab."""
     click(784, below(56))  # New Space
-    time.sleep(0.5)
+    dialog()
+    time.sleep(0.3)
     keys(name, "-k", "Return")
     SPACES.insert(-1, name)
     title("")
@@ -767,7 +768,8 @@ def new_space(name):
 def edit_space(name):
     """Open the current Space's editor."""
     click(775, below(88 + 32 * SPACES.index(name)))  # Edit
-    time.sleep(0.5)
+    dialog()
+    time.sleep(0.3)
 
 
 def spaces():
