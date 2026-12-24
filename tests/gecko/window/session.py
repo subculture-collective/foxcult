@@ -147,8 +147,7 @@ def session(*arguments, shots=None, preferences="", command=None, app_id=APP_ID,
                    XDG_CACHE_HOME=str(home / "cache"), SWAYSOCK=str(runtime / "sway.sock"),
                    WLR_BACKENDS="headless", WLR_LIBINPUT_NO_DEVICES="1",
                    DBUS_SESSION_BUS_ADDRESS="disabled:", QT_QPA_PLATFORM="wayland",
-                   # Omarchy's Qt theme sets the font size, on which the places to click depend.
-                   QT_QPA_PLATFORMTHEME="qtengine")
+                   QT_QPA_PLATFORMTHEME="")
         env.update(environment or {})
         compositor = subprocess.Popen(["sway", "-c", config], env=env,
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

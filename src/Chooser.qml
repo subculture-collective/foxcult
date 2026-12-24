@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import Foxcult
 
 // Chooses files inside the window: some to open, or one place to save to. Qt's own file dialog
 // cannot choose more than one file, and the desktop's would be another window.
@@ -118,13 +119,13 @@ Rectangle {
             readonly property string path: chooser.folder.replace(/\/?$/, "/")
                                            + modelData.replace(/\/$/, "")
             width: ListView.view.width
-            height: 32
+            height: Theme.px(32)
             highlighted: chooser.saves ? modelData === name.text : chooser.picked.includes(path)
             focusPolicy: Qt.NoFocus
             contentItem: Text {
                 text: item.modelData
                 textFormat: Text.PlainText
-                color: item.highlighted ? item.palette.highlightedText : item.palette.windowText
+                color: item.palette.windowText
                 verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideMiddle
             }
@@ -132,8 +133,8 @@ Rectangle {
                 // Where the arrow keys are.
                 border.width: item.ListView.isCurrentItem && files.activeFocus ? 1 : 0
                 border.color: item.palette.highlight
-                color: item.highlighted ? item.palette.highlight
-                    : item.hovered ? Qt.alpha(item.palette.windowText, 0.1) : "transparent"
+                color: item.highlighted ? Theme.chosen
+                    : item.hovered ? item.palette.alternateBase : "transparent"
             }
             onClicked: {
                 if (isFolder) chooser.go(path)
@@ -178,7 +179,7 @@ Rectangle {
         id: replace
         palette: chooser.palette
         anchors.centerIn: parent
-        width: Math.min(360, parent.width - 20)
+        width: Math.min(Theme.px(360), parent.width - 20)
         modal: true
         focus: true
         title: "Replace this file?"

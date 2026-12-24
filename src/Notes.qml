@@ -1,4 +1,5 @@
 import QtQuick
+import Foxcult
 
 // The words that a page has shown over itself: why it did not send a form, beside the field, and the
 // title text under the pointer. Both stay inside their page, so that they cannot draw over Foxcult's
@@ -76,7 +77,8 @@ Item {
         width: words.width + 12
         height: words.height + 8
         color: root.palette.toolTipBase
-        border.color: Qt.tint(color, Qt.alpha(root.palette.toolTipText, 0.3))
+        border.color: root.palette.mid
+        radius: Math.min(Theme.radius, 4)
         FontMetrics { id: metrics; font: words.font }
         Text {
             id: words

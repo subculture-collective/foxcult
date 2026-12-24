@@ -2,6 +2,7 @@ import QtCore
 import QtQuick
 import QtQuick.Controls
 import Foxcult
+import Foxcult.Look as Look
 
 Window {
     id: host
@@ -19,22 +20,20 @@ Window {
                                      yellow: "#ffcb00", orange: "#ff9f00", red: "#ff613d",
                                      pink: "#ff4bda", purple: "#af51f5", violet: "#764edd",
                                      gray: "#7c7c7d" })
-    // The colours of Foxcult's own parts, made from the desktop's Qt palette. Omarchy sets that
-    // from its theme, and a new theme changes them at once. Qt gives a new palette only to the
-    // dialogs and menus that are open, so each of them takes the window's.
+    // The colours of Foxcult's own parts, which Theme makes from the desktop's theme. A new theme
+    // changes them at once. Qt gives a new palette only to the dialogs and menus that are open, so
+    // each of them takes the window's.
     QtObject {
         id: theme
         readonly property color window: host.palette.window
         readonly property color text: host.palette.windowText
         readonly property color accent: host.palette.highlight
-        readonly property color faint: Qt.tint(window, Qt.alpha(text, 0.85))
-        readonly property color line: Qt.tint(window, Qt.alpha(text, 0.3))
-        readonly property color bar: Qt.tint(window, Qt.alpha(text, 0.08))
-        readonly property color selected: Qt.tint(window, Qt.alpha(accent, 0.2))
-        // The palette has none for these.
-        readonly property bool dark: window.hslLightness < 0.5
-        readonly property color bad: dark ? "#f88787" : "#b3261e"
-        readonly property color good: dark ? "#9ece6a" : "#1b5e20"
+        readonly property color faint: host.palette.placeholderText
+        readonly property color line: host.palette.mid
+        readonly property color bar: host.palette.alternateBase
+        readonly property color selected: Theme.chosen
+        readonly property color bad: Theme.bad
+        readonly property color good: Theme.good
     }
 
     // Downloads that the user has answered, newest first.
@@ -290,35 +289,54 @@ Window {
     Row {
         id: navigation
         width: parent.width
-        height: visible ? 40 : 0
+        height: visible ? Theme.px(40) : 0
         visible: !host.filled
         enabled: host.tabId > 0
 
-        component NavigationButton: Button {
+        component BarButton: Button {
+            id: barButton
+            property string symbol
+            property string hint: Accessible.name
+            flat: true
+            width: navigation.height
             height: navigation.height
-            width: 80
             focusPolicy: Qt.NoFocus
+            contentItem: Item {
+                Look.Icon {
+                    anchors.centerIn: parent
+                    name: barButton.symbol
+                    color: barButton.highlighted ? Theme.good : barButton.palette.buttonText
+                }
+            }
+            PlainToolTip {
+                text: barButton.hint
+                visible: barButton.hovered && text !== "" && !host.covered()
+            }
         }
-        NavigationButton {
-            text: "Back"
+        BarButton {
+            symbol: "back"
+            Accessible.name: "Back"
             enabled: host.selected?.canGoBack ?? false
             onClicked: { host.focusPage(); page.back(host.tabId) }
         }
-        NavigationButton {
-            text: "Forward"
+        BarButton {
+            symbol: "forward"
+            Accessible.name: "Forward"
             enabled: host.selected?.canGoForward ?? false
             onClicked: { host.focusPage(); page.forward(host.tabId) }
         }
-        NavigationButton {
-            text: "Reload"
+        BarButton {
+            symbol: "reload"
+            Accessible.name: "Reload"
             onClicked: { host.focusPage(); page.reload(host.tabId) }
         }
         TextField {
             id: address
-            width: Math.max(0, navigation.width - 240 - buttons.width - toggle.width - tools.width
+            width: Math.max(0, navigation.width - 3 * navigation.height - buttons.width - toggle.width - tools.width
                                - (showDownloads.visible ? showDownloads.width : 0)
                                - (showAgents.visible ? showAgents.width : 0))
-            height: navigation.height
+            anchors.verticalCenter: parent.verticalCenter
+            height: navigation.height - 10
             property bool editing: false
             property bool invalid: false
             // The text sent to the engine to resolve, until its answer comes or the user moves on.
@@ -385,8 +403,8 @@ Window {
                     readonly property var look: page.buttons[modelData.id]
                     visible: !!look?.icon
                     enabled: look?.enabled ?? false
-                    hoverEnabled: true // Some desktop themes turn this off.
-                    highlighted: page.popup === modelData.id
+                    flat: true
+                    checked: page.popup === modelData.id
                     width: navigation.height
                     height: navigation.height
                     focusPolicy: Qt.NoFocus
@@ -414,7 +432,7 @@ Window {
                         anchors { right: parent.right; bottom: parent.bottom; margins: 3 }
                         width: Math.min(parent.width - 6, Math.max(height, badge.implicitWidth + 6))
                         height: 14
-                        radius: 3
+                        radius: Math.min(3, Theme.radius)
                         color: addOnButton.look?.badgeColor ?? "transparent"
                         Text {
                             id: badge
@@ -431,67 +449,70 @@ Window {
                 }
             }
         }
-        Button {
+        BarButton {
             id: showDownloads
             visible: host.downloaded.length > 0
-            width: navigation.height
-            height: navigation.height
-            hoverEnabled: true // Some desktop themes turn this off.
-            focusPolicy: Qt.NoFocus
-            text: "↓"
-            font.pixelSize: 18
+            symbol: "download"
             highlighted: host.downloaded.some(download => download.state === "running")
             Accessible.name: "Downloads"
-            PlainToolTip {
-                text: showDownloads.Accessible.name
-                visible: showDownloads.hovered
-            }
             onClicked: downloads.open()
         }
-        Button {
+        BarButton {
             id: showAgents
             visible: agents.grants.length > 0
-            width: navigation.height
-            height: navigation.height
-            hoverEnabled: true
-            focusPolicy: Qt.NoFocus
-            text: "⇄"
-            font.pixelSize: 18
+            symbol: "agents"
             highlighted: true
             Accessible.name: "Programs that use your tabs"
-            PlainToolTip {
-                text: showAgents.Accessible.name
-                visible: showAgents.hovered
-            }
             onClicked: agentAccess.open()
         }
-        Button {
+        // Also says which Space is showing, because the sidebar can be hidden.
+        BarButton {
             id: toggle
-            height: navigation.height
-            focusPolicy: Qt.NoFocus
-            checkable: true
-            checked: !page.sidebar
-            onToggled: page.sidebar = !checked
-            text: (checked ? "Show tabs" : "Hide tabs") + " · " + host.plain(host.space.name)
+            width: shownSpace.x + shownSpace.width + 12
+            Accessible.name: (page.sidebar ? "Hide" : "Show") + " tabs · " + host.space.name
+            hint: page.sidebar ? "Hide tabs" : "Show tabs"
+            onClicked: page.sidebar = !page.sidebar
+            contentItem: Item {
+                Look.Icon {
+                    id: panes
+                    x: 0
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "sidebar"
+                    color: toggle.palette.buttonText
+                }
+            }
+            Text {
+                id: shownSpace
+                anchors.verticalCenter: parent.verticalCenter
+                x: Theme.px(16) + 20
+                width: Math.min(implicitWidth, 160)
+                text: host.space.name
+                textFormat: Text.PlainText
+                color: theme.text
+                elide: Text.ElideRight
+            }
         }
-        Button {
+        BarButton {
             id: tools
-            width: navigation.height
-            height: navigation.height
-            focusPolicy: Qt.NoFocus
-            text: "☰"
+            symbol: "menu"
             Accessible.name: "Menu"
             onClicked: toolMenu.popup(tools, 0, height)
             // An add-on's update waits for the user.
             Rectangle {
                 visible: addOns.updates.length > 0
-                anchors { right: parent.right; top: parent.top; margins: 6 }
+                anchors { right: parent.right; top: parent.top; margins: 8 }
                 width: 8
                 height: 8
                 radius: 4
-                color: "#ff9f00"
+                color: Theme.warning
             }
         }
+    }
+    Rectangle {
+        anchors { left: parent.left; right: parent.right; bottom: navigation.bottom }
+        visible: navigation.visible
+        height: 1
+        color: theme.line
     }
 
     // Names can come from sites and add-ons. Qt's own tooltip would show markup in them and load
@@ -507,6 +528,13 @@ Window {
             color: tip.palette.toolTipText
             elide: Text.ElideRight
         }
+    }
+
+    // Above a list.
+    component Heading: Label {
+        textFormat: Text.PlainText
+        color: theme.faint
+        font { pixelSize: Theme.small; letterSpacing: 1; capitalization: Font.AllUppercase }
     }
 
     component SiteIcon: Item {
@@ -532,7 +560,7 @@ Window {
         Rectangle {
             anchors.fill: parent
             visible: !siteIcon.loading && !siteIcon.source && letter.text !== ""
-            radius: 3
+            radius: Math.min(3, Theme.radius)
             color: theme.line
             Text {
                 id: letter
@@ -540,7 +568,7 @@ Window {
                 text: (/^https?:\/\/(?:www\.)?([^/])/.exec(siteIcon.url)?.[1] ?? "").toUpperCase()
                 textFormat: Text.PlainText
                 color: theme.text
-                font.pixelSize: 11
+                font.pixelSize: Theme.small
             }
         }
     }
@@ -549,8 +577,33 @@ Window {
         id: sidebar
         anchors { top: navigation.bottom; right: parent.right; bottom: parent.bottom }
         visible: page.sidebar && !host.filled
-        width: visible ? Math.min(236, host.width * 0.25) : 0
+        width: visible ? Math.min(Theme.px(236), host.width * 0.25) : 0
         color: theme.window
+        // A row to click that is not one of a list.
+        component SideRow: Button {
+            id: sideRow
+            property string symbol
+            width: parent.width
+            height: visible ? Theme.px(32) : 0
+            flat: true
+            focusPolicy: Qt.NoFocus
+            contentItem: Item {
+                Look.Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: -2
+                    name: sideRow.symbol
+                    color: sideRowText.color
+                }
+                Label {
+                    id: sideRowText
+                    anchors { left: parent.left; leftMargin: Theme.px(16) + 6; right: parent.right
+                              verticalCenter: parent.verticalCenter }
+                    text: sideRow.text
+                    color: sideRow.enabled ? theme.faint : sideRow.palette.buttonText
+                    elide: Text.ElideRight
+                }
+            }
+        }
         Flow {
             id: essentials
             width: parent.width
@@ -563,10 +616,10 @@ Window {
                         : host.spaces.find(space => space.container === modelData.container)
                     width: 36
                     height: 36
-                    hoverEnabled: true // Some desktop themes turn this off.
-                    highlighted: host.selected?.essential === modelData.id
-                                 && (modelData.container < 0
-                                     || modelData.container === host.selected.container)
+                    flat: true
+                    checked: host.selected?.essential === modelData.id
+                             && (modelData.container < 0
+                                 || modelData.container === host.selected.container)
                     focusPolicy: Qt.NoFocus
                     Accessible.name: modelData.name + (own ? " · " + own.name : "")
                     PlainToolTip {
@@ -584,7 +637,7 @@ Window {
                     Rectangle {
                         visible: essential.own !== undefined
                         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-                        height: 5
+                        height: 3
                         color: host.colors[essential.own?.color] ?? "#7c7c7d"
                     }
                     onClicked: host.openEssential(modelData)
@@ -595,9 +648,28 @@ Window {
                 }
             }
         }
+        Item {
+            id: spacesTitle
+            anchors.top: essentials.bottom
+            width: parent.width
+            height: Theme.px(32)
+            Heading {
+                anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
+                text: "Spaces"
+            }
+            BarButton {
+                id: addSpace
+                anchors.right: parent.right
+                width: parent.height
+                height: parent.height
+                symbol: "plus"
+                Accessible.name: "New Space"
+                onClicked: spaceEditor.edit({ container: 0, name: "", color: "blue" })
+            }
+        }
         Column {
             id: spaceList
-            anchors.top: essentials.bottom
+            anchors.top: spacesTitle.bottom
             width: parent.width
             Repeater {
                 // Something else, such as an add-on, can select a tab in an archived Space.
@@ -608,12 +680,12 @@ Window {
                     required property var modelData
                     readonly property bool current: host.space.container === modelData.container
                     width: spaceList.width
-                    height: 36
+                    height: Theme.px(32)
                     text: host.plain(contentItem.text)
-                    highlighted: current
+                    leftPadding: 12
+                    flat: true
                     focusPolicy: Qt.NoFocus
                     contentItem: Label {
-                        leftPadding: 6
                         rightPadding: edit.visible ? edit.width : 0
                         // First, so a long name cannot hide it.
                         text: (spaceButton.modelData.missing ? "Missing: " : "") + spaceButton.modelData.name
@@ -621,6 +693,9 @@ Window {
                         font.bold: spaceButton.current // Not by its colour alone.
                         elide: Text.ElideRight
                         verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        color: spaceButton.current || spaceButton.hovered ? theme.bar : "transparent"
                     }
                     onClicked: if (!current) host.openSpace(modelData.container)
                     // Unassigned is no Space, so it has no layouts.
@@ -631,7 +706,7 @@ Window {
                     }
                     Rectangle {
                         anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
-                        width: 5
+                        width: 3
                         color: host.colors[spaceButton.modelData.color] ?? "transparent"
                     }
                     ToolButton {
@@ -650,23 +725,13 @@ Window {
                 }
             }
         }
-        Button {
-            id: addSpace
-            anchors.top: spaceList.bottom
-            width: parent.width
-            text: "+ New Space"
-            focusPolicy: Qt.NoFocus
-            onClicked: spaceEditor.edit({ container: 0, name: "", color: "blue" })
-        }
-        Button {
+        SideRow {
             id: archive
             readonly property var hidden: page.spaces.filter(space => space.archived)
-            anchors.top: addSpace.bottom
-            width: parent.width
-            height: visible ? implicitHeight : 0
+            anchors.top: spaceList.bottom
             visible: hidden.length > 0
+            symbol: "down"
             text: `Archived · ${hidden.length}`
-            focusPolicy: Qt.NoFocus
             onClicked: archivedSpaces.popup(archive, 0, archive.height)
             Menu {
                 id: archivedSpaces
@@ -685,13 +750,19 @@ Window {
                 }
             }
         }
-        Button {
-            id: create
+        Rectangle {
+            id: ruler
             anchors.top: archive.bottom
             width: parent.width
+            height: 1
+            color: theme.line
+        }
+        SideRow {
+            id: create
+            anchors.top: ruler.bottom
             enabled: !host.space.missing
-            text: enabled ? "+ New tab" : "Container missing"
-            focusPolicy: Qt.NoFocus
+            symbol: "plus"
+            text: enabled ? "New tab" : "Container missing"
             onClicked: host.openTab(host.space.container)
         }
         ListView {
@@ -730,7 +801,7 @@ Window {
                 shown = rows[selected].id
                 positionViewAtIndex(selected, ListView.Contain)
             }
-            function heightOf(row) { return row.id ? 56 : 32 }
+            function heightOf(row) { return Theme.px(row.id ? 48 : 32) }
             // The row after the last one is the end of the list, outside any group.
             function canMove(tab, row = {}) {
                 return tab.id !== row.id && !tab.pinned === !row.pinned
@@ -786,13 +857,21 @@ Window {
                 readonly property bool beside: !!host.split && !isGroup
                     && (host.split.left === modelData.id || host.split.right === modelData.id)
                 color: modelData.active ? theme.selected
-                    : isGroup || beside ? theme.bar : theme.window
+                    : beside || underRows.over === index ? theme.bar : theme.window
+                Look.Icon {
+                    id: fold
+                    visible: row.isGroup
+                    anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
+                    width: Theme.px(12)
+                    height: width
+                    name: row.modelData.collapsed ? "forward" : "down"
+                    color: theme.faint
+                }
                 Text {
                     visible: row.isGroup
-                    anchors { left: parent.left; right: parent.right; margins: 8
+                    anchors { left: fold.right; right: parent.right; margins: 8
                               verticalCenter: parent.verticalCenter }
-                    text: (row.modelData.collapsed ? "▸ " : "▾ ")
-                          + `${row.modelData.title} · ${row.modelData.count}`
+                    text: `${row.modelData.title} · ${row.modelData.count}`
                     textFormat: Text.PlainText
                     color: theme.text
                     elide: Text.ElideRight
@@ -806,7 +885,7 @@ Window {
                 }
                 SiteIcon {
                     id: icon
-                    anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
+                    anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
                     visible: !row.isGroup
                     source: row.modelData.icon ?? ""
                     url: row.modelData.url ?? ""
@@ -827,7 +906,7 @@ Window {
                         text: (row.modelData.pinned ? "Pinned · " : "") + row.modelData.url
                         textFormat: Text.PlainText
                         color: theme.faint
-                        font.pixelSize: 11
+                        font.pixelSize: Theme.small
                         elide: Text.ElideRight
                     }
                 }
@@ -839,34 +918,36 @@ Window {
                     height: 3
                     color: theme.accent
                 }
-                ToolButton {
+                BarButton {
                     id: sound
                     readonly property bool muted: row.modelData.muted ?? false
                     visible: muted || (row.modelData.playing ?? false)
-                    width: visible ? implicitWidth : 0
+                    width: visible ? 26 : 0
+                    height: 26
                     anchors { right: close.left; verticalCenter: parent.verticalCenter }
-                    text: "♪"
-                    font.pixelSize: 18
-                    font.strikeout: muted
+                    symbol: muted ? "muted" : "sound"
                     palette.buttonText: muted ? theme.bad : theme.good
                     Accessible.name: muted ? "Unmute tab" : "Mute tab"
-                    focusPolicy: Qt.NoFocus
                     onClicked: page.muteTab(row.modelData.id, !muted)
                 }
-                ToolButton {
+                BarButton {
                     id: close
                     visible: !row.modelData.pinned && !row.isGroup
-                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                    text: "×"
-                    palette.buttonText: theme.text
+                    width: 26
+                    height: 26
+                    anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
+                    symbol: "close"
+                    palette.buttonText: hovered ? theme.text : theme.faint
                     Accessible.name: "Close tab"
-                    focusPolicy: Qt.NoFocus
                     onClicked: page.closeTab(row.modelData.id)
                 }
             }
             // One area behind all rows, because a row is made again whenever a tab changes and goes
             // away when it scrolls out of view.
             MouseArea {
+                id: underRows
+                readonly property int over: containsMouse && list.from < 0 ? rowAt(mouseY) : -1
+                hoverEnabled: true
                 property var pressedTab
                 property string pressedGroup
                 property bool collapsed
@@ -1079,6 +1160,13 @@ Window {
         }
     }
 
+    Rectangle {
+        anchors { left: sidebar.left; top: sidebar.top; bottom: sidebar.bottom }
+        visible: sidebar.visible
+        width: 1
+        color: theme.line
+    }
+
     Menu {
         id: toolMenu
         palette: host.palette
@@ -1252,7 +1340,6 @@ Window {
         width: 120
         height: 64
         topPadding: 10
-        hoverEnabled: true // Some desktop themes turn this off.
         Accessible.name: name + (space ? " · " + space : "")
         PlainToolTip {
             text: choice.Accessible.name
@@ -1279,7 +1366,7 @@ Window {
         }
         Rectangle {
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-            height: 5
+            height: 3
             color: choice.mark
         }
     }
@@ -1308,10 +1395,9 @@ Window {
                 id: sites
                 width: parent.width
                 spacing: 12
-                Label {
+                Heading {
                     visible: page.essentials.length > 0
                     text: "Essentials"
-                    font.bold: true
                 }
                 Flow {
                     width: parent.width
@@ -1331,13 +1417,11 @@ Window {
                         }
                     }
                 }
-                Label {
+                Heading {
                     width: parent.width
                     visible: blankPage.pinned.length > 0
                     text: "Pinned in " + host.space.name
-                    textFormat: Text.PlainText
                     elide: Text.ElideRight
-                    font.bold: true
                 }
                 Flow {
                     width: parent.width
@@ -1373,8 +1457,8 @@ Window {
         visible: host.filled && notice.running
         anchors { horizontalCenter: page.horizontalCenter; top: page.top; topMargin: 24 }
         width: Math.min(filler.implicitWidth + 40, page.width - 20)
-        height: 44
-        radius: 6
+        height: Theme.px(44)
+        radius: Theme.radius
         color: theme.bar
         border.color: theme.line
         // A long name loses its start, so the part that says whose site it is stays.
@@ -1417,8 +1501,9 @@ Window {
         onLoadingChanged: if (loading) result = {} // It was about the page before.
         visible: tab > 0
         anchors { left: parent.left; right: sidebar.left; bottom: parent.bottom }
-        height: 40
-        color: theme.bar
+        height: Theme.px(40)
+        color: theme.window
+        Rectangle { width: parent.width; height: 1; color: theme.line }
         Connections {
             target: page
             function onFound(result) {
@@ -1427,7 +1512,7 @@ Window {
         }
         TextField {
             id: findText
-            anchors { left: parent.left; leftMargin: 4; verticalCenter: parent.verticalCenter }
+            anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
             width: Math.min(260, parent.width - matches.width - findButtons.width - 24)
             placeholderText: "Find in page"
             onTextEdited: {
@@ -1447,7 +1532,7 @@ Window {
         Label {
             id: matches
             anchors { left: findText.right; leftMargin: 8; verticalCenter: parent.verticalCenter }
-            width: 110
+            width: Theme.px(110)
             // Gecko stops counting at 1000.
             text: !findText.text ? "" : findBar.result.missing ? "Not found"
                 : findBar.result.total > 0 ? `${findBar.result.current} of ${findBar.result.total}`
@@ -1470,11 +1555,12 @@ Window {
                 focusPolicy: Qt.NoFocus
                 onClicked: findBar.find(true, false)
             }
-            Button {
-                text: "×"
+            BarButton {
+                symbol: "close"
                 width: height
+                height: Theme.px(28)
                 Accessible.name: "Close"
-                focusPolicy: Qt.NoFocus
+                hint: "" // It would cover the button.
                 onClicked: {
                     findBar.close()
                     host.focusPage()
@@ -1543,7 +1629,7 @@ Window {
                         horizontalAlignment: Text.AlignHCenter
                         text: "This page stopped working."
                         wrapMode: Text.Wrap
-                        font.pixelSize: 18
+                        font.pixelSize: Theme.px(18)
                     }
                     Button {
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -1601,7 +1687,7 @@ Window {
                         Passage {
                             text: "This connection is not secure"
                             color: theme.bad
-                            font.pixelSize: 18
+                            font.pixelSize: Theme.px(18)
                         }
                         // A long name loses its start, so the part that says whose site it is stays.
                         Passage {
@@ -1710,7 +1796,7 @@ Window {
                     file: [asked?.multiple ? "wants files." : "wants a file.", "Choose…", "Cancel"],
                 })[asked?.kind] ?? ["", "", ""]
                 // A narrow half has the answers below the question.
-                readonly property bool narrow: width < 480
+                readonly property bool narrow: width < Theme.px(480)
                 function answer(yes) {
                     const command = { command: "answerQuestion", number, yes,
                                       remember: remember.visible && remember.checked }
@@ -1766,23 +1852,25 @@ Window {
                     id: choices
                     x: ask.narrow ? 8 : ask.width - width - 8
                     y: ask.narrow ? wording.y + wording.height + 4 : (ask.height - height) / 2
-                    width: ask.narrow ? ask.width - 12 : (remember.visible ? 118 : 0) + 176
+                    width: ask.narrow ? ask.width - 12 : Theme.px((remember.visible ? 118 : 0) + 200)
                     spacing: ask.narrow ? 4 : 8
                     CheckBox {
                         id: remember
                         visible: !["stuck", "file"].includes(ask.asked?.kind)
-                        width: 110
+                        width: Theme.px(110)
                         text: "Remember"
                         focusPolicy: Qt.NoFocus
                     }
                     Button {
-                        width: ask.narrow ? 76 : 84
+                        width: Theme.px(ask.narrow ? 80 : 96)
+                        horizontalPadding: ask.narrow ? 4 : 10
                         text: ask.words[2]
                         focusPolicy: Qt.NoFocus
                         onClicked: ask.answer(false)
                     }
                     Button {
-                        width: ask.narrow ? 76 : 84
+                        width: Theme.px(ask.narrow ? 80 : 96)
+                        horizontalPadding: ask.narrow ? 4 : 10
                         enabled: !settle.running
                         text: ask.words[1]
                         focusPolicy: Qt.NoFocus
@@ -1889,7 +1977,7 @@ Window {
             function onHistoryFound(result) { suggestions.found = result }
         }
         visible: rows.length > 0
-        width: Math.min(page.width, Math.max(address.width, 480))
+        width: Math.min(page.width, Math.max(480, Math.min(address.width, page.width - address.x)))
         x: Math.min(address.x, page.width - width)
         y: page.y
         height: Math.min(rowList.contentHeight + 2, page.height)
@@ -1906,7 +1994,7 @@ Window {
                 required property var modelData
                 required property int index
                 width: ListView.view.width
-                height: 44
+                height: Theme.px(44)
                 color: index === suggestions.at ? theme.selected
                     : pointer.containsMouse ? theme.bar : theme.window
                 SiteIcon {
@@ -1930,7 +2018,7 @@ Window {
                         text: suggestion.modelData.url
                         textFormat: Text.PlainText
                         color: theme.faint
-                        font.pixelSize: 11
+                        font.pixelSize: Theme.small
                         elide: Text.ElideRight
                     }
                 }
@@ -2006,7 +2094,7 @@ Window {
         // Keep the text while the dialog closes.
         property var shown: ({})
         anchors.centerIn: parent
-        width: Math.min(420, parent.width - 40)
+        width: Math.min(Theme.px(420), parent.width - 40)
         modal: true
         focus: true
         closePolicy: Popup.CloseOnEscape
@@ -2086,7 +2174,7 @@ Window {
         id: downloads
         palette: host.palette
         anchors.centerIn: parent
-        width: Math.min(520, parent.width - 40)
+        width: Math.min(Theme.px(520), parent.width - 40)
         height: Math.min(420, parent.height - 40)
         modal: true
         focus: true
@@ -2121,13 +2209,13 @@ Window {
                               : ({ done: "Saved", failed: "Failed",
                                    cancelled: "Cancelled" })[entry.file.state] ?? ""
                         textFormat: Text.PlainText
-                        font.pixelSize: 11
+                        font.pixelSize: Theme.small
                         elide: Text.ElideRight
                     }
                 }
                 Button {
                     id: act
-                    width: 110
+                    width: Theme.px(110)
                     opacity: entry.file.state === "running" || entry.file.state === "done" ? 1 : 0
                     enabled: opacity > 0
                     text: entry.file.state === "done" ? "Open folder" : "Cancel"
@@ -2271,7 +2359,7 @@ Window {
         parent: host.split && [host.split.left, host.split.right].includes(page.leavePrompt.tab)
             ? leaving : host.contentItem
         anchors.centerIn: parent
-        width: Math.min(420, parent.width - 12)
+        width: Math.min(Theme.px(420), parent.width - 12)
         modal: true
         focus: true
         closePolicy: Popup.CloseOnEscape
@@ -2318,7 +2406,7 @@ Window {
         // These wait here until the user looks. Other questions open by themselves.
         readonly property var updates: prompts.filter(prompt => prompt.kind === "update")
         anchors.centerIn: parent
-        width: Math.min(520, parent.width - 40)
+        width: Math.min(Theme.px(520), parent.width - 40)
         height: Math.min(480, parent.height - 40)
         modal: true
         focus: true
@@ -2350,7 +2438,7 @@ Window {
                         text: `${addOn.modelData.version} · `
                               + (addOn.modelData.problem || (addOn.modelData.active ? "On" : "Off"))
                         textFormat: Text.PlainText
-                        font.pixelSize: 11
+                        font.pixelSize: Theme.small
                         elide: Text.ElideRight
                     }
                 }
@@ -2467,7 +2555,7 @@ Window {
             function onSpaceChanged() { if (steady.running) choice.start() }
         }
         anchors.centerIn: parent
-        width: Math.min(420, parent.width - 40)
+        width: Math.min(Theme.px(420), parent.width - 40)
         modal: true
         focus: true
         closePolicy: steady.running ? Popup.NoAutoClose : Popup.CloseOnEscape
@@ -2530,7 +2618,7 @@ Window {
                     onClicked: linkPicker.choose(modelData.container)
                     Rectangle {
                         anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
-                        width: 5
+                        width: 3
                         color: host.colors[destination.modelData.color] ?? "transparent"
                     }
                 }
@@ -2575,7 +2663,7 @@ Window {
         id: siteRules
         palette: host.palette
         anchors.centerIn: parent
-        width: Math.min(520, parent.width - 40)
+        width: Math.min(Theme.px(520), parent.width - 40)
         height: Math.min(420, parent.height - 40)
         modal: true
         focus: true
@@ -2628,7 +2716,7 @@ Window {
                 }
                 ComboBox {
                     id: rulePlace
-                    width: 180
+                    width: Theme.px(180)
                     textRole: "name"
                     displayText: currentText.replace(/&&/g, "&")
                     Accessible.name: `Space for ${ruleRow.rule.host}`
@@ -2644,7 +2732,7 @@ Window {
                 }
                 Button {
                     id: removeRule
-                    width: 90
+                    width: Theme.px(90)
                     text: "Remove"
                     Accessible.name: `Remove the rule for ${ruleRow.rule.host}`
                     onClicked: siteRules.remove(ruleRow.index)
@@ -2724,7 +2812,7 @@ Window {
         }
         onActiveFocusChanged: if (activeFocus) still.restart()
         anchors.centerIn: parent
-        width: Math.min(420, parent.width - 40)
+        width: Math.min(Theme.px(420), parent.width - 40)
         modal: true
         focus: true
         closePolicy: still.running ? Popup.NoAutoClose : Popup.CloseOnEscape
@@ -2803,7 +2891,7 @@ Window {
         id: agentAccess
         palette: host.palette
         anchors.centerIn: parent
-        width: Math.min(520, parent.width - 40)
+        width: Math.min(Theme.px(520), parent.width - 40)
         height: Math.min(420, parent.height - 40)
         modal: true
         focus: true
@@ -2869,7 +2957,7 @@ Window {
                 }
                 Button {
                     id: revoke
-                    width: 90
+                    width: Theme.px(90)
                     text: "Revoke"
                     Accessible.name: `Revoke what ${grantRow.modelData.name} may use`
                     onClicked: agents.revoke(grantRow.modelData.number)
@@ -2897,7 +2985,7 @@ Window {
             open()
         }
         anchors.centerIn: parent
-        width: Math.min(360, parent.width - 40)
+        width: Math.min(Theme.px(360), parent.width - 40)
         modal: true
         focus: true
         title: container ? "Edit Space" : "New Space"
@@ -2921,7 +3009,7 @@ Window {
                 onAccepted: if (save.enabled) spaceEditor.accept()
             }
             Row {
-                spacing: 6
+                spacing: 5
                 Repeater {
                     model: Object.keys(host.colors)
                     Button {
@@ -2997,7 +3085,7 @@ Window {
             open()
         }
         anchors.centerIn: parent
-        width: Math.min(360, parent.width - 40)
+        width: Math.min(Theme.px(360), parent.width - 40)
         modal: true
         focus: true
         title: essential ? "Edit Essential" : "New Essential"
@@ -3091,7 +3179,7 @@ Window {
             open()
         }
         anchors.centerIn: parent
-        width: Math.min(360, parent.width - 40)
+        width: Math.min(Theme.px(360), parent.width - 40)
         modal: true
         focus: true
         title: "Save layout"
@@ -3132,7 +3220,7 @@ Window {
             }
         }
         anchors.centerIn: parent
-        width: Math.min(420, parent.width - 40)
+        width: Math.min(Theme.px(420), parent.width - 40)
         height: Math.min(implicitHeight, parent.height - 40)
         modal: true
         focus: true
@@ -3169,7 +3257,7 @@ Window {
             open()
         }
         anchors.centerIn: parent
-        width: Math.min(360, parent.width - 40)
+        width: Math.min(Theme.px(360), parent.width - 40)
         modal: true
         focus: true
         title: group ? "Rename group" : "New group"
@@ -3217,7 +3305,7 @@ Window {
             }
         }
         anchors.centerIn: parent
-        width: Math.min(420, parent.width - 40)
+        width: Math.min(Theme.px(420), parent.width - 40)
         modal: true
         focus: true
         title: "Site permissions"
@@ -3282,7 +3370,7 @@ Window {
             open()
         }
         anchors.centerIn: parent
-        width: Math.min(360, parent.width - 40)
+        width: Math.min(Theme.px(360), parent.width - 40)
         modal: true
         focus: true
         title: space.missing ? "Repair this Space?" : "Open this Space again?"
@@ -3332,7 +3420,7 @@ Window {
         palette: host.palette
         property var addOn: ({})
         anchors.centerIn: parent
-        width: Math.min(420, parent.width - 40)
+        width: Math.min(Theme.px(420), parent.width - 40)
         modal: true
         focus: true
         title: "Remove this add-on?"
@@ -3366,7 +3454,7 @@ Window {
         // Keep the text while the dialog closes.
         property var shown: ({})
         anchors.centerIn: parent
-        width: Math.min(460, parent.width - 40)
+        width: Math.min(Theme.px(460), parent.width - 40)
         height: Math.min(implicitHeight, parent.height - 40)
         modal: true
         focus: true

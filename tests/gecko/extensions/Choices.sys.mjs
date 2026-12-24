@@ -268,6 +268,16 @@ Services.prefs.getDefaultBranch("").setBoolPref("browser.formfill.enable", false
 // Off by default outside Nightly, and without it Gecko asks a XUL service that is not there.
 Services.prefs.getDefaultBranch("").setBoolPref("dom.forms.html_color_picker.enabled", true);
 
+// Gecko would give fields and buttons in pages the font of Foxcult's own window.
+commands.usePageFont = async ({ family, size }) => {
+  const defaults = Services.prefs.getDefaultBranch("ui.font.");
+  for (const use of ["caption", "icon", "menu", "message-box", "small-caption", "status-bar",
+                     "-moz-pull-down-menu", "-moz-button", "-moz-list", "-moz-field"]) {
+    defaults.setCharPref(`${use}.size`, String(size));
+    defaults.setStringPref(use, `"${family}"`);
+  }
+};
+
 const ACTORS = "chrome://foxcult/content/Choices.sys.mjs";
 for (const [name, child, events] of [
   ["Select", "chrome://foxcult/content/ChoicesChild.sys.mjs",

@@ -1,14 +1,14 @@
 #include "agents.h"
-#include "colors.h"
 #include "geckoview.h"
 #include "instance.h"
 #include "problem.h"
 #include "profile.h"
+#include "theme.h"
 
 #include <clocale>
 #include <cstdio>
 
-#include <QApplication>
+#include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QTimer>
@@ -21,8 +21,6 @@ public:
     { }
     bool eventFilter(QObject *, QEvent *event) override
     {
-        if (event->type() == QEvent::ThemeChange)
-            useReadableColors();
         if (event->type() != QEvent::Close)
             return false;
         // Gecko has to stop before the window goes away.
@@ -54,10 +52,9 @@ int main(int argc, char **argv)
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     // Read first, because Qt takes it away once it has a window.
     const QByteArray token = qgetenv("XDG_ACTIVATION_TOKEN");
-    // Omarchy's Qt theme, qtengine 0.2.4, tells only this kind of application about a new theme.
-    QApplication app(argc, argv);
+    QGuiApplication app(argc, argv);
     app.setDesktopFileName("foxcult");
-    useReadableColors();
+    Theme::follow(&app);
     auto options = app.arguments().mid(1);
     const bool disposable = options.value(0) == "--disposable";
     if (disposable)

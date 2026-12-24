@@ -10,6 +10,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontDatabase>
+#include <QFontInfo>
 #include <QGuiApplication>
 #include <QImage>
 #include <QJsonDocument>
@@ -1357,6 +1359,10 @@ void GeckoView::WindowInitialized()
     m_delivering = m_window->SetPlatformFrameDeliveryEnabled(true);
     if (!m_delivering)
         qWarning("Gecko did not start drawing");
+    // The desktop's own, which Theme replaces only for the window.
+    const QFont font = QFontDatabase::systemFont(QFontDatabase::GeneralFont);
+    commandAddOns({{"command", "usePageFont"}, {"family", font.family()},
+                   {"size", QFontInfo(font).pixelSize()}});
     if (!m_reopen || !restoreSession())
         newTab(0);
 }

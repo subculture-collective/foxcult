@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import Foxcult
 
 // Commands or tabs, found by typing a part of their name. It runs one and is gone.
 Dialog {
@@ -46,7 +47,7 @@ Dialog {
     }
 
     anchors.centerIn: parent
-    width: Math.min(460, parent.width - 40)
+    width: Math.min(Theme.px(460), parent.width - 40)
     height: Math.min(420, parent.height - 40)
     modal: true
     focus: true
@@ -120,8 +121,8 @@ Dialog {
             required property var modelData
             required property int index
             width: ListView.view.width
-            height: modelData.detail ? 44 : 30
-            color: index === root.at ? Qt.alpha(root.palette.highlight, 0.25) : "transparent"
+            height: Theme.px(modelData.detail ? 44 : 30)
+            color: index === root.at ? Theme.chosen : "transparent"
             Column {
                 anchors { left: parent.left; right: note.left; margins: 8
                           verticalCenter: parent.verticalCenter }
@@ -138,9 +139,8 @@ Dialog {
                     visible: text !== ""
                     text: row.modelData.detail ?? ""
                     textFormat: Text.PlainText
-                    color: root.palette.windowText
-                    opacity: 0.8
-                    font.pixelSize: 11
+                    color: root.palette.placeholderText
+                    font.pixelSize: Theme.small
                     elide: Text.ElideRight
                 }
             }
@@ -150,8 +150,8 @@ Dialog {
                 width: Math.min(implicitWidth, parent.width * 0.6)
                 text: row.modelData.reason || row.modelData.note
                 textFormat: Text.PlainText
-                color: root.palette.windowText
-                opacity: row.modelData.reason ? 0.5 : 0.8
+                color: root.palette.placeholderText
+                opacity: row.modelData.reason ? 0.5 : 1
                 elide: Text.ElideRight
             }
             MouseArea {
