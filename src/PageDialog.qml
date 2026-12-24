@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import Foxcult
 
 // What a page shows and then waits for: a message, a question, a login. It covers only its own
 // half of the window, and waits with its tab.
@@ -73,19 +74,20 @@ FocusScope {
 
     Rectangle {
         anchors.centerIn: parent
-        width: Math.min(420, parent.width - 12)
-        height: Math.min(parent.height, content.height + 20)
+        width: Math.min(Theme.px(420), parent.width - 12)
+        height: Math.min(parent.height, content.height + 2 * content.y)
         clip: true
         color: palette.window
-        border.color: Qt.tint(palette.window, Qt.alpha(palette.windowText, 0.3))
+        border.color: palette.mid
+        radius: Theme.radius
         MouseArea { anchors.fill: parent }
         Item { id: plain }
 
         Column {
             id: content
-            x: 10
-            y: 10
-            width: parent.width - 20
+            x: 16
+            y: 14
+            width: parent.width - 32
             spacing: 8
 
             // The site comes first. A long name loses its start, so the part that says whose site
@@ -110,13 +112,14 @@ FocusScope {
                 width: parent.width
                 visible: cover.asked?.exposed ?? false
                 text: "Not secure: others may read the password."
+                color: Theme.bad
                 wrapMode: Text.Wrap
             }
             Label {
                 width: parent.width
                 visible: cover.kind === "login" && message.text !== ""
                 text: `The ${cover.asked?.proxy ? "proxy" : "site"} calls this login:`
-                color: Qt.tint(palette.window, Qt.alpha(palette.windowText, 0.85))
+                color: palette.placeholderText
                 wrapMode: Text.Wrap
             }
             Flickable {

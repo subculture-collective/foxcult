@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import Foxcult
 
 // The drop-down list or picker that a page has open, drawn at its field. It stays inside the page
 // area of its tab, so a page cannot draw over Foxcult's own parts. The page keeps the keyboard, and
@@ -86,7 +87,7 @@ Item {
     }
 
     // The rows of a list.
-    readonly property real row: 28
+    readonly property real row: Theme.px(28)
     FontMetrics { id: metrics }
     readonly property real widest: list ? choice.items.reduce((most, item) => Math.max(most,
         metrics.advanceWidth(item.text ?? "") + (item.inGroup ? 16 : 0)), 0) + 28 : 0
@@ -391,8 +392,9 @@ Item {
         }
         y: Math.round(up ? Math.min(ceiling + root.area.height, fieldTop) - height
                          : Math.max(ceiling, fieldBottom))
-        color: palette.base
-        border.color: Qt.tint(palette.base, Qt.alpha(palette.text, 0.3))
+        color: palette.window
+        border.color: palette.mid
+        radius: Math.min(Theme.radius, 4)
         clip: true
         MouseArea { // Keeps the pointer and the wheel off the page.
             anchors.fill: parent
@@ -414,10 +416,9 @@ Item {
                 required property var modelData
                 required property int index
                 readonly property bool marked: ListView.isCurrentItem && root.enabled(index)
-                readonly property color ink: marked ? palette.highlightedText : palette.text
                 width: ListView.view.width
                 height: modelData.kind === "line" ? 9 : root.row
-                color: marked ? palette.highlight : "transparent"
+                color: marked ? Theme.chosen : "transparent"
                 Rectangle {
                     visible: entry.modelData.kind === "line"
                     anchors.centerIn: parent
@@ -431,7 +432,7 @@ Item {
                              && entry.modelData.kind === "option"
                     width: 4
                     height: parent.height
-                    color: entry.marked ? palette.highlightedText : palette.highlight
+                    color: palette.highlight
                 }
                 Text {
                     anchors { fill: parent; leftMargin: entry.modelData.inGroup ? 26 : 10; rightMargin: 8 }
@@ -440,7 +441,7 @@ Item {
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     font.bold: entry.modelData.kind === "group"
-                    color: entry.ink
+                    color: palette.text
                     opacity: entry.modelData.disabled ? 0.45 : 1
                 }
                 MouseArea {
@@ -474,6 +475,8 @@ Item {
                         width: parent.width
                         Button {
                             width: 32
+                            flat: true
+                            horizontalPadding: 0
                             text: "‹"
                             focusPolicy: Qt.NoFocus
                             Accessible.name: "Previous month"
@@ -489,6 +492,8 @@ Item {
                         }
                         Button {
                             width: 32
+                            flat: true
+                            horizontalPadding: 0
                             text: "›"
                             focusPolicy: Qt.NoFocus
                             Accessible.name: "Next month"

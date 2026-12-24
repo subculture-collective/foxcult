@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import Foxcult
 
 // Shows what the keyboard can do, and lets the user give an action another key.
 Dialog {
@@ -53,7 +54,7 @@ Dialog {
     }
 
     anchors.centerIn: parent
-    width: Math.min(520, parent.width - 40)
+    width: Math.min(Theme.px(520), parent.width - 40)
     height: Math.min(460, parent.height - 40)
     modal: true
     focus: true
@@ -96,13 +97,13 @@ Dialog {
                     width: parent.width
                     visible: row.changed
                     text: "At first " + row.modelData.keys.join(" or ")
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.small
                     elide: Text.ElideRight
                 }
             }
             Button {
                 id: keys
-                width: 190
+                width: Theme.px(190)
                 highlighted: row.waits
                 text: row.waits ? "Press the new key" : root.keysOf(row.modelData).join(" or ") || "None"
                 Accessible.name: `${row.modelData.name}: ${text}`
@@ -110,7 +111,7 @@ Dialog {
             }
             Button {
                 id: reset
-                width: 70
+                width: Theme.px(70)
                 opacity: row.changed ? 1 : 0
                 enabled: row.changed
                 text: "Reset"
@@ -128,7 +129,7 @@ Dialog {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         text: root.problem || (root.recording ? "Escape keeps the old key. Backspace leaves the action without one."
                                               : "Click a key to change it.")
-        color: root.problem ? palette.highlight : palette.windowText
+        color: root.problem ? Theme.bad : palette.windowText
         wrapMode: Text.Wrap
     }
     footer: DialogButtonBox {

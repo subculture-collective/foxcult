@@ -39,10 +39,9 @@ def install(build):
 
 def dark():
     """Give the temporary user the colours that the helpers look for."""
-    theme = data / "qtengine.colors"
-    theme.write_text(colors(*DARK))
-    os.environ["QTENGINE_CONFIG"] = str(data / "qtengine.json")
-    (data / "qtengine.json").write_text(json.dumps({"theme": {"colorScheme": str(theme)}}))
+    theme = data / "home/.local/state/omarchy/current/theme"
+    theme.mkdir(parents=True)
+    (theme / "colors.toml").write_text(colors(*DARK))
 
 
 def user():
@@ -207,7 +206,7 @@ def daily():
 
     def sound_button(muted):
         at = pixels("sound")
-        for x in range(762, 778):
+        for x in range(746, 768):
             for y in range(tab(0)[1] - 12, tab(0)[1] + 13):
                 red, green, _ = at(x, y)
                 if (red if muted else green) - (green if muted else red) > 60:
@@ -279,7 +278,7 @@ def ublock():
     command = install(BUILD)
 
     def popup():
-        click(975, 20)
+        click(1014, 20)
         wait("popup", lambda: not near(pixels("popup")(900, 250), (0x57, 0x41, 0x77)))
         time.sleep(3)
 
@@ -351,7 +350,7 @@ def bitwarden():
     filled = f"signin {LOGIN[0]} {LOGIN[1]}"
 
     def popup():
-        click(975, 20)
+        click(1014, 20)
         time.sleep(8)
 
     def shortcut_fills(address):
@@ -568,9 +567,7 @@ def upgrade():
     older = Path(ARGUMENTS[0]).resolve()
     source = Path(re.search(r"^CMAKE_HOME_DIRECTORY:\w+=(.+)$",
                             (older / "CMakeCache.txt").read_text(), re.M)[1])
-    remaps = (source / "src/Shortcuts.qml").exists()
-    # Where a tab's menu had Add to Essentials.
-    add = 5 if "Show beside current tab" in (source / "src/Browser.qml").read_text() else 3
+    assert (source / "src/look").exists(), "builds from before #178 have other places to click"
     command = install(older)
     for made in (profile.parent, profile):
         made.mkdir(mode=0o700)
@@ -589,16 +586,15 @@ def upgrade():
         return json.loads((profile / "session.json").read_text())
 
     def open_tab():
-        """With the old build's key for it, or with the one that the user chose."""
-        keys("-M", "ctrl", *(("-M", "shift", "k", "-m", "shift") if remaps else ("t",)), "-m", "ctrl")
+        """With the key that the user chose."""
+        keys("-M", "ctrl", "-M", "shift", "k", "-m", "shift", "-m", "ctrl")
         title("")
 
     def everything(where):
         kept = saved()
         assert [entry["name"] for entry in kept["spaces"]] == ["Work", "Personal", "Third"], kept
         assert [entry["name"] for entry in kept["essentials"]] == ["Account"], kept
-        if remaps:
-            assert kept.get("shortcuts") == {"newTab": ["Ctrl+Shift+K"]}, kept
+        assert kept.get("shortcuts") == {"newTab": ["Ctrl+Shift+K"]}, kept
         pixels(f"{where}-start")
         for name in ("Work", "Personal", "Third"):
             space(name)
@@ -619,8 +615,7 @@ def upgrade():
         title("who user=Work")
         pixels(f"{where}-essential")
         passed(f"{where}: the Essential opens with the Space's login")
-        if remaps:
-            passed(f"{where}: the changed shortcut opens a tab")
+        passed(f"{where}: the changed shortcut opens a tab")
 
     with foxcult(command) as browser:
         ready()
@@ -636,19 +631,18 @@ def upgrade():
         time.sleep(1)
         visit("/who")
         title("who user=Work")
-        tab_menu(0, add)
+        tab_menu(0, 5)  # Add to Essentials
         time.sleep(1)
         keys("Account", "-k", "Return")
         ESSENTIALS.append("Account")
         time.sleep(1)
         add_addon()
-        if remaps:
-            tool(10)
-            time.sleep(1)
-            click(395, 77)  # New tab.
-            keys("-M", "ctrl", "-M", "shift", "k", "-m", "shift", "-m", "ctrl")
-            time.sleep(1)
-            keys("-k", "Escape")
+        tool(10)
+        time.sleep(1)
+        click(395, 77)  # New tab.
+        keys("-M", "ctrl", "-M", "shift", "k", "-m", "shift", "-m", "ctrl")
+        time.sleep(1)
+        keys("-k", "Escape")
         time.sleep(1)
         pixels("old-set-up")
         close(browser)
@@ -659,9 +653,9 @@ def upgrade():
         ready()
         everything("upgrade")
         # What only the present build knows, to see what going back does with it.
-        click(700, below(58), right=True)
+        click(700, below(88), right=True)
         time.sleep(0.5)
-        click(700, below(58) + 15)  # Save layout…
+        click(700, below(88) + 19)  # Save layout…
         time.sleep(1)
         keys("Morning", "-k", "Return")
         time.sleep(1)

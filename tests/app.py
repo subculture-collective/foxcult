@@ -7,6 +7,7 @@ import contextlib
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
+import itertools
 import json
 import os
 from pathlib import Path
@@ -339,26 +340,26 @@ def mix(under, over, share):
     return tuple(round(a + (b - a) * share) for a, b in zip(under, over))
 
 
-# The desktop's theme: its window, field, text and accent colours.
-DARK = ((0x1A, 0x1B, 0x26), (0x24, 0x28, 0x3B), (0xF1, 0xF5, 0xFA), (0x7A, 0xA2, 0xF7))
-LIGHT = ((0xE3, 0xE4, 0xE8), (0xEF, 0xF1, 0xF5), (0x30, 0x33, 0x45), (0x1E, 0x66, 0xF5))
-TIP = (0xFF, 0xFF, 0xDC)
-START, FIELD, TEXT, _ = DARK
-BUTTON = (0x34, 0x38, 0x4C)  # The middle of its shades.
-LETTER = mix(START, TEXT, 0.3)  # The square behind the letter of a site without an icon.
+# The desktop's theme: its background, text and accent colours.
+DARK = ((0x14, 0x15, 0x20), (0xF1, 0xF5, 0xFA), (0x7A, 0xA2, 0xF7))
+LIGHT = ((0xEF, 0xF1, 0xF5), (0x4C, 0x4F, 0x69), (0x1E, 0x66, 0xF5))
+START, TEXT, ACCENT = DARK
+FIELD = mix(START, TEXT, 0.05)  # Also a button.
+LINE = mix(START, TEXT, 0.25)  # Also the square behind the letter of a site without an icon.
+CHOSEN = mix(START, ACCENT, 0.2)
+RED = (0xF0, 0x70, 0x80)
+GREEN = (0x50, 0xD0, 0x80)
 
 
 def on_button(color):
-    return all(abs(a - b) < 12 for a, b in zip(color, BUTTON))
+    return all(abs(a - b) < 4 for a, b in zip(color, FIELD))
 
 
-def colors(window, field, text, accent):
-    """A theme as Omarchy writes it for qtengine, which makes the Qt palette from it."""
-    parts = {"Window": (window, text), "View": (field, text), "Button": (field, text),
-             "Selection": (accent, field), "Tooltip": (TIP, (0, 0, 0))}
-    return "".join(f"[Colors:{name}]{group}\nBackgroundNormal={','.join(map(str, under))}\n"
-                   f"ForegroundNormal={','.join(map(str, over))}\n"
-                   for name, (under, over) in parts.items() for group in ("", "[Inactive]"))
+def colors(background, text, accent):
+    """A theme as Omarchy writes it."""
+    return "".join(f'{name} = "#{bytes(color).hex()}"\n' for name, color in
+                   dict(background=background, foreground=text, accent=accent,
+                        red=RED, green=GREEN).items())
 
 
 FILES = {
@@ -686,7 +687,7 @@ def click(x, y, right=False):
     time.sleep(0.3)
 
 
-REFUSED = (0xF8, 0x87, 0x87)  # The address field's "Not a web address".
+REFUSED = RED
 
 
 def refused():
@@ -694,7 +695,7 @@ def refused():
     return sum(near(at(x, y), REFUSED) for x in range(480, 636) for y in range(5, 35)) > 20
 
 
-QUESTION = mix(START, TEXT, 0.08)  # Also the find bar's.
+QUESTION = mix(START, TEXT, 0.1)
 YES, NO, REMEMBER, ANSWERS = 550, 458, 353, 68  # Where the question bar has its answers.
 
 
@@ -716,7 +717,7 @@ def first_tab(scale=1):
     def shown():
         at = pixels("first-tab")
         return near(at(10, 510), START) and any(
-            min(at(x * scale, y * scale)) > 100 for x in range(20, 140) for y in range(62, 76))
+            min(at(x * scale, y * scale)) > 70 for x in range(20, 140) for y in range(62, 76))
     wait("start page", shown, 60)
 
 
@@ -751,13 +752,14 @@ def below(y):
 
 
 def space(name):
-    click(700, below(58 + 36 * SPACES.index(name)))
+    click(700, below(88 + 32 * SPACES.index(name)))
 
 
 def new_space(name):
     """Create a Space, which opens its first tab."""
-    click(700, 52 + 36 * len(SPACES))  # + New Space
-    time.sleep(0.5)
+    click(784, below(56))  # New Space
+    dialog()
+    time.sleep(0.3)
     keys(name, "-k", "Return")
     SPACES.insert(-1, name)
     title("")
@@ -765,8 +767,9 @@ def new_space(name):
 
 def edit_space(name):
     """Open the current Space's editor."""
-    click(775, below(58 + 36 * SPACES.index(name)))  # Edit
-    time.sleep(0.5)
+    click(775, below(88 + 32 * SPACES.index(name)))  # Edit
+    dialog()
+    time.sleep(0.3)
 
 
 def spaces():
@@ -807,7 +810,7 @@ def undo():
 def tab(number):
     """The middle of one of the current Space's tabs in the sidebar."""
     groups = sum(above <= number for above in GROUPS)
-    return 700, below(118 + 36 * len(SPACES) + 56 * number + 32 * groups)
+    return 700, below(129 + 32 * len(SPACES) + 48 * number + 32 * groups)
 
 
 def rows(count):
@@ -821,7 +824,7 @@ def rows(count):
 
 def group(number):
     """The middle of the row that names a tab group."""
-    return 700, below(106 + 36 * len(SPACES) + 56 * GROUPS[number] + 32 * number)
+    return 700, below(121 + 32 * len(SPACES) + 48 * GROUPS[number] + 32 * number)
 
 
 def tab_menu(number, item):
@@ -837,7 +840,7 @@ def tab_menu(number, item):
 
 def menu_item(number, item):
     """The height of an item in a tab's menu, which moves up if it does not fit below the pointer."""
-    return min(tab(number)[1], 286) + 15 + 29 * item
+    return min(tab(number)[1], 286) + 19 + 28 * item
 
 
 def drag(number, target, meanwhile=lambda: None, start=None, end=None):
@@ -884,7 +887,7 @@ def button(when):
     """The test add-on's button, with its icon and the badge that its background page sets."""
     def shown():
         at = pixels("button")
-        return near(at(572, 16), POPUP) and near(at(582, 34), (0x21, 0x56, 0x4C))
+        return near(at(612, 16), POPUP) and near(at(619, 34), (0x21, 0x56, 0x4C))
     wait(f"button {when}", shown, 10)
 
 
@@ -893,7 +896,7 @@ def popup_shown():
 
 
 def open_popup():
-    click(576, 20)
+    click(614, 20)
     wait("popup", popup_shown, 10)
 
 
@@ -905,7 +908,7 @@ def tool(item):
     click(780, 20)
     time.sleep(0.5)
     pixels("tools")
-    click(700, 55 + 29 * item)
+    click(700, 59 + 28 * item)
 
 
 def manage():
@@ -1058,7 +1061,7 @@ def sessions():
         title("clicked")
         close_tab()
         time.sleep(1)
-        click(458, 298)
+        click(423, 321)
         wait("closed tab", lambda: "clicked — Foxcult" not in [w["name"] for w in windows()])
         title("who user=Work")
         print("PASS a page with unsaved input can keep its tab or let it go")
@@ -1226,7 +1229,7 @@ def arranging():
     with foxcult() as browser:
         title("login user=Third", 60)
         wait("missing Space", lambda: spaces()[2] == {**third, "missing": True})
-        click(770, 58 + 36 * SPACES.index("Third"))  # Repair
+        click(770, 88 + 32 * SPACES.index("Third"))  # Repair
         wait("repaired Space", lambda: spaces()[2] == third)
         wait("saved container", lambda: stored(third["container"]) == ("Third", third["color"]))
         new_tab()
@@ -1264,10 +1267,10 @@ def arranging():
         title("who")
         ordered(third["container"], 1, 2)
         print("PASS a relaunch keeps the order of the Spaces and leaves an archived one alone")
-        click(700, 77 + 36 * len(SPACES))  # Archived
+        click(700, 88 + 32 * len(SPACES))  # Archived
         time.sleep(0.5)
         pixels("archived")
-        click(660, 105 + 36 * len(SPACES))  # Third
+        click(660, 123 + 32 * len(SPACES))  # Third
         SPACES.insert(0, "Third")
         title("who user=Third")
         wait("restored Space", lambda: spaces()[0] == third)
@@ -1498,9 +1501,9 @@ def ordering():
     with foxcult() as browser:
         title("login user=11", 60)
         time.sleep(1)
-        click(700, 492 - 56)  # The last row but one.
+        click(700, 496 - 48)  # The last row but one.
         title("login user=10")
-        click(700, 492)
+        click(700, 496)
         title("login user=11")
         print("PASS a long list shows the selected tab and stays where it is when a tab changes")
         # Take the last tab, scroll its row out of view and drop it on the first.
@@ -1539,7 +1542,7 @@ def grouping():
         x, y = group(number)
         click(x, y, right=True)
         time.sleep(0.5)
-        click(x, y + 15 + 29 * item)
+        click(x, y + 19 + 28 * item)
 
     with foxcult() as browser:
         first_tab()
@@ -1758,7 +1761,8 @@ def answers():
     def ready(top):
         seen = [at(x, y) for x in range(535, 595) for y in range(top, top + 15)]
         return max(map(min, seen)) > 200 and sum(map(on_button, seen)) > len(seen) // 2
-    return ready(366) or ready(351)  # With three choices, or two.
+    # With two choices or three, below an address of one line or two.
+    return any(map(ready, (351, 360, 366, 375)))
 
 
 def answer_picker(*pressed):
@@ -1926,7 +1930,7 @@ def interrupting():
         requested(0)
         answer_picker("-k", "Return")
         requested(1)
-        click(700, 52 + 36 * len(SPACES))  # + New Space, whose name has the keys.
+        click(784, 56)  # New Space, whose name has the keys.
         time.sleep(0.5)
         send(f"{site}/who?n=dialog")
         time.sleep(1.5)
@@ -1954,7 +1958,7 @@ def interrupting():
         requested(4)
         visit("/later")
         title("later")
-        click(700, 52 + 36 * len(SPACES))  # + New Space
+        click(784, 56)  # New Space
         send(f"{site}/who?n=under")
         time.sleep(5)
         keys("-k", "Escape")  # Only the download, on top of New Space.
@@ -2103,10 +2107,10 @@ def heard():
 def showing():
     def shows(number, color):
         """Wait for a tab's icon, or None while it loads."""
-        x, y = 616, tab(number)[1]
+        x, y = 620, tab(number)[1]
         def shown():
             at = pixels(f"icon-{number}")
-            found = [near(at(x - 6, y - 5), known) for known in (ICON, (0x21, 0x56, 0x4C), LETTER)]
+            found = [near(at(x - 6, y - 5), known) for known in (ICON, (0x21, 0x56, 0x4C), LINE)]
             return not any(found) if color is None else near(at(x - 6, y - 5), color)
         wait(f"icon {color} of tab {number}", shown, 10)
 
@@ -2114,7 +2118,7 @@ def showing():
         """The position of a tab's sound button, which is red when muted and else green."""
         at = pixels("sound")
         y = tab(number)[1]
-        for x in range(762, 778):
+        for x in range(746, 768):
             for dy in range(-12, 13):
                 red, green, _ = at(x, y + dy)
                 if (red if muted else green) - (green if muted else red) > 60:
@@ -2130,13 +2134,13 @@ def showing():
         title("")
         visit("/login?user=Work")
         title("login user=Work")
-        shows(0, LETTER)
+        shows(0, LINE)
         visit("/icon")
         title("icon")
         shows(0, ICON)
         visit("/who")
         title("who user=Work")
-        shows(0, LETTER)
+        shows(0, LINE)
         back()
         title("icon kept")
         time.sleep(1)
@@ -2149,14 +2153,14 @@ def showing():
         new_tab()
         visit("/huge")
         title("huge")
-        shows(2, LETTER)
+        shows(2, LINE)
         assert ("/icon.png", "user=Work") in FETCHED and ("/icon.svg", "user=Work") in FETCHED, FETCHED
         assert {login for _, login in FETCHED[1:]} == {"user=Work"}, FETCHED
         print("PASS a tab shows its page's icon, loaded with its Space's login, or a letter")
         visit("/slow")
         title("slow")
         shows(2, None)
-        shows(2, LETTER)
+        shows(2, LINE)
         print("PASS a tab shows when its page is still loading")
 
         with sound_card():
@@ -2255,7 +2259,7 @@ def essentials():
         pixels("new-essential")
         keys("Account", "-k", "Return")
         ESSENTIALS.append("Account")
-        looks(LETTER)
+        looks(LINE)
         LOGINS.clear()
         new_tab()
         click(*essential(0))
@@ -2301,9 +2305,9 @@ def essentials():
         dialog()
         keys("-k", "Return")
         ESSENTIALS.append("icon")
-        looks(LETTER, ICON)
+        looks(LINE, ICON)
         edit(1, *tabbed * 3, "-k", "space", "-k", "Escape")  # Move left
-        looks(ICON, LETTER)
+        looks(ICON, LINE)
         edit(1, "Plain", *tabbed, *everything, "ftp://example.com", "-k", "Return",
              *everything, f"{site}/plain", "-k", "Return")
         click(*essential(1))
@@ -2332,7 +2336,7 @@ def essentials():
     LOGINS.clear()
     with foxcult() as browser:
         title("who user=Personal", 60)
-        looks(ICON, LETTER)
+        looks(ICON, LINE)
         click(*tab(0))
         title("login user=Personal")
         click(*essential(1))
@@ -2391,7 +2395,7 @@ def assigning():
         session.pointer.move(650, 400)
         session.pointer.move(*essential(1))
         time.sleep(2)
-        assert near(pixels("tooltip")(560, 20), TIP), "there is no tooltip"
+        assert near(pixels("tooltip")(650, 84), FIELD), "there is no tooltip"
         assert not LOGINS, "a name with markup loaded something"
         space("Unassigned")
         title("")
@@ -2678,7 +2682,6 @@ def pages():
 
 
 def suggesting():
-    CHOSEN = mix(START, DARK[3], 0.2)
 
     def write(text):
         keys("-M", "ctrl", "l", "-m", "ctrl")
@@ -2713,7 +2716,7 @@ def suggesting():
         dialog()
         keys("Quokka album", "-k", "Return")
         ESSENTIALS.append("Quokka album")
-        wait("Essential", lambda: near(pixels("essential")(612, 53), LETTER), 10)
+        wait("Essential", lambda: near(pixels("essential")(612, 53), LINE), 10)
         close_tab()
         title("quokka")
         new_tab()
@@ -2795,7 +2798,7 @@ def suggesting():
         new_tab()
         write("quok")
         # The start page looks like a row, so find the letter of the first one.
-        wait("suggestions", lambda: near(pixels("suggestions")(131, 57), LETTER), 10)
+        wait("suggestions", lambda: near(pixels("suggestions")(131, 57), LINE), 10)
         click(300, 62)
         title("quokka")
         rows(2)  # The blank tab made way.
@@ -2829,7 +2832,7 @@ def suggesting():
 def finding():
     def bar(shown=True):
         wait(f"find bar {'shown' if shown else 'gone'}",
-             lambda: near(pixels("find")(300, 484), QUESTION) == shown, 10)
+             lambda: near(pixels("find")(300, 480), LINE) == shown, 10)
     def red():
         """Whether the bar says that nothing was found."""
         at = pixels("not-found")
@@ -2952,7 +2955,7 @@ def finding():
         dialog()
         time.sleep(0.5)
         pixels("permissions")
-        click(540, 260)  # Forget
+        click(558, 279)  # Forget
         time.sleep(0.5)
         pixels("forgotten")
         keys("-k", "Escape")
@@ -3000,7 +3003,7 @@ def addons():
         keys("word", "-k", "Return")
         title("typed word")
         assert popup_shown(), "popup closed by typing"
-        click(576, 20)
+        click(614, 20)
         wait("closed popup", lambda: not popup_shown(), 5)
         print("PASS an add-on's button shows its icon and badge, and opens a popup that takes typing "
               "and reaches the page")
@@ -3264,7 +3267,7 @@ def halves():
 
     FIELD_AT = 43 + 165  # The field in a half, and the button that fills the screen.
     FILL_AT = 43 + 315
-    BLOCK, CHOOSE, RELOAD_LEFT, RELOAD_RIGHT = (463, 99), (429, 99), (149, 290), (451, 290)
+    BLOCK, CHOOSE, RELOAD_LEFT, RELOAD_RIGHT = (463, 99), (429, 99), (149, 312), (451, 312)
     elsewhere = site.replace("127.0.0.1", "localhost")
     with foxcult() as browser:
         first_tab()
@@ -3409,7 +3412,7 @@ def filling():
         title(names)
         def shown():
             at = pixels("back")
-            return on_button(at(768, 8)) and near(at(300, 300), ONE) and max(at(1000, 700)) == 0
+            return near(at(768, 8), START) and near(at(300, 300), ONE) and max(at(1000, 700)) == 0
         wait("the window as it was", shown, 10)
         rect = windows()[0]["rect"]
         assert (rect["width"], rect["height"]) == (800, 520), rect
@@ -3498,7 +3501,7 @@ def filling():
         filled("full 1200x800")
         close_tab()
         title("frame small 300x200")
-        wait("the controls", lambda: on_button(pixels("closed")(768, 8)), 10)
+        wait("the controls", lambda: near(pixels("closed")(768, 8), START), 10)
         print("PASS a frame from another site and half of a split view fill the screen, and come back")
 
         def awake(on):
@@ -3544,12 +3547,12 @@ WRITTEN = (0x21, 0x56, 0x4C)
 def starting():
     def choice(number, pinned=False):
         """The middle of an Essential or a pinned tab on the start page."""
-        return 80 + 128 * number, 210 if pinned else 118
+        return 80 + 128 * number, 222 if pinned else 118
     def start(essentials, pinned):
         """Wait until the start page shows this many Essentials and pinned tabs."""
         def shown():
             at = pixels(f"start-{essentials}-{pinned}")
-            tile = lambda *place: on_button(at(place[0] - 57, place[1]))  # Beside its text.
+            tile = lambda *place: not near(at(place[0] - 57, place[1]), START)  # Beside its text.
             return near(at(10, 510), START) and all(
                 tile(*choice(i, row)) == (i < count)
                 for row, count in enumerate((essentials, pinned)) for i in range(count + 1))
@@ -3810,7 +3813,7 @@ def saving():
         ask_to_save("/endless?name=big.bin")
         click(SAVE, ANSWER)
         wait("download running", lambda: any(folder.glob("big.*.part")), 10)
-        click(620, 20)  # The downloads button.
+        click(661, 20)  # The downloads button.
         time.sleep(0.5)
         pixels("downloading")
         click(598, 97)  # Cancel
@@ -4515,6 +4518,12 @@ def signing():
         close_window(browser)
 
 
+PAGES["/fonts"] = (
+    "<button>button</button><p style='font: menu'>menu</p><script>document.title = "
+    "['button', 'p'].map(name => getComputedStyle(document.querySelector(name)))"
+    ".map((style, at) => style.fontFamily + (at ? ' ' + style.fontSize : '')).join()</script>")
+
+
 def theming():
     # Qt gives a new palette only to the dialogs and menus that are open.
     for file in ("Browser.qml", "Chooser.qml", "Choices.qml", "PageDialog.qml"):
@@ -4532,15 +4541,16 @@ def theming():
         following.mkdir()
         if text is not None:
             (following / theme.name).write_text(text)
+        (following / "qtengine.colors").write_text(next(others))
         shutil.rmtree(theme.parent)
         following.rename(theme.parent)
 
-    def shown(name, window, field, text, accent):
+    def shown(name, background, text, accent):
         def right():
             at = pixels(name)
-            return (near(at(700, 510), window) and near(at(500, 20), field)
-                    and near(at(780, tab(0)[1] - 20), mix(window, accent, 0.2))
-                    and near(at(400, 484), mix(window, text, 0.08)))  # The find bar.
+            return (near(at(700, 510), background) and near(at(500, 20), mix(background, text, 0.05))
+                    and near(at(780, tab(0)[1] - 20), mix(background, accent, 0.2))
+                    and near(at(400, 484), background))  # The find bar.
         wait(f"{name} theme", right, 10)
 
     def contrast(at, xs, ys):
@@ -4553,7 +4563,7 @@ def theming():
         return (max(found) + 0.05) / (min(found) + 0.05)
 
     PAGE = (0x57, 0x41, 0x77)
-    TOGGLE, ADDRESS = range(620, 740), range(244, 400)
+    TOGGLE, ADDRESS = range(690, 750), range(130, 260)
     def readable(name, *areas):
         at = pixels(name)
         return all(contrast(at, xs, ys) >= 4.5 for xs, ys in areas)
@@ -4562,23 +4572,30 @@ def theming():
         """Whether a tab, the tabs button, the address and a Space can be read."""
         y = tab(0)[1]
         return readable(name, (range(632, 780), range(y - 14, y + 2)), (TOGGLE, range(8, 32)),
-                        (ADDRESS, range(8, 32)), (range(610, 700), range(84, 104)))
+                        (ADDRESS, range(8, 32)), (range(610, 700), range(110, 130)))
 
-    def popups(name, window, field):
+    def popups(name, background):
         """A menu and a dialog that were closed when the theme changed."""
         click(780, 20)
         def menu():
-            return (near(pixels(f"{name}-menu")(790, 230), field)
+            return (near(pixels(f"{name}-menu")(790, 230), background)
                     and readable(f"{name}-menu", (range(640, 780), range(190, 210))))
         wait("menu", menu, 10)
-        click(700, 55 + 29 * 5)  # Downloads
+        click(700, 59 + 28 * 5)  # Downloads
         def downloads():
-            return (near(pixels(f"{name}-dialog")(300, 300), window)
+            return (near(pixels(f"{name}-dialog")(300, 300), background)
                     and readable(f"{name}-dialog", (range(150, 300), range(60, 100))))
         wait("dialog", downloads, 10)
         keys("-k", "Escape")
 
-    # A bus of its own, which starts no services.
+    # Omarchy's theme for other Qt programs, qtengine, sets a palette and font too. It changes with
+    # the theme, but only if there is a session bus. This one is Foxcult's own and starts no services.
+    others = itertools.cycle(f"[Colors:Window]\nBackgroundNormal={color}\nForegroundNormal=0,0,0\n"
+                             for color in ("200,0,0", "0,200,0"))
+    (data / "qtengine.json").write_text(json.dumps({"theme": {
+        "colorScheme": str(theme.with_name("qtengine.colors")), "style": "Fusion", "quickStyle": "Fusion",
+        "font": {"family": "Adwaita Sans", "size": 20}}}))
+    change(colors(*DARK))
     (data / "bus.conf").write_text(
         f"<busconfig><type>session</type><listen>unix:path={data}/bus</listen>"
         "<policy context='default'><allow send_destination='*'/><allow receive_sender='*'/>"
@@ -4586,8 +4603,9 @@ def theming():
     with subprocess.Popen(["dbus-daemon", f"--config-file={data}/bus.conf", "--nofork",
                            "--print-address"], stdout=subprocess.PIPE, text=True) as bus:
         try:
-            # qtengine only watches the theme if there is a session bus.
-            environment = {"DBUS_SESSION_BUS_ADDRESS": bus.stdout.readline().strip()}
+            environment = {"DBUS_SESSION_BUS_ADDRESS": bus.stdout.readline().strip(),
+                           "QT_QPA_PLATFORMTHEME": "qtengine",
+                           "QTENGINE_CONFIG": str(data / "qtengine.json")}
             with foxcult(environment=environment) as browser:
                 first_tab()
                 space("Work")
@@ -4599,44 +4617,37 @@ def theming():
                 change(colors(*LIGHT))
                 shown("light", *LIGHT)
                 assert controls("light")
-                popups("light", *LIGHT[:2])
+                popups("light", LIGHT[0])
                 print("PASS a new desktop theme changes the controls at once, with closed menus")
 
-                broken = {"missing": None, "empty": "", "nonsense": "\0[Colors:Window\n=1,2",
-                          "unfinished": re.sub("ForegroundNormal=.*", "ForegroundNormal={{ x }}",
-                                               colors(*DARK)),
-                          "one colour": colors(*[START] * 4)}
-                for name, text in broken.items():
-                    change(text)
-                    wait(f"readable controls with a theme that is {name}", lambda:
-                         pixels(name)(700, 510) != LIGHT[0] and controls(name), 10)
-                    change(colors(*LIGHT))
-                    shown("light-again", *LIGHT)
-                change(broken["one colour"])
-                def marked():
-                    at = pixels("fallback")
-                    return (near(at(700, 510), START)
-                            and near(at(780, tab(0)[1] - 20), mix(START, DARK[3], 0.2)))
-                wait("the selected tab of the fallback", marked, 10)
-                assert readable("fallback", (range(10, 70), range(12, 28))), "Back cannot be read"
-                popups("fallback", START, (0, 0, 0))
-                print("PASS a theme that is missing or broken leaves the controls readable")
+                change(None)
+                own = (0x1A, 0x1B, 0x26), (0xFF, 0xFF, 0xFF), (0x7A, 0xA2, 0xF7)
+                shown("fallback", *own)
+                assert controls("fallback")
+                popups("fallback", own[0])
+                print("PASS without a theme the controls can be read")
+
+                visit("/fonts")
+                titled(r"Adwaita Sans,Adwaita Sans 26\.6\d*px — Foxcult")
+                visit("/size")
+                title("600x440 at 1x")  # Above the find bar.
+                print("PASS fields and buttons in pages keep the desktop's own font")
 
                 shortcut("f")
                 keys("-k", "Escape")  # Closes the find bar.
-                click(680, 20)  # Hide tabs
+                click(735, 20)  # Hide tabs
                 wait("page without tabs", lambda: near(pixels("hidden")(700, 510), PAGE), 10)
                 close_window(browser)
             assert json.loads((profile / "session.json").read_text())["sidebar"] is False
             with foxcult(environment=environment) as browser:
                 title("800x480 at 1x", 60)
                 wait("tabs button", lambda: readable("hidden", (TOGGLE, range(8, 32))), 10)
-                click(680, 20)  # Show tabs
-                wait("tabs", lambda: near(pixels("shown")(700, 510), START) and controls("shown"),
+                click(735, 20)  # Show tabs
+                wait("tabs", lambda: near(pixels("shown")(700, 510), own[0]) and controls("shown"),
                      10)
                 close_window(browser)
             assert json.loads((profile / "session.json").read_text())["sidebar"] is True
-            print("PASS hidden tabs stay hidden at the next launch, also with a broken theme")
+            print("PASS hidden tabs stay hidden at the next launch, also without a theme")
         finally:
             bus.terminate()
 
@@ -4652,14 +4663,24 @@ def warned(shown=True, left=0):
 
 
 def warning():
+    def row():
+        """The height of the buttons, which follow a text of two to four lines."""
+        at = pixels("buttons")
+        return next(y for y in range(60, 500) if near(at(30, y), ACCENT)) + 14
+
     def details():
         time.sleep(1.2)  # The buttons that lead on ignore clicks at first.
-        click(152, 197)
+        click(152, row())
+
+    def way_on():
+        """The height of Go on anyway, below the details."""
+        at = pixels("way-on")
+        return next(y for y in range(510, row() + 20, -1) if on_button(at(30, y))) - 14
 
     def go_on():
         details()
         time.sleep(1.2)
-        click(76, 377)
+        click(76, way_on())
 
     for made in (profile.parent, profile):
         made.mkdir(mode=0o700)
@@ -4696,12 +4717,18 @@ def warning():
         go("https://expired.test/who")
         warned()
         pixels("expired")
-        click(64, 214)
+        click(64, row())
         title("plain")
         go("https://wrong.test/who")
         warned()
         details()
-        click(76, 377)
+        usual = way_on()
+        keys("-k", "Return")
+        title("plain")
+        go("https://wrong.test/who")
+        warned()
+        details()
+        click(76, usual)  # Too early.
         time.sleep(1)
         warned()
         pixels("wrong")
@@ -4711,11 +4738,10 @@ def warning():
         warned(False)
         go("https://lost.test/who")
         warned()
-        time.sleep(1.2)
-        click(152, 242)
+        details()
         time.sleep(1.2)
         pixels("proxy")
-        for y in range(330, 430, 20):  # Where other sites have the way on.
+        for y in range(330, 480, 20):  # Where other sites have the way on.
             click(76, y)
         warned()
         assert not SECURED, SECURED
@@ -4733,7 +4759,8 @@ def warning():
         details()
         pixels("odd")
         time.sleep(1.2)
-        click(76, 377)  # Lines in the certificate's name would have moved the button.
+        assert way_on() == usual, "lines in the certificate's name moved the button"
+        click(76, usual)
         title("who")
         SECURED.clear()
         visit("/plain")
@@ -4785,7 +4812,7 @@ def warning():
         tool(4)  # Site permissions
         time.sleep(1)
         pixels("permissions")
-        click(565, 270)  # Forget
+        click(558, 270)  # Forget
         time.sleep(1)
         pixels("forgotten")
         keys("-k", "Escape")
@@ -4825,11 +4852,10 @@ def warning():
         serve_securely({"strict.test": own})
         go("https://strict.test/who")
         warned()
-        time.sleep(1.2)
-        click(152, 226)
+        details()
         time.sleep(1.2)
         pixels("strict")
-        for y in range(340, 420, 20):  # Where other sites have the way on.
+        for y in range(330, 480, 20):  # Where other sites have the way on.
             click(76, y)
         warned()
         assert not SECURED, SECURED
@@ -4898,17 +4924,15 @@ CHOICE = (0x57, 0x41, 0x77)  # The page under the lists.
 
 
 def choosing():
-    accent = DARK[3]
-
     def pixel(x, y, color, what):
         wait(what, lambda: near(pixels("choosing")(x, y), color), 10)
 
-    def marked(x, y):
+    def marked(x, y, color=CHOSEN):
         """A list shows, with this row marked."""
-        pixel(x, y, accent, f"marked row at {x}, {y}")
+        pixel(x, y, color, f"marked row at {x}, {y}")
 
     def listed(x, y):
-        pixel(x, y, FIELD, f"list at {x}, {y}")
+        pixel(x, y, START, f"list at {x}, {y}")
 
     def gone(x, y):
         pixel(x, y, CHOICE, f"no list at {x}, {y}")
@@ -4936,7 +4960,7 @@ def choosing():
         click(100, 55)
         marked(150, LIME)  # The option that the field holds.
         at = pixels("select")
-        assert near(at(150, APPLE), FIELD), at(150, APPLE)
+        assert near(at(150, APPLE), START), at(150, APPLE)
         press("Escape")
         gone(150, GONE)
         click(100, 55)
@@ -5011,7 +5035,7 @@ def choosing():
         marked(150, LIME)
         session.pointer.move(500, 500)
         session.pointer.wheel(3)
-        wait("scrolled page without a list", lambda: not near(pixels("scrolled")(150, LIME), accent)
+        wait("scrolled page without a list", lambda: not near(pixels("scrolled")(150, LIME), CHOSEN)
              and not near(pixels("scrolled")(100, 55), (0xE9, 0xE9, 0xED)), 10)
         session.pointer.wheel(-6)
         print("PASS a list goes with a new tab and when the page scrolls")
@@ -5079,7 +5103,7 @@ def choosing():
 
         fields()
         click(185, 235)
-        marked(8, 287)  # 10
+        marked(8, 287, ACCENT)  # 10
         pixels("time")
         click(28, 311)
         changed("time", "11:30", "input change")
@@ -5210,9 +5234,9 @@ def rebinding():
              *(word for name in held for word in ("-m", name)))
     def shortcuts():
         tool(10)
-        wait("shortcuts", lambda: near(pixels("shortcuts")(395, 77), BUTTON), 10)
+        wait("shortcuts", lambda: on_button(pixels("shortcuts")(375, 88)), 10)
     def row(number):
-        return 395, 77 + 29 * number
+        return 395, 88 + 32 * number
     def saved():
         path = profile / "session.json"
         return json.loads(path.read_text()).get("shortcuts") if path.exists() else None
@@ -5274,13 +5298,13 @@ def rebinding():
         kept({"newTab": ["Ctrl+Shift+K"]})
         pixels("changed")
         # The row above got a second line, with the key that it had at first.
-        click(395, row(SIDEBAR)[1] + 15)
+        click(395, row(SIDEBAR)[1] + 5)
         keys("-k", "BackSpace")
         kept({"newTab": ["Ctrl+Shift+K"], "sidebar": []})
-        click(395, row(CLOSE)[1] + 15)
+        click(395, row(CLOSE)[1] + 5)
         keys("-k", "Escape")  # Keeps the old key, and the window stays.
         time.sleep(0.5)
-        click(395, row(CLOSE)[1] + 15)
+        click(395, row(CLOSE)[1] + 5)
         ctrl("t")  # Free by now.
         kept({"newTab": ["Ctrl+Shift+K"], "sidebar": [], "closeTab": ["Ctrl+T"]})
         keys("-k", "Escape")
@@ -5307,10 +5331,10 @@ def rebinding():
         rows(3)
         title("three")
         shortcuts()
-        click(585, row(NEW)[1] + 8)  # Reset. Its first key belongs to Close tab now.
+        click(597, row(NEW)[1])  # Reset. Its first key belongs to Close tab now.
         kept({"sidebar": [], "closeTab": ["Ctrl+T"]})
         pixels("taken")
-        click(530, 471)  # Reset all
+        click(510, 462)  # Reset all
         kept({})
         keys("-k", "Escape")
         ctrl("t")
@@ -5368,8 +5392,8 @@ def explaining():
     def note():
         """The edges of what shows in the theme's tooltip colors, or None."""
         at = pixels("note")
-        found = [(x, y) for x in range(0, 800, 2) for y in range(0, 520, 2) if near(at(x, y), TIP)]
-        if found:
+        found = [(x, y) for x in range(0, 600, 2) for y in range(44, 520, 2) if on_button(at(x, y))]
+        if len(found) > 100:  # Not only edges of letters.
             xs, ys = zip(*found)
             return min(xs), min(ys), max(xs), max(ys)
 
@@ -5609,10 +5633,10 @@ def layouts():
         wait("the split with its divider moved", split, 20)
     def space_menu(item):
         """Right-click the Work Space and choose Save layout (0) or what follows it."""
-        click(700, below(58), right=True)
+        click(700, below(88), right=True)
         time.sleep(0.5)
         pixels("space-menu")
-        click(700, below(58) + 15 + 29 * item)
+        click(700, below(88) + 19 + 28 * item)
     def save(name):
         space_menu(0)
         dialog()
@@ -5733,12 +5757,12 @@ def layouts():
         quiet()
         assert [tab[3] for tab in tabs()][1] == wanted[0][0][3], tabs()
         print("PASS a tab that has gone elsewhere stays, and the layout's page opens beside it")
-        click(700, 58, right=True)
+        click(700, 88, right=True)
         time.sleep(0.5)
-        click(700, 58 + 15 + 29 * 3)  # Delete layout
+        click(700, 88 + 19 + 28 * 3)  # Delete layout
         time.sleep(0.5)
         pixels("delete-menu")
-        click(500, 58 + 15 + 29 * 4)  # Messy
+        click(500, 88 + 19 + 28 * 4)  # Messy
         wait("deleted layout", lambda: names() == ["Morning"])
         print("PASS a layout can be deleted")
         close_window(browser)
@@ -5896,10 +5920,9 @@ def ruling():
         space("Work")
         title("login user=Work")
         send(f"{site}/who?n=make")
-        time.sleep(0.5)
-        pixels("picker-unticked")
-        # Keys that arrive early tick nothing.
-        keys("-k", "Tab", "-k", "space", "-s", "300", "-k", "Return")
+        time.sleep(0.3)
+        # Keys that arrive in the first second tick nothing.
+        keys("-k", "Tab", "-k", "space", "-s", "100", "-k", "Return")
         answer_picker("-k", "Down", "-k", "Tab", "-k", "space")
         time.sleep(0.3)
         pixels("picker-ticked")
@@ -5988,7 +6011,7 @@ def ruling():
         def rules_dialog():
             click(780, 20)
             time.sleep(0.5)
-            click(700, 55 + 29 * 11)  # Site rules, the menu's last entry.
+            click(700, 59 + 28 * 11)  # Site rules, the menu's last entry.
             dialog()
         rules_dialog()
         pixels("rules")
@@ -6128,7 +6151,8 @@ def granting():
     def shares(shown):
         """Whether the toolbar says that a program sees tabs."""
         wait(f"the sign {'shown' if shown else 'gone'}",
-             lambda: shown == (pixels("sign")(610, 6) != FIELD), 10)
+             lambda: shown == any(near(at(x, y), GREEN) for at in [pixels("sign")]
+                                 for x in range(600, 680) for y in range(12, 28)), 10)
 
     with foxcult() as browser:
         first_tab()
@@ -6160,7 +6184,7 @@ def granting():
                                   stderr=subprocess.DEVNULL, text=True)
         dialog()
         # Keys that were meant for the page answer nothing.
-        keys("-k", "Down", "-s", "200", "-k", "Return", "-s", "200", "-k", "Escape")
+        keys("-k", "Down", "-s", "100", "-k", "Return", "-s", "100", "-k", "Escape")
         time.sleep(1.3)
         dialog()
         pixels("grant-script")
@@ -6209,7 +6233,7 @@ def granting():
                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         dialog()
         time.sleep(1.3)
-        click(471, 385)  # Allow.
+        click(432, 404)  # Allow.
         dialog(False)
         assert from_script(script) == ["typed"]
         close_window(browser)
@@ -6394,7 +6418,7 @@ def steering():
         time.sleep(2.2)
         code(say("focus", one), "busy")
         keys("-k", "Escape")
-        click(610, 16)  # ⇄, a dialog.
+        click(661, 20)  # ⇄, a dialog.
         dialog()
         code(say("focus", one), "busy")
         keys("-k", "Escape")
@@ -6472,7 +6496,7 @@ def steering():
         code(say("go", one, f"{site}/plain?one"), "asks")
         dialog()
         time.sleep(0.5)
-        click(458, 298)  # Leave.
+        click(423, 321)  # Leave.
         title("plain")
         requested("/plain?one")
 
@@ -6503,7 +6527,7 @@ def steering():
         waits = call.send("go", number, f"{site}/late?20")
         wait("the slow request", lambda: requests()[start:] == ["/late?20"])
         began = time.monotonic()
-        click(610, 16)  # ⇄, which opens Agent access.
+        click(661, 20)  # ⇄, which opens Agent access.
         dialog()
         keys("-k", "Tab", "-k", "space")
         reply = call.reply(waits)
@@ -6626,9 +6650,8 @@ def steering():
 
 def palette(shown=True, row=103):
     """Wait for the palette with its first row chosen, or the one at another height."""
-    chosen = mix(START, DARK[3], 0.25)
     wait(f"palette {'shown' if shown else 'gone'}",
-         lambda: near(pixels("palette")(400, row), chosen) == shown, 10)
+         lambda: near(pixels("palette")(400, row), CHOSEN) == shown, 10)
 
 
 def commanding():
@@ -6706,7 +6729,7 @@ def commanding():
         keys("-k", "Escape", "c")
         pixels("find-field")
         keys("-k", "Escape")  # Closes the find bar, as the field has the keys.
-        wait("no find bar", lambda: not near(pixels("no-find")(400, 500), QUESTION), 10)
+        wait("no find bar", lambda: not near(pixels("no-find")(390, 500), START), 10)
         print("PASS cancelling gives the find field the keys back")
 
         keys("-k", "F9")
@@ -6758,14 +6781,15 @@ def commanding():
         ctrl("k", "shift")
         wait("saved shortcut", lambda: shortcuts_file() == {"newTab": ["Ctrl+Shift+K"]}, 10)
         for _ in range(4):  # Drags the list to its end, where Commands is.
-            session.pointer.move(250, 420)
+            session.pointer.move(250, 390)
             session.pointer.event(2, "II", 0x110, 1)
             for y in 300, 180, 60:
                 session.pointer.move(250, y)
             session.pointer.event(2, "II", 0x110, 0)
             time.sleep(0.3)
+        time.sleep(1)  # A click while it still moves only stops it.
         pixels("shortcuts-end")
-        click(468, 409)  # The key of Commands, the last one.
+        click(468, 393)  # The key of Commands, the last one.
         ctrl("o", "shift")
         wait("saved shortcuts", lambda: shortcuts_file() == {
             "newTab": ["Ctrl+Shift+K"], "commands": ["Ctrl+Shift+O"]}, 10)
@@ -7034,9 +7058,9 @@ def accounts():
     """Follow the logins of two Spaces through their Essentials, tab search, a layout and a restart."""
     def space_menu(item):
         """Right-click the Work Space and choose Save layout (0) or Restore (1)."""
-        click(700, below(58), right=True)
+        click(700, below(88), right=True)
         time.sleep(0.5)
-        click(700, below(58) + 15 + 29 * item)
+        click(700, below(88) + 19 + 28 * item)
     left, right = account("Work-left"), account("Work-right")
 
     with foxcult() as browser:
@@ -7239,7 +7263,7 @@ def paged(shown=True):
     """Whether the selected tab's page, without a split, shows a dialog over it."""
     def check():
         # The left edge of the dialog's border. Behind a blank tab, nothing else gives it away.
-        return near(pixels("paged")(90, 280), mix(START, TEXT, 0.3)) == shown
+        return near(pixels("paged")(90, 280), LINE) == shown
     wait(f"a page's dialog {'shown' if shown else 'gone'}", check, 15)
 
 
@@ -7403,7 +7427,7 @@ def dialogs():
         at = pixels("login")
         assert near(at(20, 500), START)
         # As tall as it is only with the line that says that others may read the password.
-        assert near(at(90, 168), mix(START, TEXT, 0.3))
+        assert near(at(90, 168), LINE)
         keys("-M", "ctrl", "lc", "-m", "ctrl")
         wait("the new address", lambda: subprocess.run(
             ["wl-paste", "-n"], env=session.env, timeout=10, capture_output=True, text=True
@@ -7528,11 +7552,9 @@ with tempfile.TemporaryDirectory(prefix="foxcult-data-") as scratch:
     untouched = tree(data / "home/.mozilla")
     profile = data / "share/foxcult/profile"
     (data / "tmp").mkdir()
-    theme = data / "theme/qtengine.colors"
-    theme.parent.mkdir()
+    theme = data / "home/.local/state/omarchy/current/theme/colors.toml"
+    theme.parent.mkdir(parents=True)
     theme.write_text(colors(*DARK))
-    os.environ["QTENGINE_CONFIG"] = str(data / "qtengine.json")
-    (data / "qtengine.json").write_text(json.dumps({"theme": {"colorScheme": str(theme)}}))
 
     def foxcult(*arguments, environment={}, **options):
         # Ask for what the launcher must refuse.

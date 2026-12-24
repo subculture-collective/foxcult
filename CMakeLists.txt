@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 project(foxcult LANGUAGES C CXX)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Network Quick)
+find_package(Qt6 6.9 REQUIRED COMPONENTS Network Quick QuickControls2)
 find_package(PkgConfig REQUIRED)
 qt_standard_project_setup()
 enable_testing()
@@ -12,10 +12,24 @@ if(FOXCULT_FIREFOX_HOST)
     add_subdirectory(firefox-host)
 endif()
 
+# What Foxcult's windows are drawn with, in the colors of the desktop's theme.
+file(GLOB look CONFIGURE_DEPENDS src/look/*)
+function(add_look name)
+    target_sources(${name} PRIVATE src/theme.cpp)
+    target_link_libraries(${name} PRIVATE Qt6::Network Qt6::QuickControls2)
+    qt_add_resources(${name} look PREFIX "/qt/qml/Foxcult/Look" BASE src/look FILES ${look})
+endfunction()
+
+add_executable(theme-test tests/theme.cpp)
+target_include_directories(theme-test PRIVATE src)
+add_look(theme-test)
+add_test(NAME theme COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/tests/theme.py" $<TARGET_FILE:theme-test>)
+set_tests_properties(theme PROPERTIES TIMEOUT 60)
+
 # The launcher reports problems with the engine. Test it against a stand-in engine.
 function(add_launcher name engine engine_build)
-    qt_add_executable(${name} src/launcher.cpp src/problem.cpp src/colors.cpp)
-    target_link_libraries(${name} PRIVATE Qt6::Quick)
+    qt_add_executable(${name} src/launcher.cpp src/problem.cpp)
+    add_look(${name})
     target_compile_definitions(${name} PRIVATE FOXCULT_ENGINE="${engine}"
         FOXCULT_ENGINE_BUILD="${engine_build}" FOXCULT_BUILD="${CMAKE_BINARY_DIR}")
     qt_add_resources(${name} problem PREFIX "/" FILES src/Problem.qml)
@@ -55,14 +69,15 @@ string(REPLACE "BuildID=" "" engine_build "${engine_build}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${FOXCULT_GECKO}/engine/platform.ini")
 add_launcher(foxcult "${FOXCULT_GECKO}/engine" "${engine_build}")
 
-find_package(Qt6 REQUIRED COMPONENTS GuiPrivate WaylandClient Widgets)
+find_package(Qt6 REQUIRED COMPONENTS GuiPrivate WaylandClient)
 pkg_check_modules(EngineLibraries REQUIRED IMPORTED_TARGET nspr egl gio-2.0)
 qt_add_executable(foxcult-browser src/main.cpp src/geckoview.cpp src/layouts.cpp src/instance.cpp
-    src/problem.cpp src/profile.cpp src/programs.cpp src/awake.cpp src/colors.cpp src/agents.cpp
+    src/problem.cpp src/profile.cpp src/programs.cpp src/awake.cpp src/agents.cpp
     "${FOXCULT_GECKO}/view/src/qmessagepump.h" "${FOXCULT_GECKO}/view/src/qmessagepump.cpp"
     "${FOXCULT_GECKO}/view/src/EmbedQtKeyUtils.cpp"
     "${FOXCULT_GECKO}/view/src/runtime/qmozruntime_p.cpp")
 add_dependencies(foxcult foxcult-browser)
+add_look(foxcult-browser)
 pkg_get_variable(protocols wayland-protocols pkgdatadir)
 qt_generate_wayland_protocol_client_sources(foxcult-browser PRIVATE_CODE
     FILES "${protocols}/unstable/idle-inhibit/idle-inhibit-unstable-v1.xml")
@@ -80,7 +95,7 @@ set_target_properties(foxcult-browser PROPERTIES ENABLE_EXPORTS ON BUILD_RPATH "
 # libxul finds its own libraries through this executable, which only the older RPATH allows.
 target_link_options(foxcult-browser PRIVATE -Wl,--disable-new-dtags)
 target_link_directories(foxcult-browser PRIVATE "${FOXCULT_GECKO}/obj/dist/sdk/lib" "${FOXCULT_GECKO}/engine")
-target_link_libraries(foxcult-browser PRIVATE Qt6::Quick Qt6::Network Qt6::Widgets Qt6::GuiPrivate Qt6::WaylandClient PkgConfig::EngineLibraries
+target_link_libraries(foxcult-browser PRIVATE Qt6::GuiPrivate Qt6::WaylandClient PkgConfig::EngineLibraries
     -Wl,--whole-archive mozglue -Wl,--no-whole-archive xul xpcomglue ${CMAKE_DL_LIBS})
 
 # `cmake --install build --prefix ~/.local` gives one user a Foxcult that needs no build folder:

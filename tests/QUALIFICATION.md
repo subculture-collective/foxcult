@@ -26,7 +26,8 @@ for check in install engine daily ublock bitwarden; do
 done
 
 # Upgrade from an older commit, and roll back to it. Build it first, against today's engine.
-for old in 4bb5003 e40b268; do
+# Not from before #178: the window looked different then, and the check would click beside its buttons.
+for old in COMMIT; do
   tests/qualify.py build "" old $old /var/tmp/foxcult-old-$old
   tests/qualify.py build /var/tmp/foxcult-shots/upgrade-$old upgrade /var/tmp/foxcult-old-$old/build
 done
@@ -68,7 +69,8 @@ check. Downloads of the add-ons stay in the temporary profile. All accounts are 
 `qualify.py … upgrade`. The older build gets three Spaces with a login each, an Essential, an add-on
 and, where it can, a changed shortcut. The add-on is the test add-on of `tests/app.py`, not a real
 one. The present build is then installed and started twice, saves a layout and a site rule, and the
-older build is started twice on the same profile.
+older build is started twice on the same profile. These results come from the `qualify.py` of
+`3723552`, before #178 changed the look.
 
 The whole project was four days old, so "a few days older" was not possible. `4bb5003` (2026-12-22
 06:26) is a build that can both install itself and change shortcuts. `e40b268` (2026-12-21 21:48)

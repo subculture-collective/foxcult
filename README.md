@@ -196,13 +196,13 @@ nothing until you agree. Changing the Space moves no open tabs.
 logins. Only the address goes along, and your tab stays as it is. A Space whose container is missing
 is not offered.
 
-**+ New Space** asks for a name and a colour, makes a container for the Space and opens its first
-tab there. **Edit**, beside the current Space, renames or recolours it, moves it up or down, or
-archives it. The container stays, and so do the logins.
+**+**, beside **Spaces**, asks for a name and a colour, makes a container for the Space and opens
+its first tab there. **Edit**, beside the current Space, renames or recolours it, moves it up or
+down, or archives it. The container stays, and so do the logins.
 
 An archived Space leaves the sidebar, and Foxcult goes to the tab you last used in another one.
 Pages that are open in it keep running until you close Foxcult. After that they load only once you
-open the Space again: choose it under **Archived**, below **+ New Space**. It returns to its place
+open the Space again: choose it under **Archived**, below the other Spaces. It returns to its place
 in the list with its tabs and logins.
 
 If a Space's container disappears, for example because Gecko's `containers.json` in the profile
@@ -219,12 +219,13 @@ tabs every 15 seconds and when you close it, so after a crash the next launch re
 were at most 15 seconds before.
 
 When a page starts a download, Foxcult shows the file's name, site and size, and asks. **Save** puts
-it in your Downloads folder, under a new name such as `report(1).pdf` if that one is taken.
-**Save as…** lets you choose the folder and name, and asks before it replaces a file. **Cancel** keeps
-nothing, and the page can offer another file only after you click or type in it. The download uses the login of the Space it came from. **↓**, beside the address, lists the
-downloads since Foxcult started: cancel a running one, or show a finished one in its folder. Foxcult
-never opens or runs a downloaded file. Closing Foxcult stops the downloads that are still running
-and removes their unfinished files.
+it in your Downloads folder, under a new name such as `report(1).pdf` if that one is taken. **Save
+as…** lets you choose the folder and name, and asks before it replaces a file. **Cancel** keeps
+nothing, and the page can offer another file only after you click or type in it. The download uses
+the login of the Space it came from. The arrow beside the address lists the downloads since Foxcult
+started: cancel a running one, or show a finished one in its folder. Foxcult never opens or runs a
+downloaded file. Closing Foxcult stops the downloads that are still running and removes their
+unfinished files.
 
 A page that wants a file from you shows a list of your files over the page. Click a file, or several
 if the page takes several, then **Open**. Type a folder's path at the top to go to it, including a
@@ -269,13 +270,15 @@ were, with what you had typed and selected.
 tab shows its Space, and choosing one goes there. If a tab closes while you search, it stays in the
 list in grey, so you never end up in another one by mistake.
 
-**Hide tabs** gives the page the full width, also after you start Foxcult again. The button still
-names the current Space, and the sidebar shows that Space's name in bold.
+The button with the current Space's name hides the tabs, which gives the page the full width, also
+after you start Foxcult again. The sidebar shows that Space's name in bold. Point at a button without
+a name to see what it does.
 
-Foxcult's own parts take their colours from the desktop's Qt palette. Omarchy sets that from its
-theme, and a new theme changes them at once. If the theme's text could not be read, for example
-because its file is broken, Foxcult uses dark colours of its own. The Spaces' colours and the pages
-stay as they are.
+Foxcult looks like Omarchy's own apps. It takes its colours from Omarchy's theme, and a new theme
+changes them at once. Its corners are as round as Hyprland's, and its text has Omarchy's font and the
+size from `omarchy display text size`, both as they were when Foxcult started. A colour of the theme
+that would be hard to read gets closer to the theme's text colour. Without a theme, or with a broken
+one, Foxcult uses dark colours of its own. The Spaces' colours and the pages stay as they are.
 
 The address field opens what you type as an address when it looks like one, such as
 `example.com` or `localhost:8000`. Anything else is a search with Gecko's default engine for your
@@ -307,7 +310,7 @@ The **☰** button opens a menu with Foxcult's tools and settings.
 - **Site permissions** lists the answers that Foxcult remembers for the site, and whether you went on
   without a valid certificate. **Forget** makes the site ask, or Foxcult warn, again.
 - **Downloads** lists the downloads since Foxcult started.
-- **Add-ons** opens the [add-on window](#add-ons). An orange dot on the button means that an add-on's
+- **Add-ons** opens the [add-on window](#add-ons). A dot on the button means that an add-on's
   update waits for you.
 
 A middle-click or Ctrl+click on a link opens it in a new tab behind the current one. With Shift held
@@ -446,9 +449,9 @@ When Foxcult says no, `foxcultctl` prints a code and why, and ends with 3:
 It ends with 2 if it was called wrongly, and with 4 if Foxcult is not running or does not take
 questions. In the build folder it is `./build/foxcultctl`.
 
-While a program has tabs, the toolbar shows **⇄**. Click it to see which programs those are and to
-revoke what you allowed. A grant also ends when the program does, when its one tab closes and when you
-close Foxcult. It is never saved.
+While a program has tabs, the toolbar shows two arrows. Click them to see which programs those are
+and to revoke what you allowed. A grant also ends when the program does, when its one tab closes and
+when you close Foxcult. It is never saved.
 
 An AI agent that speaks MCP can use the same without a shell. Register `foxcultctl mcp` with it as a
 server that runs on standard input and output, for example:
@@ -487,20 +490,21 @@ ctest --test-dir build --output-on-failure
 tests/app.py build [SCREENSHOT_DIRECTORY [PART]]
 ```
 
-CTest checks the launcher, the profile rules, the handover to a running Foxcult and which program sees
-which tabs and may do what with them, all without an engine. It needs Python 3. `tests/app.py` runs
-the real browser in a private headless Sway with its own home, and tests sound with a private PipeWire
-that has no real sound card. It needs Sway, wtype, grim, wl-clipboard, PipeWire, WirePlumber, pipewire-pulse, libpulse,
-qtengine, dbus, xdg-utils, openssl and nss. It takes about two minutes, because Gecko checks for
-add-on updates at most twice a minute. Its forty parts run at the same time: `sessions`,
-`arranging`, `closing`, `ordering`, `grouping`, `splitting`, `halves`, `filling`, `linking`,
-`sending`, `interrupting`, `showing`, `essentials`, `assigning`, `pages`, `suggesting`, `finding`,
-`addons`, `updates`, `saving`, `starting`, `menus`, `clicking`, `installing`, `theming`, `signing`,
-`warning`, `choosing`, `rebinding`, `explaining`, `layouts`, `hovering`, `ruling`, `granting`,
-`commanding`, `seeking`, `accounts`, `identities`, `steering` and `dialogs`. Name one to run only that
-part, as in `tests/app.py build "" pages`. `accounts` and `identities` follow the logins of two Spaces
-through Essentials, tab search, a layout, restarts, links at launch and a lost container. After each
-step they check that the server saw exactly the expected requests, each with the right login.
+CTest checks the launcher, the colours of the desktop's themes, the profile rules, the handover to a
+running Foxcult and which program sees which tabs and may do what with them, all without an engine.
+It needs Python 3. `tests/app.py` runs the real browser in a private headless Sway with its own
+home, and tests sound with a private PipeWire that has no real sound card. It needs Sway, wtype,
+grim, wl-clipboard, PipeWire, WirePlumber, pipewire-pulse, libpulse, qtengine, dbus, xdg-utils,
+openssl and nss. It takes about two minutes, because Gecko checks for add-on updates at most twice a
+minute. Its forty parts run at the same time: `sessions`, `arranging`, `closing`, `ordering`,
+`grouping`, `splitting`, `halves`, `filling`, `linking`, `sending`, `interrupting`, `showing`,
+`essentials`, `assigning`, `pages`, `suggesting`, `finding`, `addons`, `updates`, `saving`,
+`starting`, `menus`, `clicking`, `installing`, `theming`, `signing`, `warning`, `choosing`,
+`rebinding`, `explaining`, `layouts`, `hovering`, `ruling`, `granting`, `commanding`, `seeking`,
+`accounts`, `identities`, `steering` and `dialogs`. Name one to run only that part, as in
+`tests/app.py build "" pages`. `accounts` and `identities` follow the logins of two Spaces through
+Essentials, tab search, a layout, restarts, links at launch and a lost container. After each step
+they check that the server saw exactly the expected requests, each with the right login.
 
 [Qualification](tests/QUALIFICATION.md) has the checks of installing, upgrading, real add-ons and
 daily use, their last results and what still needs a person at the laptop.
